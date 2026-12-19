@@ -147,7 +147,10 @@ const forever = math.MaxInt64
 // the aligned middle it has complete data for and hands the ragged edges to
 // the next finer tier.
 func cover(from, until int64, tiers []tier) []segment {
-	if from >= until || len(tiers) == 0 {
+	if from >= until {
+		return nil
+	}
+	if len(tiers) < 1 {
 		return nil
 	}
 	t, finer := tiers[0], tiers[1:]
