@@ -16,6 +16,18 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+func TestSourceRejectsInvalidPathSegments(t *testing.T) {
+	cfg := &rest.Config{Host: "https://example.invalid/prefix"}
+	for _, bad := range []string{"", ".", "..", "a/b", "a%2Fb", "%2e%2e"} {
+		for _, pair := range [][2]string{{bad, "trust"}, {"default", bad}} {
+			source, err := NewSource(cfg, pair[0], pair[1], func() string { return "cluster" })
+			if !errors.Is(err, ErrUnavailable) || source != nil {
+				t.Errorf("accepted namespace %q, Secret %q", pair[0], pair[1])
+			}
+		}
+	}
+}
+
 func TestSourceAuthenticatedBoundedOriginalTrust(t *testing.T) {
 	ring := newTestRing(t)
 	raw, _ := ring.EncodePrivate()
