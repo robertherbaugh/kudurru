@@ -77,7 +77,7 @@ func NewProbe(cfg *rest.Config, namespace string) (*Probe, error) {
 	bounded := *hc
 	bounded.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Probe{client: &bounded, namespace: namespace, scan: make(chan struct{}, 1),
-		endpoint: base.JoinPath("apis", auditv1.GroupVersion.String(), "namespaces", namespace, "auditlogs")}, nil
+		endpoint: base.JoinPath("apis", auditv1.Group, auditv1.Version, "namespaces", url.PathEscape(namespace), "auditlogs")}, nil
 }
 
 // Diagnose is a bounded, cancelable metadata-only namespace scan. An incomplete

@@ -254,7 +254,10 @@ func TestActualSQLiteSourceWaitsWithOriginalCancellationAndWriterToken(t *testin
 				t.Fatal(err)
 			}
 			var commands int
+			waiting := make(chan struct{})
+			var original, commandCtx context.Context
 			h.opts.CommitSource = func(ctx context.Context, g ExecutionGuard, _ SourceSnapshot) (*Result, error) {
+				original = ctx
 				c, err := h.SourceCapture(ctx, g)
 				if err != nil {
 					return nil, err
@@ -263,6 +266,8 @@ func TestActualSQLiteSourceWaitsWithOriginalCancellationAndWriterToken(t *testin
 					t.Fatal("writer was rebound")
 				}
 				err = h.WithSource(ctx, c, func(ctx context.Context, final func(context.Context) error) error {
+					commandCtx = ctx
+					close(waiting)
 					return s.Command(ctx, g.Ledger.Term, func(_ context.Context, tx *sqlite.CommandTx) error { commands++; return tx.RequireCommitCheck(final) })
 				})
 				return nil, err
@@ -284,39 +289,43 @@ func TestActualSQLiteSourceWaitsWithOriginalCancellationAndWriterToken(t *testin
 				}
 			} else {
 				entered, release := make(chan struct{}), make(chan struct{})
+				releaseWriter := sync.OnceFunc(func() { close(release) })
+				defer releaseWriter()
 				blocker := make(chan error, 1)
 				go func() {
 					blocker <- s.Command(sqlite.WithWriterToken(t.Context(), token), token.Term(), func(context.Context, *sqlite.CommandTx) error { close(entered); <-release; return nil })
 				}()
 				<-entered
-				waiting := make(chan struct{})
-				var original context.Context
-				commit := h.opts.CommitSource
-				h.opts.CommitSource = func(ctx context.Context, g ExecutionGuard, s SourceSnapshot) (*Result, error) {
-					original = ctx
-					close(waiting)
-					return commit(ctx, g, s)
-				}
 				done := make(chan answer, 1)
 				go func() { done <- h.execute(ctx, j, command{kind: "sync"}) }()
-				<-waiting
+				select {
+				case <-waiting:
+				case a := <-done:
+					t.Fatal("operation ended before reaching the writer", a)
+				case <-time.After(5 * time.Second):
+					t.Fatal("operation never reached the writer")
+				}
 				if mode == "caller_cancel" {
 					cancel()
 				} else {
 					leaseCancel()
 				}
-				// The host links a lease to its operation through
-				// context.AfterFunc, so the cancellation reaches the waiting
-				// command a goroutine hop after leaseCancel returns. Release
-				// the writer only once the original operation context has
-				// observed it; a command entered inside that hop is still
-				// refused at commit by the synchronous lease check of final.
-				select {
-				case <-original.Done():
-				case <-time.After(5 * time.Second):
-					t.Fatal("original cancellation never reached the waiting command")
+				// WithSource passes a child context to SQLite. The original's
+				// Done can close before cancellation reaches that child. Keep
+				// the writer occupied until both have observed cancellation.
+				// The heldLease test below covers entry before propagation.
+				timeout := time.After(5 * time.Second)
+				for _, observed := range []context.Context{original, commandCtx} {
+					select {
+					case <-observed.Done():
+						if !errors.Is(observed.Err(), context.Canceled) {
+							t.Fatal("expected cancellation while waiting for the writer", observed.Err())
+						}
+					case <-timeout:
+						t.Fatal("original cancellation never reached the waiting command")
+					}
 				}
-				close(release)
+				releaseWriter()
 				if err := <-blocker; err != nil {
 					t.Fatal(err)
 				}
