@@ -183,13 +183,33 @@ var kubeUpgradeQuestions = []upgradeQuestion{
 	{"nas.kube-upgrade.test.", dns.TypeA}, {"kube-upgrade.test.", dns.TypeNS}, {"missing.kube-upgrade.test.", dns.TypeA},
 }
 
-// kubeAnswers is answers for kubeUpgradeQuestions.
-func kubeAnswers(t *testing.T, addr string) map[string]string {
+// The zone can start serving between any two questions, even between the
+// UDP and TCP probes for the same name. Never record a partial publication
+// or a transient SERVFAIL as the behavior the upgrade must preserve.
+func kubeUpgradeAnswerReady(q upgradeQuestion, r *dns.Msg) bool {
+	if !r.Authoritative || r.Truncated {
+		return false
+	}
+	if q.name == "missing.kube-upgrade.test." {
+		return r.Rcode == dns.RcodeNameError && len(r.Answer) == 0
+	}
+	return r.Rcode == dns.RcodeSuccess && slices.ContainsFunc(r.Answer, func(rr dns.RR) bool {
+		return rr.Header().Name == q.name && rr.Header().Rrtype == q.qtype
+	})
+}
+
+// kubeAnswers reports whether every question was served on both transports.
+// Keep the complete sample for diagnostics even when it is not ready.
+func kubeAnswers(t *testing.T, addr string) (map[string]string, bool) {
 	t.Helper()
 	out := map[string]string{}
+	ready := true
 	for _, q := range kubeUpgradeQuestions {
 		for _, tcp := range []bool{false, true} {
 			r := ask(t, addr, q.name, q.qtype, tcp)
+			if !kubeUpgradeAnswerReady(q, r) {
+				ready = false
+			}
 			var rrs []string
 			for _, rr := range r.Answer {
 				rr = dns.Copy(rr)
@@ -200,7 +220,7 @@ func kubeAnswers(t *testing.T, addr string) map[string]string {
 			out[fmt.Sprintf("%s %s tcp=%t", q.name, dns.TypeToString[q.qtype], tcp)] = fmt.Sprintf("%s aa=%v %v", dns.RcodeToString[r.Rcode], r.Authoritative, rrs)
 		}
 	}
-	return out
+	return out, ready
 }
 
 // auditLogs lists the AuditLog batches on the API server.
@@ -402,10 +422,9 @@ func TestKubeUpgradeFromV01(t *testing.T) {
 	record(api, "txt.kube-upgrade.test", "TXT", "written by 0.1.0")
 	var before map[string]string
 	if !kudurrutest.Eventually(30*time.Second, 200*time.Millisecond, func() bool {
-		before = kubeAnswers(t, spec.Ports.DNS)
-		return strings.HasPrefix(before["www.kube-upgrade.test. A tcp=true"], "NOERROR aa=true [www") &&
-			strings.HasPrefix(before["nas.kube-upgrade.test. A tcp=false"], "NOERROR aa=true [nas") &&
-			strings.HasPrefix(before["txt.kube-upgrade.test. TXT tcp=false"], "NOERROR aa=true [txt")
+		var ready bool
+		before, ready = kubeAnswers(t, spec.Ports.DNS)
+		return ready
 	}) {
 		t.Fatalf("%s never served the zone: %v", kudurrutest.PreviousRelease, before)
 	}
@@ -499,8 +518,9 @@ func TestKubeUpgradeFromV01(t *testing.T) {
 	node := kudurrutest.StartReady(t, final, spec, kudurrutest.Options{Env: nodeEnv})
 	var after map[string]string
 	if !kudurrutest.Eventually(60*time.Second, 200*time.Millisecond, func() bool {
-		after = kubeAnswers(t, spec.Ports.DNS)
-		return maps.Equal(after, before)
+		var ready bool
+		after, ready = kubeAnswers(t, spec.Ports.DNS)
+		return ready && maps.Equal(after, before)
 	}) {
 		for q, a := range before {
 			if after[q] != a {
