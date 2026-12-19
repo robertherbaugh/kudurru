@@ -174,6 +174,7 @@ var operationRefusals = map[string]refusals{
 	"getClusterAnchors":     {ShapeStatic: KeyUnavailable, ShapeKubernetes: KeyUnavailable},
 	"getClusterPromotion":   {ShapeStandalone: KeyUnavailable, ShapePrimary: noRefusal, ShapeFollower: noRefusal, ShapeKubernetes: KeyUnavailable},
 	"getEdge":               {},
+	"removeClusterMember":   {ShapeStatic: KeyUnavailable, ShapeKubernetes: KeyUnavailable},
 	"getLicense":            {},
 	"infoMessages":          {},
 	"issueClusterJoinToken": {ShapeStatic: KeyUnavailable, ShapeKubernetes: KeyUnavailable},
