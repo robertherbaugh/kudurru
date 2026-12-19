@@ -213,14 +213,21 @@ spec:
       });
       requireCheck(licensed ? policy.ok : policy.status === 402);
     }
-    stage = `${state}: branding`;
     if (firstStart && expected.includes('branding')) {
+      // A successful policy PUT can precede publication. Read this fixture's
+      // policy through the serving view before submitting the settings PATCH.
+      // Only the read may repeat. A failed write can have an unknown outcome.
+      stage = `${state}: policy publication`;
+      await waitFor(async () => (await request('/objects/policies/default/license-check-active', { headers })).ok);
+      stage = `${state}: branding write`;
       const changed = await request('/settings', { method: 'PATCH',
         headers: { ...headers, 'Content-Type': 'application/merge-patch+json' },
         body: JSON.stringify({ branding: { name: brand, accentColor: '#0064E0' } }),
       });
+      if (!changed.ok) stage = `${state}: branding write HTTP ${changed.status}`;
       requireCheck(changed.ok);
     }
+    stage = `${state}: branding read`;
     await waitFor(async () => {
       const result = await request('/branding');
       if (!result.ok) return false;
