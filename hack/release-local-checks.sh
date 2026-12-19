@@ -11,7 +11,7 @@
 #                     (needs Docker, syft on PATH and an estimated 14 GB free;
 #                     the ko images go to $DOCKER_HOST's daemon as
 #                     goreleaser.ko.local:<version>[-debug], must print the
-#                     snapshot version and are removed afterwards:
+#                     snapshot version. Cleanup preserves pre-existing tags:
 #                     hack/snapshot-images.sh)
 #   --live            also the live-internet checks (port 53 and HTTPS egress):
 #                     TestLiveInternet, TestLiveIANATrustAnchors, TestLiveRootManagedBootstrap
@@ -33,8 +33,7 @@
 # name, exit status and seconds. The exit status is non-zero if any step failed.
 set -uo pipefail
 
-cd "$(dirname "$0")/.."
-root=$(pwd)
+cd "$(dirname "$0")/.." || exit 2
 
 GORELEASER_VERSION=${GORELEASER_VERSION:-v2.18.3}
 SNAPSHOT_MIN_FREE_GB=${SNAPSHOT_MIN_FREE_GB:-14}
@@ -50,21 +49,22 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-if [ -n "$(git status --short)" ]; then
-	git status --short >&2
+changes=$(git status --short) || exit 2
+if [ -n "$changes" ]; then
+	printf '%s\n' "$changes" >&2
 	echo "release-local-checks: the tree is not clean; commit or restore first (a built index: git checkout -- dashboard/dist/index.html)" >&2
 	exit 2
 fi
-commit=$(git rev-parse HEAD)
-short=$(git rev-parse --short=8 HEAD)
-version=$(tr -d '[:space:]' <VERSION)
+commit=$(git rev-parse HEAD) || exit 2
+short=$(git rev-parse --short=8 HEAD) || exit 2
+version=$(tr -d '[:space:]' <VERSION) || exit 2
 out=${out:-.context/release-checks-$(date -u +%Y%m%d)-$short}
-mkdir -p "$out"
-out=$(cd "$out" && pwd)
+mkdir -p "$out" || exit 2
+out=$(cd "$out" && pwd) || exit 2
 summary=$out/summary.txt
-: >"$summary"
+: >"$summary" || exit 2
 n=0 failed=0
-scratch=$(mktemp -d)
+scratch=$(mktemp -d) || exit 2
 
 cleanup() {
 	git checkout -- dashboard/dist/index.html 2>/dev/null
@@ -93,6 +93,7 @@ step() {
 	return "$status"
 }
 
+# shellcheck disable=SC2329 # Called by step through "$@".
 environment() {
 	go version
 	helm version --short || true
@@ -105,6 +106,7 @@ environment() {
 
 # The image references in the staged manifests and Compose bundle: every
 # kudurru image must carry the candidate tag (<tag> or <supervisor>-k<tag>).
+# shellcheck disable=SC2329 # Called by step through "$@".
 inspect_release() {
 	local tag=$1
 	ls -la bin/release bin/release/compose
@@ -132,6 +134,7 @@ print(f"all {len(seen)} distinct kudurru image references carry {tag}")
 EOF
 }
 
+# shellcheck disable=SC2329 # Called by step through "$@".
 snapshot_single() {
 	"$scratch/goreleaser" build --snapshot --single-target --clean || return
 	./dist/kudurru_linux_amd64_v1/kudurru version || return
@@ -139,15 +142,14 @@ snapshot_single() {
 	wc -c <dist/kudurru_linux_amd64_v1/kudurru
 }
 
+# shellcheck disable=SC2329 # Called by step through "$@".
 snapshot_full() {
 	command -v syft >/dev/null || { echo "syft is not on PATH (the sboms step needs it)"; return 1; }
 	docker info >/dev/null 2>&1 || { echo "no Docker daemon at ${DOCKER_HOST:-the default socket}"; return 1; }
 	# Four cross-compiled builds, archives, packages and images: a first run
 	# filled a disk that had 8.5 GB free. Refuse instead of filling it. The
-	# threshold is an unverified estimate (no full run has succeeded yet);
-	# replace it with the measured need after the first one. It measures the
-	# checkout's filesystem only, not a Go build cache or Docker data root
-	# that lives elsewhere.
+	# estimate only covers the checkout filesystem. A Go build cache or
+	# Docker data root on a different filesystem needs its own space.
 	local free
 	free=$(df -Pk . | awk 'NR == 2 {print int($4 / 1048576)}')
 	if [ "$free" -lt "$SNAPSHOT_MIN_FREE_GB" ]; then
@@ -167,8 +169,8 @@ snapshot_full() {
 	local snapshot
 	snapshot=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' dist/metadata.json 2>/dev/null)
 	echo "## snapshot version (dist/metadata.json): ${snapshot:-none}"
-	# Runs (and removes what the run created) even when goreleaser failed
-	# part-way; it fails unless both images print the snapshot version.
+	# Check even after a partial failure. The helper verifies both inventories
+	# and matches new digest tags to new version tags by image ID.
 	hack/snapshot-images.sh check "$scratch/images-before" "${snapshot:-unknown}" || { [ "$status" -ne 0 ] || status=1; }
 	return "$status"
 }

@@ -434,6 +434,14 @@ separate authenticated GraphQL query for the repository's
 `branchProtectionRules` returned `totalCount: 0` and no nodes. The effective
 protections come from the ruleset.
 
+The owner also approved a separate branch creation rule on December 19.
+[Ruleset 30005866](https://github.com/robertherbaugh/kudurru/settings/rules/30005866)
+blocks creation of `refs/heads/v*` with no bypass. The effective branch
+rules API returned its `creation` rule for `v0.2.0` and `v0.2.0-rc.1`
+and no rule for `fix/v0.2.0`. The lists of existing branches and tags
+starting with `v` were unchanged. Both release branches passed the live
+policy check again after this change.
+
 **Historical November audit.** Read-only GitHub ruleset and effective branch-rule API checks found active
 rulesets `25103326` (default branch) and `24898698` (`release*`). Both require
 `ci-ok`, `security-ok` and one approving code-owner review. Release branches
@@ -507,6 +515,14 @@ after this failure, no sample replaced and no limit relaxed.
 result. A further attempt requires a diagnosed fix or separately reviewed
 method change under the existing protocol. The host amendment itself supplies
 no such approval after a failure. D383/D412/G23 remain open.
+
+**December 19, 2026 — qualification still blocked (#143).** The source
+now requires Go 1.27.5. The [dedicated host method](../../../bench/dedicated-host-method.md),
+[cloud sandbox method](../../../bench/cloud-sandbox-method.md) and
+[collector](../../../hack/bench-dedicated.py) specify Go 1.27.4. Before
+any new counted run, the owner must approve a qualifying host and review
+the toolchain change under the benchmark protocol. The previous failure,
+calibration and limits stand. No new timing was collected for this review.
 
 #### Retained-vector diagnosis (#175)
 
