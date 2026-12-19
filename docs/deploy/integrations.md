@@ -185,6 +185,16 @@ removed `Retain` Integrations, have stored close to 100,000 record changes
 is near the limit. The purge and the finalization have their own scan bound
 of 200,000 rows of one kind, which this store limit always reaches first.
 
+### SQLite integration sizing
+
+For v0.2, plan around the measured workload of 1,000 total objects with
+small records or up to 4 KiB of annotations per seeded record. Treat
+larger stores and heavier records as best effort. Before relying on a
+deployment, test capture, changes and deletion cleanup with representative
+records and peak read traffic. The measurements below give sizing guidance
+without guaranteeing a production object count. Allow headroom for cleanup
+before adding more objects.
+
 SQLite capture has a 10-second deadline. A failed capture stops local jobs,
 including cleanup, until a complete capture can start them again. Integration
 list and get report the local capture reason (for example,
@@ -220,8 +230,7 @@ for the largest generations. With `-race`,
 only the 1,000-object small samples captured in time, and they did not
 finalize within the window. The 30-second operation deadline applies per
 cleanup run, not from the delete request to finalization. These results are
-specific to the workload and host; they do not establish a production limit
-or qualify a release, and a supported scale has not been decided (#124).
+specific to the workload and host. Release qualification remains separate.
 The raw measurements and findings are in the
 [SQLite integration scale evidence](../../dev-docs/milestones/v0.2/evidence/2026-11-28-integration-scale/README.md).
 
