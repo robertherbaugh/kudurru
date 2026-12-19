@@ -12,7 +12,7 @@
 #
 #   hack/test-dnsdist-live.sh [suite...]
 #
-# Suites: f43-yaml f43-lua f28 f39 anchor f18c client-id (default: all).
+# Suites: f43-yaml f43-lua f28 f39 anchor f18c tracing client-id (default: all).
 # Set KUDURRU_DNSDIST_LIVE_WORKDIR to keep the scratch directory; it is
 # removed otherwise. Extra go test flags go in KUDURRU_DNSDIST_LIVE_GOFLAGS
 # (default: -race -v). The privilege-drop variant of F43
@@ -49,7 +49,7 @@ mkdir -p "$work"
 read -r -a flags <<<"${KUDURRU_DNSDIST_LIVE_GOFLAGS:--race -v}"
 export GOMAXPROCS="${GOMAXPROCS:-2}"
 suites=("$@")
-[ ${#suites[@]} -gt 0 ] || suites=(f43-yaml f43-lua f28 f39 anchor f18c client-id)
+[ ${#suites[@]} -gt 0 ] || suites=(f43-yaml f43-lua f28 f39 anchor f18c tracing client-id)
 status=0
 for suite in "${suites[@]}"; do
   echo "=== suite $suite"
@@ -69,6 +69,8 @@ for suite in "${suites[@]}"; do
         TestRunServeManagedEdgePinnedDaemonFollower -- -timeout=6m "${flags[@]}" || status=1 ;;
     f18c) KUDURRU_F18C_DNSDIST=1 \
       interop_test "$suite" ./cmd/kudurru TestRunServeUniFiHostnamePolicyLifecycle -- -timeout=5m "${flags[@]}" || status=1 ;;
+    tracing) KUDURRU_TRACING_LIVE=1 KUDURRU_TRACING_LIVE_WORKDIR="$work" \
+      interop_test "$suite" ./cmd/kudurru TestRunServeTracingLiveDnsdist -- -timeout=5m "${flags[@]}" || status=1 ;;
     client-id) KUDURRU_EDGE_LIVE=1 KUDURRU_EDGE_LIVE_WORKDIR="$work" \
       interop_test "$suite" ./cmd/kudurru TestRunServeEdgeClientIDLiveDnsdist \
         TestH3PostClosesFINAlonePipeOnRoundTripError -- -timeout=6m "${flags[@]}" || status=1 ;;

@@ -46,7 +46,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/testutil/kudurrutest"
 )
 
-// TestRunServeEdgeClientIDLiveDnsdist runs the pinned dnsdist 2.1.3 image
+// TestRunServeEdgeClientIDLiveDnsdist runs the pinned dnsdist image
 // with the configuration kudurru renders (YAML and Lua) in front of a real
 // runServe (D389). The same client ID over native DoT, DoQ, DoH and DoH3 and
 // over the edge's DoT, DoQ, DoH and DoH3 selects the same ClientGroup and
@@ -138,7 +138,7 @@ func TestRunServeEdgeClientIDLiveDnsdist(t *testing.T) {
 		}
 		// A FIN in its own empty STREAM frame ends a QUIC request stream
 		// (RFC 9000 section 19.8). kudurru answers such a request; the
-		// pinned dnsdist 2.1.3 never does (known issue, see quicAttempt).
+		// pinned dnsdist is expected to time out (known issue, see quicAttempt).
 		for _, proto := range []string{"DoQ", "DoH3"} {
 			answered := targets.finAloneAnswered(t, roots, proto)
 			if label == "native" && !answered {
@@ -405,7 +405,7 @@ func (w *quicFINWatch) RecordEvent(e qlogwriter.Event) {
 }
 
 // quicAttempt runs one DoQ or DoH3 request on a fresh connection per
-// attempt. The pinned dnsdist 2.1.3 (and the upstream 2.1.3 image) never
+// attempt. The original dnsdist 2.1.3 test showed that it never
 // answers a QUIC request whose FIN arrives in its own empty STREAM frame
 // rather than with the data; quic-go sends it that way when the data leaves
 // before the stream is closed (evidence fix-probe03 and fix-probe04: every

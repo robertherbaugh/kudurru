@@ -1,7 +1,7 @@
 # dnsdist console-under-YAML acceptance
 
 This disposable Linux runner qualifies the D17/F43c external-program gate. It
-starts the pinned dnsdist 2.1.3 as a separate process in Docker with loopback
+starts the pinned dnsdist 2.1.4 as a separate process in Docker with loopback
 listeners, two disposable DNS responders and generated one-day certificates.
 It does not build Kudurru or certify the production supervisor.
 
@@ -9,7 +9,7 @@ Requirements: Python 3.11+, Docker, OpenSSL and a Linux Docker daemon that can
 use host networking. Pull the digest-pinned default image before running:
 
 ```sh
-docker pull powerdns/dnsdist-21:2.1.3@sha256:c70ae7363712188ab2878d22bc9f1801cae29190688474a224caee2089f74837
+docker pull powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23
 python3 hack/labs/dnsdist-console/run.py \
   --result .context/dnsdist-console-result.json
 ```
@@ -50,13 +50,13 @@ The runner checks:
 On 2026-10-31 all ten checks passed with the repository's locally built
 `kudurru-dnsdist` image, immutable ID
 `sha256:89c7f196a871779f5df5da3d7057488f3a4f4ce192f21b37a1fa230b7fd5930e`.
-It runs dnsdist 2.1.3 from the pinned image above. The final result is recorded
+That run used dnsdist 2.1.3. The final result is recorded
 in `dev-docs/milestones/v0.2/gaps.md`; private runtime files are not committed.
 
 The Go live suites that drive the production supervisor against the actual
 program (F43, F28, F39b, the anchor edge and F18c) no longer use that local
 image ID: they name the upstream digest above through `kudurrutest.DnsdistImage`,
-whose `/usr/local/bin/dnsdist` is byte-identical, and `hack/test-dnsdist-live.sh`
+and `hack/test-dnsdist-live.sh`
 runs them on a private daemon (D383).
 
 The test also exposed a concrete limit: a DoT connection established before a
