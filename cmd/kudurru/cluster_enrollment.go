@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/robertherbaugh/kudurru/internal/api"
+	"github.com/robertherbaugh/kudurru/internal/apiclient"
 	"github.com/spf13/cobra"
 )
 
@@ -121,9 +122,18 @@ command never refreshes the review, follows redirects or retries.`,
 			if err != nil {
 				return err
 			}
+			const unknown = "member retirement completion is unknown. Inspect cluster enrollment before making a new decision. Do not replay this command"
+			var raw []byte
+			if err := c.RemoveClusterMember(cmd.Context(), in, &raw); err != nil {
+				var response *apiclient.Error
+				if (errors.As(err, &response) && response.StatusCode >= 400 && response.StatusCode < 500) || apiclient.IsKey(err, "primary_required") {
+					return err
+				}
+				return errors.New(unknown)
+			}
 			var out api.ClusterRemoveMemberReceipt
-			if err := c.RemoveClusterMember(cmd.Context(), in, &out); err != nil {
-				return err
+			if decodeReviewedCommandJSON(raw, &out, "invalid member retirement receipt", "committed", "targetMemberID") != nil || !out.Committed || out.TargetMemberID != in.TargetMemberID {
+				return errors.New(unknown)
 			}
 			return o.render(cmd, out, nil)
 		},

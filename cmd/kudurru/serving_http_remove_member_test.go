@@ -228,3 +228,50 @@ func TestClusterRemoveMemberSourceCapturedBeforeBody(t *testing.T) {
 		t.Fatal("refused operation changed owner", err)
 	}
 }
+
+func TestClusterRemoveMemberCLIRequiresConfirmedReceipt(t *testing.T) {
+	target := uuid.NewString()
+	valid := `{"committed":true,"targetMemberID":"` + target + `"}`
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"empty", http.StatusOK, ""},
+		{"no-content", http.StatusNoContent, ""},
+		{"missing", http.StatusOK, "{}"},
+		{"uncommitted", http.StatusOK, strings.Replace(valid, "true", "false", 1)},
+		{"different-member", http.StatusOK, strings.Replace(valid, target, uuid.NewString(), 1)},
+		{"duplicate", http.StatusOK, strings.Replace(valid, `"committed":`, `"committed":false,"committed":`, 1)},
+		{"case-alias", http.StatusOK, strings.Replace(valid, `"committed":`, `"Committed":false,"committed":`, 1)},
+		{"trailing", http.StatusOK, valid + "{}"},
+		{"redirect", http.StatusTemporaryRedirect, ""},
+		{"completion-unknown", http.StatusServiceUnavailable, `{"error":{"key":"completion_unknown"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if tc.status == http.StatusTemporaryRedirect {
+					w.Header().Set("Location", "/unexpected")
+				}
+				w.WriteHeader(tc.status)
+				if tc.body != "" {
+					_, _ = w.Write([]byte(tc.body))
+				}
+			}))
+			defer srv.Close()
+			var out strings.Builder
+			cmd := newRoot()
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetArgs([]string{"--server", srv.URL, "--token", "test-token", "-o", "json", "cluster", "remove-member",
+				"--cluster-id", uuid.NewString(), "--member-id", uuid.NewString(), "--source-digest", strings.Repeat("a", 64),
+				"--owner-digest", strings.Repeat("b", 64), "--target-member-id", target, "--confirm-node", "peer", "--reason", "retire isolated follower"})
+			err := cmd.ExecuteContext(t.Context())
+			if err == nil || !strings.Contains(err.Error(), "completion is unknown") || !strings.Contains(err.Error(), "Do not replay") || calls.Load() != 1 || strings.Contains(out.String(), `"committed":true`) {
+				t.Fatalf("unconfirmed receipt returned success or replayed: calls=%d err=%v output=%s", calls.Load(), err, out.String())
+			}
+		})
+	}
+}
