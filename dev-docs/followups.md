@@ -337,8 +337,10 @@ See [local regression and negative-control evidence](milestones/v0.2/evidence/20
 ### Owner disposition for #129
 
 On November 20, 2026, the owner accepted D395 and D375 as implemented and
-selected documented member replacement for v0.2. The retirement command
-(#160) stays deferred. See the [release disposition](milestones/v0.2/final-acceptance.md#owner-disposition-for-129).
+initially selected documented member replacement for v0.2. On December 19,
+2026 the owner requested the reviewed primary-only retirement command (#160)
+for v0.2. The command revokes the confirmed follower identity and records
+the audit in one transaction. Replacement still requires a fresh key and ID. See the [release disposition](milestones/v0.2/final-acceptance.md#owner-disposition-for-129).
 This does not change the independent root-key revocation follow-up or the
 D358 deferral.
 

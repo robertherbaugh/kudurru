@@ -200,7 +200,8 @@ further follower.
 `ROLE` column (`primary`, `follower` or `standalone`), and on a follower
 `LEADER` names the primary. It counts only the node that answers (`NODES`
 is `1`), and `kudurru nodes` lists only that node. `cluster enrollment`
-shows the member's identity and mode.
+shows the local identity and mode. Its `members` list includes each enrolled
+member's ID, name and revocation status. A follower shows its last installed roster.
 
 A follower keeps answering DNS from the last state it installed for as long as
 the primary is unreachable, and it does so again after a restart.
@@ -432,8 +433,10 @@ member's data under a new term when you also name the lost term with
 - There is no automatic failover and no election. A lost primary means no
   configuration changes until an operator promotes a follower; DNS keeps
   working on every member.
-- No command removes a member from the cluster or changes a member's name or
-  address. A cluster has at most 64 members.
+- A cluster holds up to 64 active members and 256 historical identities.
+  Retirement frees an active slot. It preserves the old ID and key in
+  history and leaves the invitation count unchanged. To change a name or
+  address, enroll a replacement with a new identity.
 - A cluster keeps a record of every invitation it issued, also of expired
   and used ones, and holds at most 64. After that `join-token` answers
   `503 unavailable`, and a restart does not change it. Issue invitations
@@ -450,20 +453,47 @@ member's data under a new term when you also name the lost term with
 
 ### Replace an enrolled member
 
-Use the [member replacement procedure](sqlite-join.md#replace-a-member-that-cannot-follow)
-with a new name, internal address, and data directory. Take the old member
-offline permanently and do not reuse its identity. Replacement does not remove
-the old member: its name and address stay reserved, and it still counts toward
-the 64-member limit. Replacement is not member revocation, and v0.2.0 has no
-operator command or API to revoke a member. The replacement needs a fresh
-identity and key: enrollment rejects a previously recorded member ID or key,
-even if that member was revoked or the key has a new certificate.
+Follow the [member replacement procedure](sqlite-join.md#replace-a-member-that-cannot-follow).
+Use a fresh data directory, ID and key. To keep the old node serving while
+its replacement joins, choose a different name and internal address. To reuse
+either one, retire the old identity first.
+
+### Retire a follower
+
+1. Remove the target from DNS traffic and stop it or isolate it permanently.
+   Retirement cannot remotely stop a partitioned node from serving old data.
+   If the target is the primary, complete a separate planned role change first.
+2. On the current primary run `kudurru --context node-a -o json cluster enrollment`.
+   Check `mode` is `primary`. Review the four top-level identity fields, then
+   find the target in `members`. Check its name, ID and `revoked: false`.
+   Never select a member by name alone. Names can be reused.
+3. With `cluster.join` permission, supply the reviewed values. In this example
+   the primary is node-a and the target is node-b. Replace the shell variables
+   with the full values from the review.
+
+   ```sh
+   kudurru --context node-a cluster remove-member \
+     --cluster-id "$CLUSTER_ID" --member-id "$PRIMARY_ID" \
+     --source-digest "$SOURCE_DIGEST" --owner-digest "$OWNER_DIGEST" \
+     --target-member-id "$FOLLOWER_ID" --confirm-node node-b \
+     --reason "retire node-b after hardware replacement"
+   ```
+
+4. Read enrollment on the primary again. Check the original follower ID has
+   `revoked: true` before issuing a new invitation. A lost response or
+   `completion_unknown` requires the same check. Never replay the request.
+   If the review went stale, inspect the new state and decide again.
+   Other members see the change when they install the updated roster.
+
+The primary commits the revocation and its audit entry together. It cancels
+unused invitations for the target name or address. The old member ID and key
+can never enroll again, even with a fresh certificate.
 
 ## Answers of the cluster commands
 
 | Answer | Meaning | What to do |
 |---|---|---|
-| `503 unavailable` on `enrollment`, `activate` or `join-token` | The node is a static twin or uses the Kubernetes store. | These commands exist on nonstatic SQLite nodes only. |
+| `503 unavailable` on `enrollment`, `activate`, `join-token` or `remove-member` | The node is a static twin or uses the Kubernetes store. | These commands exist on nonstatic SQLite nodes only. |
 | `503 unavailable` ("authentication operation unavailable") on `join-token` of a primary, also after a wait | The cluster has issued its 64 invitations. | This version has no command that removes invitation records. |
 | `503 unavailable` on `promotion` or `promote` | The node is not an enrolled member, or it was activated and not restarted yet. | Activate and restart, or use a member. |
 | `409 conflict` | The state changed after your review; the node is not a dormant standalone owner (`activate`) or not the primary (`join-token`); the invitation's name or address belongs to a member, or its expiry is too far ahead; the follower is not eligible (`promote`). | Read the review again and decide again. |

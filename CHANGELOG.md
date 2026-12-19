@@ -36,6 +36,12 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- `kudurru cluster remove-member` retires a reviewed follower on the
+  enrolled SQLite primary. Stop or isolate the follower first. Confirm
+  its name and member ID against the current roster. The primary records
+  the revocation and audit together, freeing the name, address and active
+  slot while permanently retiring the old ID and key (#160).
+
 - Optional response caching for non-default upstream groups (`cache: true`),
   including conditional forwarding, forward zones and Policy routes. The
   group editor saves the Cache answers toggle immediately. Entries stay
@@ -2097,9 +2103,9 @@ hints to peers so every replica transfers independently.
   setup, the allow and deny list commands, unblock decisions and stored TSIG
   key commands run on the primary only (`503 primary_required`); change a
   list through a follower by writing its BlockList object.
-- An enrolled cluster has no command that removes a member: a replaced member
-  stays listed, keeps its name and internal address reserved and counts
-  toward 64 active members, so a replacement needs a new name and address.
+- Retirement does not stop an isolated node from serving its old data.
+  Keep it offline. Retired identities still count toward the 256-member
+  history limit. At most 64 members can be active at once.
 - Managed root anchors: when the primary can never record a root-key
   revocation that one member saw, that member never follows the primary
   again; it keeps answering DNS from its own last-good data and must be
