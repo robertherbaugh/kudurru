@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify console mutations on a disposable YAML-started dnsdist 2.1.3.
+"""Qualify console mutations on a disposable YAML-started dnsdist 2.1.4.
 
 Runs dnsdist as a separate executable. No upstream implementation is embedded.
 Only fixed result labels are printed; credentials and child output stay private.
@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 
-DEFAULT_IMAGE = "powerdns/dnsdist-21:2.1.3@sha256:c70ae7363712188ab2878d22bc9f1801cae29190688474a224caee2089f74837"
+DEFAULT_IMAGE = "powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23"
 NAME = b"\x07console\x03lab\x07invalid\x00"
 QUESTION = NAME + struct.pack("!HH", 1, 1)
 
@@ -207,7 +207,7 @@ class Lab:
         version = self.docker("run", "--rm", "--network", "none", "--cap-drop", "ALL",
                               "--security-opt", "no-new-privileges", "--entrypoint", "dnsdist",
                               self.args.image, "--version")
-        require(b"2.1.3" in version.stdout + version.stderr, "unexpected_dnsdist_version")
+        require(b"2.1.4" in version.stdout + version.stderr, "unexpected_dnsdist_version")
         self.backends = [Backend("203.0.113.1"), Backend("203.0.113.2")]
         dns_port, tls_port, console_port = self.port(), self.port(), self.port()
         first_id, second_id = str(uuid.uuid4()), str(uuid.uuid4())
@@ -360,7 +360,7 @@ def main():
     args = parser.parse_args()
     args.work_dir.mkdir(parents=True, exist_ok=True)
     lab = Lab(args)
-    report = {"image": args.image, "scope": "dnsdist 2.1.3 YAML console capability; not supervisor acceptance"}
+    report = {"image": args.image, "scope": "dnsdist 2.1.4 YAML console capability; not supervisor acceptance"}
     try:
         lab.run()
         report["status"] = "pass"

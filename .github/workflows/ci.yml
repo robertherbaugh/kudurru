@@ -222,7 +222,7 @@ jobs:
         run: |
           go test -count=1 ./internal/central/...
           go test -count=1 -run '^TestDoctorDatabase$' ./cmd/kudurru
-  # Informational until the owner approves making it part of ci-ok.
+  # Required on code changes. Both live servers must answer for ci-ok.
   sinks:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -626,7 +626,7 @@ jobs:
   # satisfies a required status check; the same goes for a canceled run.
   # Add new blocking jobs to needs.
   ci-ok:
-    needs: [changes, go, build, postgres, dashboard, dashboard-e2e, e2e, dhcp-acceptance, fuzz, vet, lint, helm, licenses]
+    needs: [changes, go, build, postgres, sinks, dashboard, dashboard-e2e, e2e, dhcp-acceptance, fuzz, vet, lint, helm, licenses]
     if: always()
     runs-on: ubicloud-standard-2-ubuntu-2404
     timeout-minutes: 5

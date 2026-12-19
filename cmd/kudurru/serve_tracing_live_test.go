@@ -20,10 +20,11 @@ import (
 
 	"github.com/robertherbaugh/kudurru/internal/api"
 	"github.com/robertherbaugh/kudurru/internal/config"
+	"github.com/robertherbaugh/kudurru/internal/testutil/kudurrutest"
 	"github.com/robertherbaugh/kudurru/internal/tracing"
 )
 
-// TestRunServeTracingLiveDnsdist runs the pinned dnsdist 2.1.3 image in
+// TestRunServeTracingLiveDnsdist runs the pinned dnsdist image in
 // front of a real runServe (D382): dnsdist traces the query, sends PROXYv2
 // with the shared-secret TLV and its TRACEPARENT, and kudurru's exported
 // trace continues dnsdist's trace id with dnsdist's span as the parent. The
@@ -84,7 +85,7 @@ addAction(AllRule(), SetTraceAction(true, {sendDownstreamTraceparent=true}))
 		t.Fatal(err)
 	}
 	name := "obs-tracing-live-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	const image = "sha256:89c7f196a871779f5df5da3d7057488f3a4f4ce192f21b37a1fa230b7fd5930e"
+	const image = kudurrutest.DnsdistImage
 	docker := func(ctx context.Context, args ...string) ([]byte, error) {
 		return exec.CommandContext(ctx, "docker", append([]string{"--host", "unix:///tmp/kudurru-lab-docker.sock"}, args...)...).CombinedOutput() //nolint:gosec // fixed test daemon, owned fixture
 	}

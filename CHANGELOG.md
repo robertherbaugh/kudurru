@@ -727,7 +727,7 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   primary of a kudurru secondary zone (AXFR, journal IXFR across a serial wrap,
   AXFR fallback, TSIG rejection, TLS with certificate verification, expiry);
   `hack/test-dnsdist-live.sh` runs the live dnsdist suites on the upstream
-  dnsdist 2.1.3 image pinned by digest; `internal/rbac/permissions.yaml` lists
+  dnsdist 2.1.4 image pinned by digest; `internal/rbac/permissions.yaml` lists
   declared permissions that nothing checks yet under `reserved:` with their
   target release, and a reverse lint fails the build for any other unchecked
   permission (D383, D393).
@@ -1219,7 +1219,7 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   the stored TSIG key and dynamic-update guides use `kudurru tsigkeys`; the
   Enterprise page keeps the Cloudflare and UniFi integrations on the roadmap.
 - Contributor tooling: the live dnsdist edge suites use the upstream dnsdist
-  2.1.3 image by registry digest; the benchmark README lists every hosted
+  2.1.4 image by registry digest; the benchmark README lists every hosted
   benchmark run and how the final paired run on the mixed runner pool counts.
 
 - DHCP: a reservation can move a client that leases another address
@@ -1950,18 +1950,15 @@ hints to peers so every replica transfers independently.
 
 ### Security
 
-- Upgrade `golang.org/x/net` to v0.62.0 in the product and isolated AD
-  protocol spike to address CVE-2026-78661, together with its required Go
-  dependency versions.
+- Require Go 1.27.5 for the product and upgrade `golang.org/x/net` to
+  v0.64.0 across the product, isolated AD protocol spike and pinned QUIC
+  module. This addresses HTTP/2, multipart and JSON findings in the
+  December security scan. Update `golang.org/x/crypto` to v0.60.0 and
+  retain the `cel-go` v0.31.0 fix for GO-2026-6094.
 
-- Build with Go 1.27.4 or later (GO-2026-6859, a `net/http` HTTP/1 server
-  crash from a `MaxBytesReader` header race), and upgrade `cel-go` to v0.31.0
-  (GO-2026-6094) and `golang.org/x/crypto` to v0.59.0, together with the other Go modules
-  (`govulncheck` reports none). The dashboard, license portal, website and
-  documentation site packages, Bun 1.4.4 and the pinned GitHub Actions are
-  current. `bun audit` still reports one transitive development-only
-  `picomatch` advisory (GHSA-fc5q-39xc-vjpf, ReDoS in glob matching during
-  linting and builds) for which no patched release exists yet.
+- Update `cross-spawn` in the dashboard and license portal, pin the patched
+  `ws` dependency in the Cloudflare projects, and refresh the license
+  portal runtime base for the Debian libc security update.
 
 ### Upgrade notes
 
@@ -2117,7 +2114,7 @@ hints to peers so every replica transfers independently.
 - Managed root anchors behind managed edges: adding an empty follower behind
   dnsdist edges is tested against a real dnsdist only in an opt-in live test,
   not in CI.
-- The pinned dnsdist 2.1.3 edge never answers a DoQ or DoH3 request whose QUIC
+- The pinned dnsdist 2.1.4 edge never answers a DoQ or DoH3 request whose QUIC
   end of stream (STREAM FIN) arrives in its own empty frame after the query
   data; the client waits until it times out and the query never reaches
   kudurru. Clients that send the FIN with the query are answered, and

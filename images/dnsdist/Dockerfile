@@ -33,7 +33,7 @@ ARG KUDURRU_IMAGE=ghcr.io/robertherbaugh/kudurru:0.1.0-dev
 
 FROM ${KUDURRU_IMAGE} AS kudurru
 
-FROM powerdns/dnsdist-21:2.1.3@sha256:c70ae7363712188ab2878d22bc9f1801cae29190688474a224caee2089f74837
+FROM powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23
 # ko puts the binary at /ko-app/kudurru (the Dockerfile at the repository
 # root mirrors that layout).
 COPY --from=kudurru /ko-app/kudurru /usr/local/bin/kudurru
