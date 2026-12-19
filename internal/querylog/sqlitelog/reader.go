@@ -150,18 +150,18 @@ func cover(from, until int64, tiers []tier) []segment {
 	if from >= until || len(tiers) == 0 {
 		return nil
 	}
-	if len(tiers) == 1 {
-		return []segment{{tiers[0], from, until}}
+	t, finer := tiers[0], tiers[1:]
+	if len(finer) == 0 {
+		return []segment{{t, from, until}}
 	}
-	t := tiers[0]
 	a := ceilTo(from, t.res)
 	b := min(floorTo(until, t.res), floorTo(t.done, t.res))
 	if a >= b {
-		return cover(from, until, tiers[1:])
+		return cover(from, until, finer)
 	}
-	out := cover(from, a, tiers[1:])
+	out := cover(from, a, finer)
 	out = append(out, segment{t, a, b})
-	return append(out, cover(b, until, tiers[1:])...)
+	return append(out, cover(b, until, finer)...)
 }
 
 func ceilTo(v, step int64) int64 {
