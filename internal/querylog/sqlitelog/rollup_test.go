@@ -294,6 +294,21 @@ func TestLatencyBuckets(t *testing.T) {
 	}
 }
 
+func TestCoverBoundaries(t *testing.T) {
+	minute := tier{table: "m", res: 60, done: forever}
+	if got := cover(1, 10, nil); len(got) != 0 {
+		t.Errorf("no tiers: %v", got)
+	}
+	if got := cover(1, 1, []tier{minute}); len(got) != 0 {
+		t.Errorf("empty interval: %v", got)
+	}
+	// There is no complete hour. The finest tier takes both ragged edges.
+	hour := tier{table: "h", res: 3600, done: forever}
+	if got := cover(1, 10, []tier{hour, minute}); !slices.Equal(got, []segment{{minute, 1, 10}}) {
+		t.Errorf("partial interval: %v", got)
+	}
+}
+
 func TestCover(t *testing.T) {
 	tiers := []tier{{table: "d", res: 86400, done: 3 * 86400}, {table: "h", res: 3600, done: 3*86400 + 5*3600}, {table: "m", res: 60, done: forever}}
 	segs := cover(86400-7200+120, 3*86400+6*3600+300, tiers)
