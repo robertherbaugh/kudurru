@@ -19,5 +19,8 @@
     "@types/bun": "1.4.4",
     "typescript": "7.0.2",
     "wrangler": "4.164.0"
+  },
+  "overrides": {
+    "ws": "8.23.0"
   }
 }

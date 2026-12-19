@@ -415,15 +415,29 @@ because `dig` was missing; its log remains separate.
 
 ### Release protection audit
 
-Read-only GitHub ruleset and effective branch-rule API checks found active
+**December 19, 2026 — applied and verified (#140).** With owner approval,
+the reviewed [proposal](../../../.github/rulesets/protect-releases.json)
+was applied to ruleset `24898698`. The only policy changes were removal of
+rebase and addition of the required GitHub Actions `promotion` check.
+`python3 -B hack/release-protection-check.py` exited 0 and reported
+`PASS (live policy)` for both `release-candidate` and `release`. The effective
+rules retain `ci-ok`, `security-ok`, code-owner and last-push approval,
+stale-review dismissal, thread resolution and the administrator's PR-only
+bypass. The scope remains `release*`. No promotion was attempted.
+
+Both detailed classic-protection REST endpoints returned HTTP 404. A
+separate authenticated GraphQL query for the repository's
+`branchProtectionRules` returned `totalCount: 0` and no nodes. The effective
+protections come from the ruleset.
+
+**Historical November audit.** Read-only GitHub ruleset and effective branch-rule API checks found active
 rulesets `25103326` (default branch) and `24898698` (`release*`). Both require
 `ci-ok`, `security-ok` and one approving code-owner review. Release branches
 also require last-push approval, stale-review dismissal and resolved threads.
 PR #134 still requires review.
 
 The release ruleset allows `merge` **and `rebase`** and omits the `promotion`
-check, contrary to the release checklist and promotion workflow. This current
-settings gap is tracked specifically in
+check, contrary to the release checklist and promotion workflow. This gap was tracked in
 [#140](https://github.com/robertherbaugh/kudurru/issues/140). The owner-role
 bypass is exempt on the default branch and restricted to PRs on release
 branches. Classic branch-protection endpoints returned HTTP 403; the audit
