@@ -1065,6 +1065,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cluster/remove-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Permanently revoke a reviewed follower on the primary
+         * @description Enrolled SQLite primary only. Requires cluster.join, cookie CSRF when applicable, the four identities from GET /cluster/enrollment, the target member ID, its exact name as confirmNode and an audit reason. Stop or isolate the follower first. The original 30-second request commits revocation and audit together. The ID and key remain retired permanently. Inspect enrollment after an uncertain response. Never retry automatically.
+         */
+        post: operations["removeClusterMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/denylist": {
         parameters: {
             query?: never;
@@ -3585,9 +3605,15 @@ export interface components {
             clusterID: string;
             dormant: boolean;
             memberID: string;
+            members?: components["schemas"]["ClusterEnrollmentMember"][] | null;
             mode: string;
             ownerDigest: string;
             sourceDigest: string;
+        };
+        ClusterEnrollmentMember: {
+            memberID: string;
+            name: string;
+            revoked: boolean;
         };
         ClusterInfo: {
             clusterID?: string;
@@ -3656,6 +3682,19 @@ export interface components {
             memberID: string;
             requestID: string;
             term: components["schemas"]["Term"];
+        };
+        ClusterRemoveMemberCommand: {
+            clusterID: string;
+            confirmNode: string;
+            memberID: string;
+            ownerDigest: string;
+            reason: string;
+            sourceDigest: string;
+            targetMemberID: string;
+        };
+        ClusterRemoveMemberReceipt: {
+            committed: boolean;
+            targetMemberID: string;
         };
         Condition: {
             /** Format: date-time */
@@ -13091,6 +13130,102 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeClusterMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterRemoveMemberCommand"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterRemoveMemberReceipt"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
