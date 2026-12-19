@@ -252,6 +252,9 @@ func TestClusterRemoveMemberCLIRequiresConfirmedReceipt(t *testing.T) {
 			var calls atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
+				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/cluster/remove-member" {
+					t.Errorf("unexpected retirement request: %s %s", r.Method, r.URL.Path)
+				}
 				if tc.status == http.StatusTemporaryRedirect {
 					w.Header().Set("Location", "/unexpected")
 				}
