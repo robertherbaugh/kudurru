@@ -101,10 +101,13 @@ func (h *servingHTTP) removeClusterMember(w http.ResponseWriter, r *http.Request
 	if errors.Is(err, sqlite.ErrCommandCompletionUnknown) {
 		return &auth.Error{Status: http.StatusServiceUnavailable, Key: "completion_unknown", Message: "member retirement completion is unknown; inspect enrollment before a new decision; do not replay this command"}
 	}
-	if errors.Is(err, replication.ErrCAS) || errors.Is(err, enrollment.ErrRefused) {
-		return clusterIssueConflict()
-	}
-	if err != nil && !committed {
+	if !committed {
+		if errors.Is(err, replication.ErrCAS) || errors.Is(err, enrollment.ErrRefused) {
+			return clusterIssueConflict()
+		}
+		if err == nil {
+			return replication.ErrFenced
+		}
 		return err
 	}
 	// The public receipt asserts only durable completion on the primary.
