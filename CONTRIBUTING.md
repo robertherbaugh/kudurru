@@ -106,7 +106,7 @@ CGO_ENABLED=1 hack/lab-dockerd.sh dnsdist .context/interop-dnsdist
 Each job uses its own Docker daemon and records the checked-out commit,
 registry digests, image IDs, program versions, and per-suite Go JSON results.
 A missing or skipped test fails the job. The dnsdist client-ID suite still
-expects the [dnsdist 2.1.3 standalone empty QUIC FIN limitation](docs/deploy/client-identity.md).
+expects the [dnsdist 2.1.4 standalone empty QUIC FIN limitation](docs/deploy/client-identity.md).
 
 ## Branches and releases
 

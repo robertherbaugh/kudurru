@@ -727,7 +727,7 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   primary of a kudurru secondary zone (AXFR, journal IXFR across a serial wrap,
   AXFR fallback, TSIG rejection, TLS with certificate verification, expiry);
   `hack/test-dnsdist-live.sh` runs the live dnsdist suites on the upstream
-  dnsdist 2.1.3 image pinned by digest; `internal/rbac/permissions.yaml` lists
+  dnsdist 2.1.4 image pinned by digest; `internal/rbac/permissions.yaml` lists
   declared permissions that nothing checks yet under `reserved:` with their
   target release, and a reverse lint fails the build for any other unchecked
   permission (D383, D393).
@@ -1219,7 +1219,7 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   the stored TSIG key and dynamic-update guides use `kudurru tsigkeys`; the
   Enterprise page keeps the Cloudflare and UniFi integrations on the roadmap.
 - Contributor tooling: the live dnsdist edge suites use the upstream dnsdist
-  2.1.3 image by registry digest; the benchmark README lists every hosted
+  2.1.4 image by registry digest; the benchmark README lists every hosted
   benchmark run and how the final paired run on the mixed runner pool counts.
 
 - DHCP: a reservation can move a client that leases another address
@@ -2117,7 +2117,7 @@ hints to peers so every replica transfers independently.
 - Managed root anchors behind managed edges: adding an empty follower behind
   dnsdist edges is tested against a real dnsdist only in an opt-in live test,
   not in CI.
-- The pinned dnsdist 2.1.3 edge never answers a DoQ or DoH3 request whose QUIC
+- The pinned dnsdist 2.1.4 edge never answers a DoQ or DoH3 request whose QUIC
   end of stream (STREAM FIN) arrives in its own empty frame after the query
   data; the client waits until it times out and the query never reaches
   kudurru. Clients that send the FIN with the query are answered, and

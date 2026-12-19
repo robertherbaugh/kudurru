@@ -173,7 +173,7 @@ edges too. The edge refuses to render client IDs without
 one, drops the query. Ordinary HTTP forwarding headers and DNS EDNS options
 cannot set the ID. The settings are host-only and need a restart.
 
-Known issue: the pinned dnsdist 2.1.3 edge never answers a DoQ or DoH3
+Known issue: the pinned dnsdist 2.1.4 edge never answers a DoQ or DoH3
 request whose end of stream (the QUIC STREAM FIN) arrives in a separate,
 empty frame after the query data. The client waits until its own timeout and
 the query never reaches kudurru. This happens with and without client IDs.

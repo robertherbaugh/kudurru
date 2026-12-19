@@ -426,7 +426,7 @@ On the owner's hardware:
       --app-version <version>`, pushes them to
       `oci://ghcr.io/robertherbaugh/charts` and cosign-signs each chart digest.
 - [ ] The `supervisor-images` job (after `release`) builds and pushes
-      `ghcr.io/robertherbaugh/kudurru-dnsdist:2.1.3-k<version>` and
+      `ghcr.io/robertherbaugh/kudurru-dnsdist:2.1.4-k<version>` and
       `ghcr.io/robertherbaugh/kudurru-keepalived:2.4.3-k<version>` from
       `images/dnsdist` and `images/keepalived` with
       `KUDURRU_IMAGE=ghcr.io/robertherbaugh/kudurru:<version>` for

@@ -403,7 +403,7 @@ class Lab:
                 if (
                     not match
                     or match.group(1).decode()
-                    != {"dnsdist": "2.1.3", "keepalived": "2.4.3"}[role]
+                    != {"dnsdist": "2.1.4", "keepalived": "2.4.3"}[role]
                 ):
                     raise Failure("external_version_mismatch_" + role)
                 self.result[role + "_version"] = match.group(1).decode()
