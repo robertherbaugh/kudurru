@@ -19,7 +19,10 @@
 # image directories). Cleanup considers only the snapshot version tags and
 # digest tags absent from BEFORE (the output of `list` taken before the run).
 # Keep pre-existing names even on a repeat build. A list of names cannot
-# establish whether goreleaser replaced a tag before a failure.
+# establish whether goreleaser replaced a tag before a failure. A new digest
+# tag must uniquely match a new version tag by full local image ID. Docker
+# cannot remove a tag conditionally by ID. Do not run another build of the
+# same version or retag those images on this daemon during the check.
 #
 # DOCKER (default docker), VOLUME_CHECK (default hack/volume-check.sh) and
 # KO_LOCAL_DOMAIN (default goreleaser.ko.local) are for tests.
@@ -46,6 +49,12 @@ list)
 check)
 	[ $# -eq 3 ] && [ -n "$3" ] || { echo "usage: $0 check BEFORE VERSION" >&2; exit 2; }
 	before=$2 version=$3
+	# release-local-checks passes "unknown" if the build left no metadata.
+	# Without a snapshot version even a newly observed tag has no owner.
+	if [[ ! $version =~ ^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?-SNAPSHOT-[0-9a-f]+$ ]]; then
+		echo "FAIL missing or invalid snapshot version" >&2
+		exit 1
+	fi
 	;;
 *)
 	echo "usage: $0 list | check BEFORE VERSION" >&2
@@ -94,19 +103,51 @@ if [ ${#present[@]} -gt 0 ]; then
 	"$volume_check" "${present[@]}" || echo "(volume-check exit $?, not counted)"
 fi
 
+# Inspect all candidates before the first removal. The hexadecimal tag is
+# a manifest digest, distinct from the local image ID shared by its aliases.
+image_id() {
+	local id
+	if ! id=$($docker image inspect --format '{{.Id}}' "$1") || [[ ! $id =~ ^sha256:[0-9a-f]{64}$ ]]; then
+		echo "FAIL could not identify $1; skipping cleanup" >&2
+		return 1
+	fi
+	printf '%s\n' "$id"
+}
+
+remove=()
+declare -A digests=()
+for ref in "${present[@]}"; do
+	grep -qxF "$ref" <<<"$created" || continue
+	id=$(image_id "$ref") || exit 1
+	remove+=("$ref")
+	if [[ -n ${digests[$id]-} ]]; then
+		digests[$id]=ambiguous # Both version tags point to one image.
+	else
+		digests[$id]=pending
+	fi
+done
+if [ ${#remove[@]} -gt 0 ]; then
+	while IFS= read -r ref; do
+		[[ $ref == "$domain:"* && ${ref#"$domain:"} =~ ^[[:xdigit:]]{64}$ ]] || continue
+		id=$(image_id "$ref") || exit 1
+		case "${digests[$id]-}" in
+		"") continue ;; # No new version tag identifies this image.
+		pending) digests[$id]=$ref ;;
+		*) digests[$id]=ambiguous ;; # Multiple new digests share this ID.
+		esac
+	done <<<"$created"
+	for ref in "${digests[@]}"; do
+		[[ $ref == "$domain:"* ]] && remove+=("$ref")
+	done
+fi
+
 echo "## removing the images this snapshot created"
-while IFS= read -r ref; do
-	# Ignore other projects' version tags added during our snapshot.
-	case "$ref" in
-	"${wanted[0]}"|"${wanted[1]}") ;;
-	"$domain:"*) [[ ${ref#"$domain:"} =~ ^[[:xdigit:]]{64}$ ]] || continue ;;
-	*) continue ;;
-	esac
+for ref in "${remove[@]}"; do
 	if $docker rmi "$ref" >/dev/null; then
 		echo "removed $ref"
 	else
 		echo "FAIL could not remove $ref"
 		fail=1
 	fi
-done <<<"$created"
+done
 exit "$fail"

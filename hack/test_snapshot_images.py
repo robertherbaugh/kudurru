@@ -3,7 +3,8 @@
 python3 -B -m unittest discover -s hack -p test_snapshot_images.py
 
 The fake keeps the daemon's refs in a file, answers `images --format ...
-<repository>` like docker (repository filter included), `run ... <ref>
+<repository>` like docker (repository filter included), `image inspect` with
+the full local image ID for each ref, `run ... <ref>
 version` from a per-ref file and `rmi <ref>` by deleting the line; every call
 is logged. The real goreleaser names are used: goreleaser.ko.local with the
 snapshot version, the -debug variant and a digest tag per image.
@@ -31,6 +32,12 @@ FAKE_DOCKER = textwrap.dedent(
         repo=${@: -1}
         grep "^$repo:" "$state/images" || true
         if [ -f "$state/list-error" ]; then exit 1; fi
+        ;;
+    image)
+        [[ $2 == inspect && $3 == --format && $4 == '{{.Id}}' ]] || exit 2
+        ref=$5
+        key=$(printf '%s' "$ref" | tr '/:' '__')
+        cat "$state/id-$key" || exit 1
         ;;
     run)
         ref=${@: -2:1}
@@ -88,6 +95,10 @@ class SnapshotImagesTest(unittest.TestCase):
         key = ref.replace("/", "_").replace(":", "_")
         (self.state / f"version-{key}").write_text(line + "\n")
 
+    def image_id(self, ref, value):
+        key = ref.replace("/", "_").replace(":", "_")
+        (self.state / f"id-{key}").write_text(value + "\n")
+
     def run_script(self, *args):
         return subprocess.run(
             ["bash", str(SCRIPT), *args], env=self.env, capture_output=True, text=True, timeout=60
@@ -101,7 +112,11 @@ class SnapshotImagesTest(unittest.TestCase):
         main, debug = f"{DOMAIN}:{VERSION}", f"{DOMAIN}:{VERSION}-debug"
         self.prints(main, f"kudurru {VERSION} (3709a4e6, go1.27.3, linux/amd64)")
         self.prints(debug, f"kudurru {VERSION} (3709a4e6, go1.27.3, linux/amd64)")
-        return [main, debug, f"{DOMAIN}:{'a' * 64}", f"{DOMAIN}:{'b' * 64}"]
+        refs = [main, debug, f"{DOMAIN}:{'a' * 64}", f"{DOMAIN}:{'b' * 64}"]
+        # A registry digest tag is distinct from the local image's ID.
+        for i, ref in enumerate(refs):
+            self.image_id(ref, "sha256:" + str(1 + i % 2) * 64)
+        return refs
 
     def test_list_only_the_local_domain(self):
         self.daemon("ghcr.io/robertherbaugh/kudurru:0.1.0", f"{DOMAIN}:old", "alpine:3.24")
@@ -163,7 +178,7 @@ class SnapshotImagesTest(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertEqual(self.images(), [refs[0], refs[2], f"{DOMAIN}:other-project"])
 
-    def test_failed_build_keeps_old_tag_and_cleans_only_partial_output(self):
+    def test_old_version_tag_does_not_authorize_removing_a_new_digest(self):
         main, _, digest, _ = self.snapshot()
         self.daemon(main)
         before = self.dir / "before"
@@ -171,7 +186,75 @@ class SnapshotImagesTest(unittest.TestCase):
         self.daemon(main, digest)
         got = self.run_script("check", str(before), VERSION)
         self.assertEqual(got.returncode, 1, got.stdout)
-        self.assertEqual(self.images(), [main])
+        self.assertEqual(self.images(), [main, digest])
+
+    def test_concurrent_digest_with_unrelated_image_is_preserved(self):
+        before = self.dir / "before"
+        before.write_text("")
+        other = f"{DOMAIN}:{'d' * 64}"
+        self.image_id(other, "sha256:" + "1" * 63 + "9")
+        self.daemon(*self.snapshot(), other)
+        got = self.run_script("check", str(before), VERSION)
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertEqual(self.images(), [other])
+
+    def test_ambiguous_digest_aliases_are_preserved(self):
+        before = self.dir / "before"
+        before.write_text("")
+        refs = self.snapshot()
+        other = f"{DOMAIN}:{'e' * 64}"
+        self.image_id(other, "sha256:" + "1" * 64)
+        self.daemon(*refs, other)
+        got = self.run_script("check", str(before), VERSION)
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertEqual(self.images(), [refs[2], other])
+
+    def test_shared_version_identity_does_not_claim_digest(self):
+        before = self.dir / "before"
+        before.write_text("")
+        main, debug, digest, _ = self.snapshot()
+        self.image_id(debug, "sha256:" + "1" * 64)
+        self.daemon(main, debug, digest)
+        got = self.run_script("check", str(before), VERSION)
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertEqual(self.images(), [digest])
+
+    def test_partial_snapshot_only_cleans_proven_pair(self):
+        before = self.dir / "before"
+        before.write_text("")
+        main, _, digest, unrelated = self.snapshot()
+        self.daemon(main, digest, unrelated)
+        got = self.run_script("check", str(before), VERSION)
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual(self.images(), [unrelated])
+
+    def test_unknown_snapshot_keeps_every_ref(self):
+        before = self.dir / "before"
+        before.write_text("")
+        refs = [*self.snapshot(), f"{DOMAIN}:unknown"]
+        self.daemon(*refs)
+        got = self.run_script("check", str(before), "unknown")
+        self.assertNotEqual(got.returncode, 0, got.stdout)
+        self.assertEqual(self.images(), refs)
+        self.assertNotIn("rmi ", (self.state / "calls").read_text())
+
+    def test_identity_failure_before_cleanup_preserves_every_ref(self):
+        before = self.dir / "before"
+        before.write_text("")
+        for failure in ["missing", "short-id", "version-id"]:
+            with self.subTest(failure=failure):
+                refs = self.snapshot()
+                if failure == "missing":
+                    refs.append(f"{DOMAIN}:{'f' * 64}")
+                elif failure == "short-id":
+                    self.image_id(refs[-1], "sha256:1234")
+                else:
+                    self.image_id(refs[1], "")
+                self.daemon(*refs)
+                got = self.run_script("check", str(before), VERSION)
+                self.assertEqual(got.returncode, 1, got.stdout)
+                self.assertEqual(self.images(), refs)
+                self.assertNotIn("rmi ", (self.state / "calls").read_text())
 
     def test_failed_version_check_keeps_both_old_tags(self):
         refs = self.snapshot()
