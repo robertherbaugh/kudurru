@@ -30,6 +30,7 @@ FAKE_DOCKER = textwrap.dedent(
     images)
         repo=${@: -1}
         grep "^$repo:" "$state/images" || true
+        if [ -f "$state/list-error" ]; then exit 1; fi
         ;;
     run)
         ref=${@: -2:1}
@@ -152,17 +153,76 @@ class SnapshotImagesTest(unittest.TestCase):
         self.assertIn(f"FAIL {DOMAIN}:{VERSION}-debug: kudurru 0.1.0-rc.5 ", got.stdout)
         self.assertEqual(self.images(), [])
 
-    def test_check_removes_a_version_tag_that_existed_before(self):
-        # The same commit snapshotted twice: the run overwrote the tag, so it
-        # is this run's image and goes too.
+    def test_repeat_snapshot_keeps_preexisting_tag_and_digest(self):
         refs = self.snapshot()
-        self.daemon(refs[0])
+        self.daemon(refs[0], refs[2])
         before = self.dir / "before"
         before.write_text(self.run_script("list").stdout)
-        self.daemon(*refs)
+        self.daemon(*refs, f"{DOMAIN}:other-project")
         got = self.run_script("check", str(before), VERSION)
         self.assertEqual(got.returncode, 0, got.stdout)
-        self.assertEqual(self.images(), [])
+        self.assertEqual(self.images(), [refs[0], refs[2], f"{DOMAIN}:other-project"])
+
+    def test_failed_build_keeps_old_tag_and_cleans_only_partial_output(self):
+        main, _, digest, _ = self.snapshot()
+        self.daemon(main)
+        before = self.dir / "before"
+        before.write_text(self.run_script("list").stdout)
+        self.daemon(main, digest)
+        got = self.run_script("check", str(before), VERSION)
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual(self.images(), [main])
+
+    def test_failed_version_check_keeps_both_old_tags(self):
+        refs = self.snapshot()
+        self.daemon(*refs)
+        before = self.dir / "before"
+        before.write_text(self.run_script("list").stdout)
+        self.prints(refs[1], "kudurru old-version")
+        got = self.run_script("check", str(before), VERSION)
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual(self.images(), refs)
+        self.assertNotIn("rmi ", (self.state / "calls").read_text())
+
+    def test_missing_or_nonfile_inventory_refuses_cleanup(self):
+        refs = self.snapshot()
+        self.daemon(*refs)
+        for before in [self.dir / "missing", self.dir]:
+            with self.subTest(before=before):
+                got = self.run_script("check", str(before), VERSION)
+                self.assertEqual(got.returncode, 1, got.stdout)
+                self.assertEqual(self.images(), refs)
+                self.assertNotIn("rmi ", (self.state / "calls").read_text())
+
+    def test_failed_comparison_discards_partial_output(self):
+        refs = self.snapshot()
+        self.daemon(*refs)
+        before = self.dir / "before"
+        before.write_text("")
+        executable(self.dir / "comm", f"#!/bin/sh\necho {refs[0]}\nexit 1\n")
+        self.env["PATH"] = f"{self.dir}:{self.env['PATH']}"
+        got = self.run_script("check", str(before), VERSION)
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual(self.images(), refs)
+        self.assertNotIn("rmi ", (self.state / "calls").read_text())
+
+    def test_failed_sort_rejects_incomplete_inventory(self):
+        self.daemon(*self.snapshot())
+        executable(self.dir / "sort", "#!/bin/sh\nhead -n 1\nexit 1\n")
+        self.env["PATH"] = f"{self.dir}:{self.env['PATH']}"
+        self.assertNotEqual(self.run_script("list").returncode, 0)
+
+    def test_failed_daemon_listing_refuses_cleanup(self):
+        refs = self.snapshot()
+        self.daemon(*refs)
+        before = self.dir / "before"
+        before.write_text("")
+        (self.state / "list-error").touch()
+        self.assertNotEqual(self.run_script("list").returncode, 0)
+        got = self.run_script("check", str(before), VERSION)
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertEqual(self.images(), refs)
+        self.assertNotIn("rmi ", (self.state / "calls").read_text())
 
     def test_release_local_checks_uses_the_helper(self):
         text = (SCRIPT.parent / "release-local-checks.sh").read_text()

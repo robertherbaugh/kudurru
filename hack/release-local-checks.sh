@@ -11,7 +11,7 @@
 #                     (needs Docker, syft on PATH and an estimated 14 GB free;
 #                     the ko images go to $DOCKER_HOST's daemon as
 #                     goreleaser.ko.local:<version>[-debug], must print the
-#                     snapshot version and are removed afterwards:
+#                     snapshot version. Cleanup preserves pre-existing tags:
 #                     hack/snapshot-images.sh)
 #   --live            also the live-internet checks (port 53 and HTTPS egress):
 #                     TestLiveInternet, TestLiveIANATrustAnchors, TestLiveRootManagedBootstrap
@@ -167,8 +167,8 @@ snapshot_full() {
 	local snapshot
 	snapshot=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' dist/metadata.json 2>/dev/null)
 	echo "## snapshot version (dist/metadata.json): ${snapshot:-none}"
-	# Runs (and removes what the run created) even when goreleaser failed
-	# part-way; it fails unless both images print the snapshot version.
+	# Check even after a partial failure. Only new snapshot and digest
+	# tags are eligible for removal, and both inventories must be readable.
 	hack/snapshot-images.sh check "$scratch/images-before" "${snapshot:-unknown}" || { [ "$status" -ne 0 ] || status=1; }
 	return "$status"
 }

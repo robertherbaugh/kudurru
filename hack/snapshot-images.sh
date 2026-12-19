@@ -16,25 +16,26 @@
 # check fails unless both version-tagged images exist and `kudurru version` in
 # each prints VERSION; it runs hack/volume-check.sh on them (reported, not
 # fatal: a local snapshot uses the plain distroless bases, which lack the
-# image directories) and removes every ref under the domain that is not in
-# the BEFORE list (the output of `list` taken before goreleaser ran), plus the
-# two version tags, so other users of a shared daemon keep their images.
+# image directories). Cleanup considers only the snapshot version tags and
+# digest tags absent from BEFORE (the output of `list` taken before the run).
+# Keep pre-existing names even on a repeat build. A list of names cannot
+# establish whether goreleaser replaced a tag before a failure.
 #
 # DOCKER (default docker), VOLUME_CHECK (default hack/volume-check.sh) and
 # KO_LOCAL_DOMAIN (default goreleaser.ko.local) are for tests.
 set -uo pipefail
+export LC_ALL=C  # Use the same byte order for both inventories and comm.
 
 docker=${DOCKER:-docker}
 volume_check=${VOLUME_CHECK:-$(dirname "$0")/volume-check.sh}
 domain=${KO_LOCAL_DOMAIN:-goreleaser.ko.local}
 
-# The refs under the domain, one per line (none is empty output, not a
-# failure); fails only when the daemon cannot be asked.
+# A successful empty list is valid. Propagate daemon and pipeline failures
+# so the caller cannot mistake a partial inventory for a complete one.
 list() {
 	local out
 	out=$($docker images --format '{{.Repository}}:{{.Tag}}' "$domain") || return
-	grep -v -e ':<none>$' -e '^$' <<<"$out" | sort -u
-	return 0
+	sed -e '/:<none>$/d' -e '/^$/d' <<<"$out" | sort -u
 }
 
 case "${1:-}" in
@@ -54,6 +55,14 @@ esac
 
 fail=0
 after=$(list) || { echo "FAIL could not list the images under $domain"; exit 1; }
+# Read BEFORE directly in comm. A sort in a process substitution would
+# hide read errors and make every image appear new. Discard partial output
+# on any comparison failure, before running or removing images.
+if [[ ! -f "$before" || ! -r "$before" || "$before" == - ]] ||
+	! created=$(comm -13 -- "$before" - <<<"$after"); then
+	echo "FAIL could not compare the snapshot inventory with $before" >&2
+	exit 1
+fi
 echo "## images under $domain after the snapshot"
 echo "$after"
 wanted=("$domain:$version" "$domain:$version-debug")
@@ -86,9 +95,13 @@ if [ ${#present[@]} -gt 0 ]; then
 fi
 
 echo "## removing the images this snapshot created"
-created=$({ comm -13 <(sort -u "$before") <(echo "$after"); printf '%s\n' "${present[@]}"; } | grep -v '^$' | sort -u)
-while read -r ref; do
-	[ -n "$ref" ] || continue
+while IFS= read -r ref; do
+	# Ignore other projects' version tags added during our snapshot.
+	case "$ref" in
+	"${wanted[0]}"|"${wanted[1]}") ;;
+	"$domain:"*) [[ ${ref#"$domain:"} =~ ^[[:xdigit:]]{64}$ ]] || continue ;;
+	*) continue ;;
+	esac
 	if $docker rmi "$ref" >/dev/null; then
 		echo "removed $ref"
 	else
