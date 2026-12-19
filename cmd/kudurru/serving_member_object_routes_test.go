@@ -248,6 +248,9 @@ func TestMemberForwardRouteCoversEveryForwardedRoute(t *testing.T) {
 		want         bool
 	}{
 		{http.MethodPatch, "/api/v1/settings", true},
+		{http.MethodPost, "/api/v1/dns/blocking", true},
+		{http.MethodGet, "/api/v1/dns/blocking", false},
+		{http.MethodPost, "/api/v1/dns/blocking/extra", false},
 		{http.MethodPost, "/api/v1/auth/logout", true},
 		{http.MethodPost, "/api/v1/auth/logout/browser", true},
 		{http.MethodDelete, "/api/v1/auth/sessions/abc", true},

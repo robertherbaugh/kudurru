@@ -1279,17 +1279,23 @@ publication of the same installed image does not cut the request. A follower
 publishes its image again without a new install when a `Wake` arrived while
 the install's own preparation ran (D405); with managed root anchors that
 happens after every pull. Reads and local commands keep the exact check
-(`CheckReadLease`). A forwarded request holds the follower's scheduled pull
-from before it captures its source until it ends (`holdMemberPulls`,
-`Coordinator.HoldPulls`, D375): the scheduled pull used to install the
-request's own earlier items and cut the rest. A forwarded sign-in holds it
-too (`memberOwnForwardRoute`, D424): without the hold any pull that installed
-a commit of the primary while the sign-in waited for its source refused it,
-effect-free, with `503 unavailable`. It ends that hold when the primary
-answered (`releaseMemberPullHold`), before its explicit pull. The scheduled pull waits for the
-holders at most `MaxPullHold` (30 seconds, counted from when the pull was due);
-an explicit pull after another forwarded sign-in, sign-out or settings change
-does not wait. Each item is still one exchange in which the primary commits
+(`CheckReadLease`). Before capturing its source, a forwarded request holds
+the follower's scheduled pull (`holdMemberPulls`, `Coordinator.HoldPulls`,
+D375). This keeps the request's own earlier items from cutting the rest.
+The hold also protects `POST /dns/blocking` and the forwarded authentication
+routes (`memberOwnForwardRoute`, D424). A scheduled pull that installed an
+unrelated commit between capture and forwarding used to cause an effect-free
+`503 unavailable` on the blocking switch.
+
+After the primary confirms a sign-in, sign-out, session revocation, password
+change or token change, `pullMemberSelf` releases that request's hold before
+the explicit pull. The scheduled worker can then install the committed state
+even if the explicit pull fails and the request is waiting for publication.
+Other holds, including the blocking switch's, end with the request. The
+scheduled pull waits at most `MaxPullHold` (30 seconds from when it was due).
+Explicit pulls do not wait for holders.
+
+Each item is still one exchange in which the primary commits
 before it answers, so the 30-second lifetime, not the pull, bounds how many
 items a follower applies in one request. A request that began on a follower stays a forward after its context has
 ended: `ObjectForward` and `ZoneForward` answer that refusal themselves and
