@@ -66,7 +66,7 @@ func (p *Provider) httpClient(c public.UniFiIntegration, origin string) (*http.C
 			return nil, err
 		}
 		u, _ := url.Parse(origin)
-		config.InsecureSkipVerify = true // pin replaces CA trust; hostname/time remain mandatory below
+		config.InsecureSkipVerify = true // #nosec G402 -- VerifyConnection enforces the exact leaf pin, hostname and validity period.
 		config.VerifyConnection = func(state tls.ConnectionState) error {
 			if len(state.PeerCertificates) == 0 {
 				return ErrInvalid

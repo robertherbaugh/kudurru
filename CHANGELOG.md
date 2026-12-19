@@ -1950,18 +1950,15 @@ hints to peers so every replica transfers independently.
 
 ### Security
 
-- Upgrade `golang.org/x/net` to v0.62.0 in the product and isolated AD
-  protocol spike to address CVE-2026-78661, together with its required Go
-  dependency versions.
+- Require Go 1.27.5 for the product and upgrade `golang.org/x/net` to
+  v0.64.0 across the product, isolated AD protocol spike and pinned QUIC
+  module. This addresses HTTP/2, multipart and JSON findings in the
+  December security scan. Update `golang.org/x/crypto` to v0.60.0 and
+  retain the `cel-go` v0.31.0 fix for GO-2026-6094.
 
-- Build with Go 1.27.4 or later (GO-2026-6859, a `net/http` HTTP/1 server
-  crash from a `MaxBytesReader` header race), and upgrade `cel-go` to v0.31.0
-  (GO-2026-6094) and `golang.org/x/crypto` to v0.59.0, together with the other Go modules
-  (`govulncheck` reports none). The dashboard, license portal, website and
-  documentation site packages, Bun 1.4.4 and the pinned GitHub Actions are
-  current. `bun audit` still reports one transitive development-only
-  `picomatch` advisory (GHSA-fc5q-39xc-vjpf, ReDoS in glob matching during
-  linting and builds) for which no patched release exists yet.
+- Update `cross-spawn` in the dashboard and license portal, pin the patched
+  `ws` dependency in the Cloudflare projects, and refresh the license
+  portal runtime base for the Debian libc security update.
 
 ### Upgrade notes
 
