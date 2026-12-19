@@ -233,15 +233,13 @@ jobs:
         image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
         env:
           CLICKHOUSE_PASSWORD: kudurru
-        ports: ["58123:8123"]
+        ports: ["8123"]
       loki:
         image: grafana/loki:3.7.9@sha256:0db216b630ae1f348a1584c67f3cead8b4c1fc839169a39501db664744158e28
-        ports: ["53100:3100"]
+        ports: ["3100"]
     env:
-      KUDURRU_TEST_CLICKHOUSE_URL: http://127.0.0.1:58123
       KUDURRU_TEST_CLICKHOUSE_USER: default
       KUDURRU_TEST_CLICKHOUSE_PASSWORD: kudurru
-      KUDURRU_TEST_LOKI_URL: http://127.0.0.1:53100
       KUDURRU_REQUIRE_SINK_SERVERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -250,6 +248,17 @@ jobs:
           go-version-file: go.mod
       - name: Download Go modules
         run: hack/go-modules.sh download
+      # A fixed host port can already be in use when Docker starts a service.
+      # Use the same assigned ports for readiness, version and live test calls.
+      - name: Locate the live sink servers
+        env:
+          CLICKHOUSE_PORT: ${{ job.services.clickhouse.ports['8123'] }}
+          LOKI_PORT: ${{ job.services.loki.ports['3100'] }}
+        run: |
+          {
+            echo "KUDURRU_TEST_CLICKHOUSE_URL=http://127.0.0.1:${CLICKHOUSE_PORT:?missing ClickHouse port}"
+            echo "KUDURRU_TEST_LOKI_URL=http://127.0.0.1:${LOKI_PORT:?missing Loki port}"
+          } >> "$GITHUB_ENV"
       - name: Wait for both sink servers and report versions
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
