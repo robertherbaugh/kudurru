@@ -38,7 +38,7 @@ of WebKit, is published at https://github.com/oven-sh/WebKit and
 https://github.com/oven-sh/bun; it is distributed here unmodified, as Oven
 builds it.
 
-3. The base image (gcr.io/distroless/base-nossl-debian13, via oven/bun)
+3. The base image (gcr.io/distroless/base-nossl-debian13:nonroot)
 -----------------------------------------------------------------------
 
 Debian 13 packages: libc6 (the GNU C Library, LGPL-2.1-or-later), base-files,
