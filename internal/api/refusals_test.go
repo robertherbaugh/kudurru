@@ -195,6 +195,7 @@ func TestRefusalRetryAfterRules(t *testing.T) {
 		allowed, required bool
 	}{
 		{"getClusterEnrollment", KeyUnavailable, http.StatusServiceUnavailable, false, false},
+		{"removeClusterMember", KeyUnavailable, http.StatusServiceUnavailable, false, false},
 		{"issueClusterJoinToken", KeyUnavailable, http.StatusServiceUnavailable, false, false},
 		{"getClusterPromotion", KeyUnavailable, http.StatusServiceUnavailable, false, false},
 		{"listIntegrations", KeyUnavailable, http.StatusServiceUnavailable, false, false},

@@ -115,7 +115,8 @@ formats. The SHA-256 values from that run are recorded here before the artifact 
 | `kudurru-0.1.0-1.x86_64.rpm` | `ddd5aec37db4a17050d1c0f5629a6566012e2eabe6a88b0ba0229addfba06437` |
 | `kudurru-0.2.0~SNAPSHOT_07881d30-1.x86_64.rpm` | `d81414c4868b7141d5b5a4980c1879328d07d9434654528f78988d87420b77e5` |
 
-Related issues remain open where the merged work covers only part of their scope:
+The following table records the outstanding work as of November 21, 2026.
+Later decisions and verification are recorded below.
 
 | Issue | Merged progress | Still open |
 |---|---|---|
@@ -148,7 +149,11 @@ and UPDATE acknowledgments, API dig, and mutations remain strict) and D375 as
 implemented (one 30-second follower apply lifetime, honest per-document
 partial results and no replay; send large workloads to the primary). The
 [documented member replacement procedure](../../../docs/deploy/sqlite-join.md#replace-a-member-that-cannot-follow)
-is sufficient for v0.2; the #160 retirement command stays deferred.
+was the original scope. On December 19, 2026 the owner expanded v0.2 to
+include `kudurru cluster remove-member` (#160). The enrolled SQLite primary
+requires a current review, the exact target ID and name, and an audit reason.
+The target must be stopped or isolated separately. Its member ID and key
+remain revoked when a new member takes its name and address.
 
 The owner decision is separate from the verification:
 
@@ -173,8 +178,7 @@ The owner decision is separate from the verification:
   runner's result, not a guarantee under load.
 
 These results do not qualify a final release artifact or independent two-VM VIP
-failover. The D358 deferral and other release gates are unchanged. Keep #129
-open while its deferred #160 sub-issue remains open.
+failover. The D358 deferral and other release gates are unchanged.
 
 ## Explicit future acceptance
 

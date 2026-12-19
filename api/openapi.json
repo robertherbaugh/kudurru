@@ -1569,6 +1569,16 @@
             "minLength": 36,
             "type": "string"
           },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ClusterEnrollmentMember"
+            },
+            "maxItems": 256,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "mode": {
             "type": "string"
           },
@@ -1590,6 +1600,26 @@
           "memberID",
           "sourceDigest",
           "ownerDigest"
+        ],
+        "type": "object"
+      },
+      "ClusterEnrollmentMember": {
+        "additionalProperties": false,
+        "properties": {
+          "memberID": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "memberID",
+          "name",
+          "revoked"
         ],
         "type": "object"
       },
@@ -1846,6 +1876,72 @@
           "memberID",
           "requestID",
           "term"
+        ],
+        "type": "object"
+      },
+      "ClusterRemoveMemberCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "clusterID": {
+            "maxLength": 36,
+            "minLength": 36,
+            "type": "string"
+          },
+          "confirmNode": {
+            "maxLength": 63,
+            "minLength": 1,
+            "type": "string"
+          },
+          "memberID": {
+            "maxLength": 36,
+            "minLength": 36,
+            "type": "string"
+          },
+          "ownerDigest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sourceDigest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "targetMemberID": {
+            "maxLength": 36,
+            "minLength": 36,
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetMemberID",
+          "confirmNode",
+          "reason",
+          "clusterID",
+          "memberID",
+          "sourceDigest",
+          "ownerDigest"
+        ],
+        "type": "object"
+      },
+      "ClusterRemoveMemberReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "committed": {
+            "type": "boolean"
+          },
+          "targetMemberID": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "committed",
+          "targetMemberID"
         ],
         "type": "object"
       },
@@ -20681,6 +20777,124 @@
           "resource": "cluster",
           "scope": "cluster",
           "verb": "read"
+        }
+      }
+    },
+    "/cluster/remove-member": {
+      "post": {
+        "description": "Enrolled SQLite primary only. Requires cluster.join, cookie CSRF when applicable, the four identities from GET /cluster/enrollment, the target member ID, its exact name as confirmNode and an audit reason. Stop or isolate the follower first. The original 30-second request commits revocation and audit together. The ID and key remain retired permanently. Inspect enrollment after an uncertain response. Never retry automatically.",
+        "operationId": "removeClusterMember",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterRemoveMemberCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterRemoveMemberReceipt"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Permanently revoke a reviewed follower on the primary",
+        "tags": [
+          "cluster"
+        ],
+        "x-kudurru-follower": "primary",
+        "x-kudurru-permission": {
+          "resource": "cluster",
+          "scope": "cluster",
+          "verb": "join"
         }
       }
     },

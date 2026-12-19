@@ -284,7 +284,7 @@ Never captured again (unmarked), each with the test that states it:
   a later migration step recaptures only its cut, as before);
 - cluster settings and control changes, which merge into the captured
   settings (`TestRunServeSQLiteControlSettingsRestart`);
-- cluster activation, `join-token` and promotion, bound to a reviewed
+- cluster activation, `join-token`, `remove-member` and promotion, bound to a reviewed
   source; OIDC callbacks and browser sign-out, bound to captured provider
   evidence; TSIG keys, factors, tokens, users, role bindings, IAM writers,
   blocking, notify and the integration operations (check, preview, sync,

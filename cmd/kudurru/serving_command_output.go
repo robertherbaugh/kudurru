@@ -44,7 +44,7 @@ func (s *servingRuntime) currentAuthCommandOutput(ctx context.Context, request *
 		}
 		return servinghttp.CheckWriter(ctx, s.publisher, target)
 	}
-	// An output command (join-token) is never captured again (D399): its
+	// An output command (join-token or remove-member) is never recaptured (D399). Its
 	// reviewed source digest was compared outside its transaction.
 	if hooks := s.commandHooks.Load(); hooks != nil && hooks.beforeCheck != nil {
 		hooks.beforeCheck(ctx)

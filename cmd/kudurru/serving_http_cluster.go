@@ -32,7 +32,7 @@ func (s *servingRuntime) ClusterEnrollmentAvailable() bool {
 // acquisition. The handler never starts a replacement deadline after decoding.
 func (h *servingHTTP) clusterEnrollmentLifetime(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == h.opts.RoutePrefix+"/dns/blocking" || r.URL.Path == h.opts.RoutePrefix+"/cluster/promotion" || r.URL.Path == h.opts.RoutePrefix+"/cluster/promote" || r.URL.Path == h.opts.RoutePrefix+"/cluster/activate" || r.URL.Path == h.opts.RoutePrefix+"/cluster/enrollment" || r.URL.Path == h.opts.RoutePrefix+"/cluster/anchors" || r.URL.Path == h.opts.RoutePrefix+"/cluster/join-token" {
+		if r.Method == http.MethodPost && r.URL.Path == h.opts.RoutePrefix+"/dns/blocking" || r.URL.Path == h.opts.RoutePrefix+"/cluster/promotion" || r.URL.Path == h.opts.RoutePrefix+"/cluster/promote" || r.URL.Path == h.opts.RoutePrefix+"/cluster/activate" || r.URL.Path == h.opts.RoutePrefix+"/cluster/enrollment" || r.URL.Path == h.opts.RoutePrefix+"/cluster/anchors" || r.URL.Path == h.opts.RoutePrefix+"/cluster/join-token" || r.URL.Path == h.opts.RoutePrefix+"/cluster/remove-member" {
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 			defer cancel()
 			r = r.WithContext(ctx)
@@ -48,6 +48,7 @@ func (h *servingHTTP) registerClusterEnrollment() {
 	h.route(http.MethodGet, "/cluster/anchors", h.getClusterAnchors)
 	h.route(http.MethodPost, "/cluster/activate", h.activateCluster)
 	h.route(http.MethodPost, "/cluster/join-token", h.issueClusterJoinToken)
+	h.route(http.MethodPost, "/cluster/remove-member", h.removeClusterMember)
 }
 
 func clusterReviewConflict() error {
@@ -88,10 +89,14 @@ func (h *servingHTTP) getClusterEnrollment(w http.ResponseWriter, r *http.Reques
 	if err := s.publisher.CheckReadLease(r.Context(), lease); err != nil {
 		return err
 	}
-	return servingHTTPJSON(w, http.StatusOK, api.ClusterEnrollmentInfo{
+	info := api.ClusterEnrollmentInfo{
 		ClusterEnrollmentReview: api.ClusterEnrollmentReview{ClusterID: owner.ClusterID(), MemberID: a.MemberID, SourceDigest: token.Generation().Digest, OwnerDigest: owner.Digest()},
 		Mode:                    string(a.Mode), Dormant: owner.State() == nil,
-	})
+	}
+	for _, member := range owner.State().Members() {
+		info.Members = append(info.Members, api.ClusterEnrollmentMember{MemberID: member.ID, Name: member.Name, Revoked: member.Revoked})
+	}
+	return servingHTTPJSON(w, http.StatusOK, info)
 }
 
 func validClusterReview(q api.ClusterEnrollmentReview) bool {

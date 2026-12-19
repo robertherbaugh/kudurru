@@ -17,8 +17,31 @@ type ClusterEnrollmentReview struct {
 // ClusterEnrollmentInfo describes the current complete local enrollment owner.
 type ClusterEnrollmentInfo struct {
 	ClusterEnrollmentReview
-	Mode    string `json:"mode"`
-	Dormant bool   `json:"dormant"`
+	Mode    string                    `json:"mode"`
+	Dormant bool                      `json:"dormant"`
+	Members []ClusterEnrollmentMember `json:"members,omitempty" maxItems:"256"`
+}
+
+// ClusterEnrollmentMember is the public part of a reviewed roster entry.
+// Names may be reused after retirement. IDs and revocations are permanent.
+type ClusterEnrollmentMember struct {
+	MemberID string `json:"memberID"`
+	Name     string `json:"name"`
+	Revoked  bool   `json:"revoked"`
+}
+
+// ClusterRemoveMemberCommand binds the decision to one reviewed roster.
+type ClusterRemoveMemberCommand struct {
+	ClusterEnrollmentReview
+	TargetMemberID string `json:"targetMemberID" minLength:"36" maxLength:"36"`
+	ConfirmNode    string `json:"confirmNode" minLength:"1" maxLength:"63"`
+	Reason         string `json:"reason" minLength:"1" maxLength:"512"`
+}
+
+// ClusterRemoveMemberReceipt reports durable revocation on the primary.
+type ClusterRemoveMemberReceipt struct {
+	Committed      bool   `json:"committed"`
+	TargetMemberID string `json:"targetMemberID"`
 }
 
 // ActivateClusterCommand carries a separately reviewed source and local member
@@ -71,12 +94,17 @@ func (s *Server) registerClusterEnrollment() {
 		{http.MethodGet, "/cluster/enrollment", "getClusterEnrollment", "Review the complete local enrollment source", "read", nil, ClusterEnrollmentInfo{}},
 		{http.MethodPost, "/cluster/activate", "activateCluster", "Activate an explicitly reviewed standalone SQLite primary", "join", ActivateClusterCommand{}, ClusterActivationReceipt{}},
 		{http.MethodPost, "/cluster/join-token", "issueClusterJoinToken", "Issue an invitation from an explicitly reviewed primary", "join", ClusterJoinTokenCommand{}, ClusterJoinTokenReceipt{}},
+		{http.MethodPost, "/cluster/remove-member", "removeClusterMember", "Permanently revoke a reviewed follower on the primary", "join", ClusterRemoveMemberCommand{}, ClusterRemoveMemberReceipt{}},
 	} {
 		op := operation(route.method, route.path, route.id, route.summary, "cluster")
 		op.Description = "Complete nonstatic SQLite runtime only. Activation requires current cluster.join authority, cookie CSRF when applicable, and exact separately reviewed cluster/member/source/owner identities. One original 30-second request; no automatic refresh or retry. A confirmed commit requires process restart to mount the enrolled member listener. A lost or unknown response does not prove rollback; inspect enrollment before any new decision."
 		if route.path == "/cluster/join-token" {
 			op.BodyReadTimeout = 30 * time.Second // root clamps this to the earlier original bound
 			op.Description = "Complete enrolled Primary SQLite runtime only. Requires current cluster.join, cookie CSRF when applicable, exact separately reviewed source/owner identities, target name/address and absolute expiresAt (at most ten minutes). Source capture precedes body acquisition. The bearer invitation is emitted only after confirmed commit, under the original finite authorization and Store output exclusions; only its hash is stored. No automatic refresh, redirect or retry. A lost response does not prove rollback; do not replay this command. Transfer the invitation privately to the intended joining member."
+		}
+		if route.path == "/cluster/remove-member" {
+			op.BodyReadTimeout = 30 * time.Second
+			op.Description = "Enrolled SQLite primary only. Requires cluster.join, cookie CSRF when applicable, the four identities from GET /cluster/enrollment, the target member ID, its exact name as confirmNode and an audit reason. Stop or isolate the follower first. The original 30-second request commits revocation and audit together. The ID and key remain retired permanently. Inspect enrollment after an uncertain response. Never retry automatically."
 		}
 		available := func() error {
 			runtime, ok := s.opts.CanonicalSettings.(ClusterEnrollmentRuntime)
