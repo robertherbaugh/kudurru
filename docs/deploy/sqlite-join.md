@@ -352,7 +352,7 @@ carries it as `x-kudurru-follower`.
 |---|---|---|
 | Forwarded | `POST`, `PUT`, `DELETE` under `/objects/` for DNS zones, record sets, block lists, client groups, policies and integrations; `POST /apply`; `POST`, `PUT`, `DELETE` on `/blocklists`, `/clientgroups`, `/policies`; `POST /{kind}:batchDelete` for those six kinds; `POST /zones/{zone}/records`, `DELETE /zones/{zone}/records/{name}/{type}`, `POST /zones/{zone}/import`, `DELETE /zones/{zone}`; `POST /dns/blocking`; `POST /auth/login`; `POST /auth/logout`, `POST /auth/logout/browser`, `DELETE /auth/sessions/{id}`; `PATCH /settings`; `POST /auth/password`; `POST /auth/tokens`, `DELETE /auth/tokens/{id}` | Sends one typed command to the primary and returns the primary's answer, as described above. |
 | Local | `POST /cache/flush`; `DELETE /querylog`; `POST /querylog/rollup-evidence/verify`; `POST /dns/query`; the DHCP routes under `/node/dhcp/v4/`; `POST /cluster/promote`, `POST /cluster/activate`, `POST /cluster/join-token`; the two legacy routes under `/settings/sections/` | Runs the request on this node. The first five act on the node's own cache, query log, resolver and DHCP server. The cluster commands decide from this node's own role: promotion runs on a follower, activation and invitations answer `409 conflict` there. The legacy settings routes answer `503 unavailable` on every SQLite node. |
-| Primary only | Everything else: `PATCH /node/config`; the allow and deny lists (`/allowlist`, `/denylist`, `/domains/{action}/{kind}`, `/queries/{id}/actions`, a block list's source entries); `POST /blocklists/{namespace}/{name}/refresh`; `POST /zones/{zone}/notify`; authenticators (`/auth/totp/`); command-line OIDC login; `/iam/` users, external accounts, role bindings, service accounts and their tokens, and identity providers; `/tsigkeys`; the integration provider commands under `/integrations/{namespace}/{name}/` (`check`, `preview`, `sync`, `actions`, `release`); `/imports`, including the two previews, which write nothing but plan an apply that only the primary runs; unblock request decisions; creating and revoking operator edge blocks (`/edge/blocks`); DHCPScope objects, including `POST /dhcpscopes:batchDelete` | Answers `503 primary_required`. Nothing is sent to the primary and nothing is changed. |
+| Primary only | Everything else: `POST /cluster/remove-member`, `PATCH /node/config`; the allow and deny lists (`/allowlist`, `/denylist`, `/domains/{action}/{kind}`, `/queries/{id}/actions`, a block list's source entries); `POST /blocklists/{namespace}/{name}/refresh`; `POST /zones/{zone}/notify`; authenticators (`/auth/totp/`); command-line OIDC login; `/iam/` users, external accounts, role bindings, service accounts and their tokens, and identity providers; `/tsigkeys`; the integration provider commands under `/integrations/{namespace}/{name}/` (`check`, `preview`, `sync`, `actions`, `release`); `/imports`, including the two previews, which write nothing but plan an apply that only the primary runs; unblock request decisions; creating and revoking operator edge blocks (`/edge/blocks`); DHCPScope objects, including `POST /dhcpscopes:batchDelete` | Answers `503 primary_required`. Nothing is sent to the primary and nothing is changed. |
 
 The refusal names the primary and carries a hint, and it has no `Retry-After`
 header, because waiting does not change it:
@@ -633,10 +633,10 @@ revoked.
 1. Leave the old member running while it still answers DNS from its own data.
    Stop it first if it answers `SERVFAIL`.
 2. On the primary, issue a join token for a **new node name and a new internal
-   address**. kudurru v0.2.0 has no command that removes a member, so the old
-   member's name and internal address stay reserved, and `cluster join-token`
-   refuses an invitation that reuses either one. Another port or another
-   address on the same host is enough.
+   address** if the old member is still active. If you need to reuse either
+   value or free an active slot, stop or isolate the old node and
+   [retire the follower](sqlite-cluster.md#retire-a-follower) before issuing
+   the invitation. Review enrollment again after retirement.
 3. Join the receiver with a new data directory, as described at the top of
    this page, and configure its host settings for the new name and address. For
    a node behind managed edges, follow "Add a follower behind managed edges" in
@@ -646,8 +646,9 @@ revoked.
 5. Stop the old member for good. Keep its data directory and
    `member-identity.json` offline as evidence if you want them. Never start
    that directory again as a second node, and never copy its database or
-   identity into the replacement's directory. The old member stays listed in
-   the cluster's membership and counts toward the limit of 64 active members.
+   identity into the replacement's directory. If you left the old identity
+   active during replacement, retire it now on the primary. The historical
+   record remains and prevents reuse of its key or ID.
 6. Point anything that addressed the old member directly (a VIP backend list, a
    resolver list) at the new address.
 

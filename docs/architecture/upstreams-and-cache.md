@@ -834,9 +834,9 @@ rule.
 Replacing a member is the first-image join of a new receiver (D355). It takes
 the primary's owner and a carrier that denies exactly the keys that owner
 revokes; nothing of the replaced database is transferred. Enrollment refuses an
-invitation for the name or the internal address of an active member, and no
-member revocation is mounted, so the replacement needs its own name and
-address and the replaced member stays in the roster. Operator steps are in
+invitation for the name or internal address of an active member. The primary
+can retire that identity before issuing a replacement invitation. A fresh ID
+and key are always required. Operator steps are in
 [docs/deploy/sqlite-join.md](../deploy/sqlite-join.md).
 
 The `resolverstate` projection derives canonical SHA-256 DS records

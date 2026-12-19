@@ -497,6 +497,7 @@ can never enroll again, even with a fresh certificate.
 | `503 unavailable` ("authentication operation unavailable") on `join-token` of a primary, also after a wait | The cluster has issued its 64 invitations. | This version has no command that removes invitation records. |
 | `503 unavailable` on `promotion` or `promote` | The node is not an enrolled member, or it was activated and not restarted yet. | Activate and restart, or use a member. |
 | `409 conflict` | The state changed after your review; the node is not a dormant standalone owner (`activate`) or not the primary (`join-token`); the invitation's name or address belongs to a member, or its expiry is too far ahead; the follower is not eligible (`promote`). | Read the review again and decide again. |
+| `503 primary_required` on `remove-member` | A follower received the request. | Review enrollment directly on the primary. |
 | `503 completion_unknown` | The command may or may not have been committed. | Read `cluster enrollment`. Never repeat the command unseen. |
 | `503 committed_output_unavailable` on `join-token` | The invitation was recorded, but its secret could not be returned. | That invitation cannot be used. Read the enrollment again and issue a new one. |
 | `503 generation_pending` | The member is publishing a new state (for a moment after a promotion), or it has recorded a conflict (until it is resolved). | Ask again after a second. If it stays, see [After two promotions](#7-after-two-promotions). |

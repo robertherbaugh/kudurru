@@ -2540,6 +2540,40 @@ sequenceDiagram
 ```
 
 
+### Reviewed follower retirement
+
+The enrollment review includes member IDs, names and revocation status.
+`POST /cluster/remove-member` requires `cluster.join` and runs only on the
+enrolled primary. A follower refuses it without forwarding. A name may
+identify successive members, so the operator confirms both the exact name
+and the permanent ID. The primary cannot retire itself.
+
+```mermaid
+sequenceDiagram
+    participant O as Operator
+    participant P as Enrolled primary
+    participant S as SQLite
+    O->>O: Stop or isolate the follower
+    O->>P: GET /cluster/enrollment
+    P-->>O: Source and owner digests, local identity and roster
+    O->>P: POST /cluster/remove-member with review, target ID, name and reason
+    P->>P: Check permission and CSRF, capture source before reading body
+    P->>S: Reauthorize and check reviewed owner and active target
+    alt Current review and confirmed follower
+        S->>S: Revoke identity, cancel matching invitations and append audit
+        S-->>P: Atomic commit
+        P-->>O: Durable retirement receipt
+    else Stale review or wrong target
+        P-->>O: Refuse without revocation
+    end
+```
+
+The original request has a single 30-second deadline. After an uncertain
+response, read the primary's roster before making another decision. The
+receipt covers the primary's commit only. Replicas learn the change on
+installation of the updated generation. The permanent history keeps the ID
+and key reserved while the name, address and active slot become available.
+
 ### Reviewed invitation issuance and command output
 
 `cluster join-token` sends one `POST /cluster/join-token` with the four exact
