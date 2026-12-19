@@ -57,6 +57,9 @@ describe('follower permission table', () => {
     // gated by operation.
     expect(permissionNeedsPrimary(role, 'blocklists', 'write')).toBe(false);
     expect(needsPrimary(role, 'createAllowlistEntries')).toBe(true);
+    expect(permissionNeedsPrimary(role, 'cluster', 'join')).toBe(false);
+    expect(needsPrimary(role, 'issueClusterJoinToken')).toBe(false);
+    expect(needsPrimary(role, 'removeClusterMember')).toBe(true);
     for (const p of ['users.write', 'unblockrequests.decide', 'unblockrequests.delete', 'blocklists.refresh', 'zones.transfer', 'node.config', 'tsigkeys.write', 'rolebindings.write']) {
       const [resource = '', verb = ''] = p.split('.');
       expect(permissionNeedsPrimary(role, resource, verb), p).toBe(true);
