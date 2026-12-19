@@ -134,7 +134,7 @@ func (h *servingHTTP) forwardSignOut(w http.ResponseWriter, r *http.Request, ses
 	// after it installs that state; an explicit pull shortens the wait and
 	// replays nothing. Its failure leaves the scheduled pull to do it.
 	if s.member != nil {
-		_ = s.member.Pull(ctx)
+		h.pullMemberSelf(ctx)
 	}
 	return true, dropCookies(nil)
 }

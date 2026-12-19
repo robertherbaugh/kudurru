@@ -200,10 +200,11 @@ func (h *servingHTTP) waitMemberView(ctx context.Context, ready func(*servingaut
 	}
 }
 
-// pullMemberSelf pulls the primary's state once after a forwarded
-// self-service command committed. A failed pull only means that the scheduled
-// pull installs the result later.
+// pullMemberSelf runs only after the primary confirms a forwarded auth
+// command. Release the request's hold first so a failed explicit pull can
+// leave the scheduled worker to install the change while the caller waits.
 func (h *servingHTTP) pullMemberSelf(ctx context.Context) {
+	releaseMemberPullHold(ctx)
 	s := h.opts.Runtime
 	if s.memberSelfPull != nil {
 		_ = s.memberSelfPull(ctx)
