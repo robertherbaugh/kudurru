@@ -463,6 +463,26 @@ Review local follower promotion eligibility.
 kudurru cluster promotion
 ```
 
+### kudurru cluster remove-member
+
+Stop or isolate the target first. On the primary, inspect cluster enrollment. Supply the four reviewed primary identity fields, the target's member ID, its exact name as --confirm-node and an audit reason. Retirement permanently revokes the target ID and key. The retired node can still serve local data in isolation. After a lost response inspect enrollment before making a new decision. The command never refreshes the review, follows redirects or retries.
+
+```text
+kudurru cluster remove-member [flags]
+```
+
+Flags:
+
+```text
+      --cluster-id string         Exact reviewed clusterID
+      --confirm-node string       Exact reviewed name of the follower to retire
+      --member-id string          Exact reviewed primary memberID
+      --owner-digest string       Exact reviewed ownerDigest
+      --reason string             Audit reason for retiring the follower
+      --source-digest string      Exact reviewed sourceDigest
+      --target-member-id string   Exact ID of the follower to retire
+```
+
 ### kudurru cluster resolution
 
 Read the durable conflict, divergence or fenced state of a stopped enrolled SQLite member. Stop the local kudurru process first; the normal exclusive database lock refuses a running server. Writers on a conflicted member stay refused and its HTTP API is closed while DNS continues from its last valid local data. Save this JSON output and pass it to cluster resolve on the member whose branch should survive. A fenced member that holds no image of its current term reads "reason":"fenced\_behind\_term"; it can keep its branch only by abandoning that term (cluster resolve --abandon-term). Nothing is modified.
