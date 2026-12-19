@@ -180,6 +180,7 @@ var operationRefusals = map[string]refusals{
 	"listNodes":             {},
 	"nodeHealth":            {},
 	"promoteCluster":        {ShapeStandalone: KeyUnavailable, ShapePrimary: noRefusal, ShapeFollower: noRefusal, ShapeKubernetes: KeyUnavailable},
+	"removeClusterMember":   {ShapeStatic: KeyUnavailable, ShapeKubernetes: KeyUnavailable},
 	"vipEventStream":        {},
 	"createEdgeBlock":       {ShapeStatic: KeyReadOnly},
 	"listEdgeBlocks":        {},

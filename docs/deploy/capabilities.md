@@ -53,6 +53,7 @@ with its own key, so that column is the same in every row:
 | Service accounts, their tokens and identity providers through the API (`POST`, `PUT` and `DELETE` under `/iam/serviceaccounts` and `/iam/identityproviders`) | Yes | `read_only` | `primary_required` | `iam_management_unavailable`: change the `ServiceAccount` and `IdentityProvider` objects with `kubectl` |
 | Role bindings through the API (`/iam/rolebindings`, [rolebindings.md](rolebindings.md)) | Yes | `read_only` | `primary_required` | `unavailable`: change the `RoleBinding` objects with `kubectl` |
 | Cluster enrollment, invitations and promotion (`kudurru cluster ...`) | Yes | `unavailable` | Promotion runs on the follower; activation and invitations answer `409 conflict` | `unavailable` |
+| [Retire an enrolled follower](sqlite-cluster.md#retire-a-follower) | Enrolled primary only | `unavailable` | `primary_required` | `unavailable` |
 | Background integrations ([integrations.md](integrations.md)) | Yes, with a license key | Reads; commands answer `read_only` | Reads; commands answer `primary_required` | Yes, with a license key, for Cloudflare and UniFi inventory in the release namespace; check, preview, sync and actions run on the replica that holds the Integration's Lease, and another replica answers `503` with `hint.holder` |
 
 On Kubernetes, an Integration's status reports `NamespaceNotAllowed` outside

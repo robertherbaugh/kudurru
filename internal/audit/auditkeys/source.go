@@ -50,7 +50,8 @@ func NewSource(cfg *rest.Config, namespace, name string, cluster func() string) 
 		bounded.Timeout = client.Timeout
 	}
 	bounded.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Source{client: &bounded, endpoint: base.JoinPath("api", "v1", "namespaces", namespace, "secrets", name), namespace: namespace, name: name, cluster: cluster}, nil
+	endpoint := base.JoinPath("api", "v1", "namespaces", url.PathEscape(namespace), "secrets", url.PathEscape(name))
+	return &Source{client: &bounded, endpoint: endpoint, namespace: namespace, name: name, cluster: cluster}, nil
 }
 
 // Load captures one original ring and a nonsecret revision used by the verifier

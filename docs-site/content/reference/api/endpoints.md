@@ -109,6 +109,7 @@ them from its own copy.
 | POST | `/api/v1/cluster/join-token` | Issue an invitation from an explicitly reviewed primary | `cluster.join` (cluster) | local |
 | POST | `/api/v1/cluster/promote` | Promote an explicitly reviewed enrolled follower | `cluster.promote` (cluster) | local |
 | GET | `/api/v1/cluster/promotion` | Review local follower promotion eligibility | `cluster.read` (cluster) | - |
+| POST | `/api/v1/cluster/remove-member` | Permanently revoke a reviewed follower on the primary | `cluster.join` (cluster) | refused |
 | GET | `/api/v1/doctor` | The checks of `kudurru doctor` as this node sees them | `settings.read` (cluster) | - |
 | GET | `/api/v1/edge` | dnsdist backends and VIP owners | `edge.read` (cluster) | - |
 | GET | `/api/v1/edge/blocks` | Active operator edge blocks | `edgeblocks.read` (cluster) | - |

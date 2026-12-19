@@ -117,6 +117,9 @@ var followerOperations = map[string]FollowerClass{
 	"changeSettingsOwnership":   FollowerLocal,
 	"exportSettingsSectionYAML": FollowerLocal,
 
+	// Retirement changes the primary's enrollment roster.
+	"removeClusterMember": FollowerPrimary,
+
 	// Allow and deny convenience commands.
 	"createAllowlistEntries": FollowerPrimary,
 	"patchAllowlistEntry":    FollowerPrimary,

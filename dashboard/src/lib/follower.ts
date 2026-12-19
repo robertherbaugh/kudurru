@@ -169,7 +169,7 @@ export const PERMISSION_OPERATIONS: Readonly<Record<string, readonly string[]>> 
   'cache.flush': ['flushCache'],
   'clientgroups.delete': ['batchDeleteClientgroups', 'deleteClientgroups', 'deleteClusterObject', 'deleteObject'],
   'clientgroups.write': ['apply', 'createClientgroups', 'createObject', 'putClientgroups', 'putClusterObject', 'putObject'],
-  'cluster.join': ['activateCluster', 'issueClusterJoinToken'],
+  'cluster.join': ['activateCluster', 'issueClusterJoinToken', 'removeClusterMember'],
   'cluster.promote': ['promoteCluster'],
   'dhcp.delete': ['batchDeleteDhcpscopes', 'deleteClusterObject', 'deleteDHCPReservation', 'deleteObject'],
   'dhcp.write': ['apply', 'createObject', 'putClusterObject', 'putDHCPReservation', 'putDHCPScopeConfig', 'putDHCPSetup', 'putObject'],

@@ -29,7 +29,8 @@ type clusterOutputRequestKey struct{}
 func (h *servingHTTP) captureClusterOutput(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		promotion := r.URL.Path == h.opts.RoutePrefix+"/cluster/promote"
-		if r.Method != http.MethodPost || !promotion && r.URL.Path != h.opts.RoutePrefix+"/cluster/join-token" {
+		retirement := r.URL.Path == h.opts.RoutePrefix+"/cluster/remove-member"
+		if r.Method != http.MethodPost || !promotion && !retirement && r.URL.Path != h.opts.RoutePrefix+"/cluster/join-token" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -62,6 +63,11 @@ func (h *servingHTTP) captureClusterOutput(next http.Handler) http.Handler {
 					return nil, promotionUnavailable()
 				}
 				return nil, nil
+			}
+			if retirement {
+				if err := h.opts.Runtime.primaryRequired(r.Context()); err != nil {
+					return nil, err
+				}
 			}
 			if token.Authority().Mode != replication.Primary {
 				return nil, clusterIssueConflict()
