@@ -51,7 +51,8 @@ func (h *servingHTTP) removeClusterMember(w http.ResponseWriter, r *http.Request
 		return servingHTTPInvalid("invalid remove-member command")
 	}
 	var in api.ClusterRemoveMemberCommand
-	if err := decodeReviewedCommandJSON(raw, &in, "invalid remove-member command"); err != nil {
+	if err := decodeReviewedCommandJSON(raw, &in, "invalid remove-member command",
+		"clusterID", "memberID", "sourceDigest", "ownerDigest", "targetMemberID", "confirmNode", "reason"); err != nil {
 		return err
 	}
 	if !validMemberRemoval(in) {

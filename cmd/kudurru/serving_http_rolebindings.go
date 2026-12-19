@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,7 +73,10 @@ func decodeRoleBindingJSON(raw []byte, out any) error {
 	return decodeReviewedCommandJSON(raw, out, "invalid RoleBinding command")
 }
 
-func decodeReviewedCommandJSON(raw []byte, out any, message string) error {
+// If exactKeys are supplied, require exactly those top-level names before
+// decoding into Go fields. encoding/json otherwise accepts case variants of
+// the same name, which could override a reviewed identity or confirmation.
+func decodeReviewedCommandJSON(raw []byte, out any, message string, exactKeys ...string) error {
 	invalid := func() error { return servingHTTPInvalid(message) }
 	if len(raw) > 64<<10 || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 		return invalid()
@@ -97,13 +101,16 @@ func decodeReviewedCommandJSON(raw []byte, out any, message string) error {
 			for d.More() {
 				k, err := d.Token()
 				key, ok := k.(string)
-				if err != nil || !ok || seen[key] {
+				if err != nil || !ok || seen[key] || (depth == 0 && len(exactKeys) > 0 && !slices.Contains(exactKeys, key)) {
 					return invalid()
 				}
 				seen[key] = true
 				if err := value(depth + 1); err != nil {
 					return err
 				}
+			}
+			if depth == 0 && len(exactKeys) > 0 && len(seen) != len(exactKeys) {
+				return invalid()
 			}
 			if end, err := d.Token(); err != nil || end != json.Delim('}') {
 				return invalid()

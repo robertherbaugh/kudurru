@@ -169,6 +169,35 @@ func TestClusterRemoveMemberRefusals(t *testing.T) {
 	}
 }
 
+// A second spelling must not replace any of the seven reviewed fields.
+// Put the valid value last so case-insensitive decoding would really retire
+// the follower, not merely reject a mismatched ID or name at a later stage.
+func TestClusterRemoveMemberRequiresExactFields(t *testing.T) {
+	f := newJoinTokenFixture(t)
+	in := removalReview(t, f, false)
+	valid := roleBindingBody(t, in)
+	before := roleBindingImage(t, f.s.opts.Store)
+	for _, key := range []string{"clusterID", "memberID", "sourceDigest", "ownerDigest", "targetMemberID", "confirmNode", "reason"} {
+		original := `"` + key + `":`
+		alias := `"` + strings.ToUpper(key) + `":`
+		for mode, replacement := range map[string]string{"wrong-case": alias, "duplicate-alias": alias + `"other",` + original} {
+			t.Run(key+"/"+mode, func(t *testing.T) {
+				raw := strings.Replace(valid, original, replacement, 1)
+				if raw == valid {
+					t.Fatal("fixture missing field")
+				}
+				r := httptest.NewRequest("POST", "/api/v1/cluster/remove-member", strings.NewReader(raw))
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Authorization", "Bearer "+f.token)
+				w := &joinTokenWriter{ResponseRecorder: httptest.NewRecorder()}
+				f.server.ServeHTTP(w, r)
+				expectServingHTTPStatus(t, w.ResponseRecorder, http.StatusBadRequest)
+				roleBindingUnchanged(t, f.s.opts.Store, before)
+			})
+		}
+	}
+}
+
 func TestClusterRemoveMemberSourceCapturedBeforeBody(t *testing.T) {
 	f := newJoinTokenFixture(t)
 	in := removalReview(t, f, false)
