@@ -59,8 +59,8 @@ test('Kudurru loads all font weights locally under the production CSP', async ({
   const licenses = await page.request.get('/third-party-licenses.txt');
   expect(licenses.ok()).toBe(true);
   const text = await licenses.text();
-  expect(text).toContain('@fontsource-variable/inter 5.3.0 (OFL-1.1)');
-  expect(text).toContain('@fontsource-variable/jetbrains-mono 5.3.0 (OFL-1.1)');
+  expect(text).toContain('@fontsource-variable/inter 5.3.2 (OFL-1.1)');
+  expect(text).toContain('@fontsource-variable/jetbrains-mono 5.3.1 (OFL-1.1)');
   expect(text).toContain('SIL OPEN FONT LICENSE Version 1.1');
   await licenses.dispose();
 });

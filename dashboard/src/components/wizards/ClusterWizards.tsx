@@ -29,7 +29,7 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { qk, useApi } from '../../api/context';
 import type { ClusterActivationReceipt, ClusterEnrollmentInfo, ClusterJoinTokenReceipt, ClusterPromotionInfo, ClusterPromotionReceipt } from '../../api/types';
 import { CLUSTER_DOCS, commandOutcome, composeCommands, composeSnippet, invitationConflictText, joinCommand, lockedText, memberAddressError, memberNameError, promotionReasonText, reasonError, type CommandOutcome } from '../../lib/cluster';
@@ -78,10 +78,11 @@ function useConfirmed<T>(q: { data: T | undefined; isFetching: boolean }) {
  * A wizard can unmount in the same render that ends the command (the
  * invitation view replaces InviteWizard when the answer arrives), so the
  * effect's cleanup also reports the end: otherwise the dialog would stay
- * unclosable.
+ * unclosable. A layout effect, so the dialog is busy in the same paint that
+ * disables Cancel and Escape has no gap in which to ask to discard.
  */
 function usePendingReport(pending: boolean, onPending: ((pending: boolean) => void) | undefined) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     onPending?.(pending);
     return () => {
       if (pending) onPending?.(false);
