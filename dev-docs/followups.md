@@ -126,6 +126,7 @@ managed root anchors row below.
 | Item | Source | Target |
 |---|---|---|
 | Bench job on a fixed runner class: the class-parameterized workflow and collector are implemented and the owner chose Ubicloud 8-core (F63). Open: the paired and fixed-class runs on the final head (G23, D383); earlier paired runs failed cache hit and Set latency | blocking, store-kube spikes; hardening report; F63 | v0.2 |
+| Drop the `domutils` 4.1.2 override in dashboard/ and license-server/ `package.json` once `linkedom` (a dependency of `@astryxdesign/cli`, development only) moves to `htmlparser2` 11 or later. `htmlparser2` 10 requires `domutils` ^3, and no 3.x release fixes GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr and the four moderate advisories. With the override, `astryx doctor` output is unchanged and `linkedom` parses and queries as before | December 24, 2026 dependency refresh | next dependency refresh |
 | G23: D416 proposes an opt-in, original-reference-only host preflight before D412 timing. Owner adoption is pending; workflows and qualification remain unchanged by default | [Host-equivalence preflight (proposed)](../bench/README.md#host-equivalence-preflight-proposed); #176 | v0.2 |
 
 ## Deployment (binary behavior the chart and compose files need)

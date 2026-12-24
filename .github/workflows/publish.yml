@@ -145,7 +145,7 @@ jobs:
           push: true
           provenance: false
           build-args: |
-            BASE_IMAGE=gcr.io/distroless/static:debug-nonroot@sha256:2a581fcbda6320d4d17fd6ff4774bb96e4825d2be9c2bca59f0777b429997f51
+            BASE_IMAGE=gcr.io/distroless/static:debug-nonroot@sha256:3e7f48d714a3298b4df1a69fbc8809dd6fadd16c306838862fffc2895b168158
           sbom: true
           tags: ghcr.io/robertherbaugh/kudurru-base:${{ steps.basetag.outputs.version }}-debug
           labels: |

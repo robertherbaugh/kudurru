@@ -32,6 +32,32 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   won again more often than every 10 minutes, or Kudurru keeps restarting.
   Each Integration still runs this at most once per interval (#132).
 
+### Security
+
+- Refresh the dependencies for the release. Trivy (all severities) and
+  `bun audit` report no findings in the repository's lockfiles, and
+  `govulncheck` reports none for the product, the AD protocol spike or the
+  pinned QUIC module. The dashboard and license portal take the fixed
+  `domutils` (4.1.2: GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr and four
+  moderate advisories), `css-what` 8.1.0 and `minimatch` 11.0.14. The copy
+  of `domutils` that the Astryx CLI's `linkedom` pulls in is overridden
+  because no 3.x release has the fix.
+- The distroless `static` and `static:debug` bases move to new digests
+  that carry the fixed `ca-certificates` (DSA-6572-1). `make trivy-images`
+  and `make trivy-license-server` find nothing with a fix at any severity.
+- Go modules: dnsproxy 0.87.1, miekg/dns 1.1.74, go-oidc 3.22.0,
+  cloudflare-go 7.16.0, oapi-codegen runtime 1.10.0, bbolt 1.5.1,
+  modernc sqlite 1.64.0, `golang.org/x/crypto` 0.62.0, `x/net` 0.65.0 and
+  `x/sys` 0.51.0, and the Kubernetes libraries 0.37.4. Kubernetes 0.38
+  waits for a controller-runtime release that supports it, and `cel-go`
+  stays with the Kubernetes minor (D74).
+- JavaScript: Astryx 0.7.27 in the dashboard (from 0.7.16) and the license
+  portal (from 0.7.24), with the themes and agent guides rebuilt; Vite
+  8.4.4, Vitest 5.1.2, ESLint 10.17.0, typescript-eslint 8.76.0, jsdom
+  31.3.0, TanStack Query 5.108.8 and Virtual 3.15.3, and wrangler 4.175.0
+  in the Cloudflare projects. Each update is at least 7 days old, the
+  Dependabot cooldown.
+
 ## [0.2.0] - unreleased
 
 ### Added
