@@ -60,7 +60,10 @@ func startDelayedUpstream(t *testing.T, delay time.Duration) (string, *atomic.In
 // prefetch_refresh, kudurru_cache_prefetches_total rises by one, and that
 // one refresh asks each server of the group exactly once.
 func TestRunServeTracingThroughCacheAndRace(t *testing.T) {
-	fast, fastQueries := startDelayedUpstream(t, 0)
+	// The fast server holds its answer long enough for the whole wave to join
+	// the fetch: a query that missed the cache but reaches the fetch only
+	// after it ended starts a second one, which is correct but not one fetch.
+	fast, fastQueries := startDelayedUpstream(t, 100*time.Millisecond)
 	slow, slowQueries := startDelayedUpstream(t, 300*time.Millisecond)
 	coll := &traceCollector{spans: map[string][]*tracepb.Span{}}
 	otlpServer := httptest.NewServer(coll)
@@ -200,10 +203,10 @@ func TestRunServeTracingThroughCacheAndRace(t *testing.T) {
 	if len(coll.spans) != wave+1 {
 		t.Fatalf("%d traces exported for %d queries", len(coll.spans), wave+1)
 	}
-	exchanges, hits := 0, 0
+	waveExchanges, hits := 0, 0
 	for id, spans := range coll.spans {
 		byID := map[string]*tracepb.Span{}
-		roots := 0
+		roots, exchanges, hit := 0, 0, false
 		for _, s := range spans {
 			byID[hex.EncodeToString(s.SpanId)] = s
 			if s.Name == "kudurru.dns.query" {
@@ -230,9 +233,7 @@ func TestRunServeTracingThroughCacheAndRace(t *testing.T) {
 				// Only the late query is a cache hit that started the
 				// refresh; the wave's queries were answered by the fetch
 				// (and a plain miss would say forwarded).
-				if status == "prefetch_refresh" {
-					hits++
-				}
+				hit = status == "prefetch_refresh"
 				continue
 			}
 			if byID[hex.EncodeToString(s.ParentSpanId)] == nil {
@@ -242,14 +243,25 @@ func TestRunServeTracingThroughCacheAndRace(t *testing.T) {
 				exchanges++
 			}
 		}
+		if !hit {
+			waveExchanges += exchanges
+			continue
+		}
+		hits++
+		// The refresh is detached: its attempts are recorded when they start
+		// before the hit's trace finishes, and dropped when they start after.
+		// Either order is correct, so this trace holds at most one per server.
+		if exchanges > 2 {
+			t.Fatalf("trace %s: %d upstream attempt spans in the late query's trace, want at most the refresh's two", id, exchanges)
+		}
 	}
 	if hits != 1 {
 		t.Fatalf("%d traces with status prefetch_refresh, want exactly the late query's", hits)
 	}
-	// The one coalesced fetch asked both servers inside the first query's
-	// trace; the prefetch's attempts came after its trace finished.
-	if exchanges < 1 || exchanges > 2 {
-		t.Fatalf("%d upstream attempt spans across the traces, want the coalesced fetch's one or two", exchanges)
+	// The one coalesced fetch asked both servers inside the trace of the
+	// wave's query that started it.
+	if waveExchanges < 1 || waveExchanges > 2 {
+		t.Fatalf("%d upstream attempt spans across the wave's traces, want the coalesced fetch's one or two", waveExchanges)
 	}
 }
 
