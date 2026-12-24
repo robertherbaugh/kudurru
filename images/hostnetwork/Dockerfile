@@ -46,7 +46,7 @@ RUN case "$DHCP_CAPABILITIES" in \
 
 # The distroless digest of images/base/Dockerfile, with the same writable
 # directories (a fresh named volume takes their owner; hack/volume-check.sh).
-FROM gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3
+FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=caps /out/kudurru /ko-app/kudurru
 # The parents' contents: COPY of a directory creates the target 0755 and
 # drops the 1777; this keeps the stage's owner and mode.
