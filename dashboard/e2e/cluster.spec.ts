@@ -10,7 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserContext } from '@playwright/test';
 import { env, expect, test } from './fixtures';
-import { ADMIN_USER, freePort, startServer } from './support/kudurru';
+import { ADMIN_USER, startServer } from './support/kudurru';
+import { freePort } from './support/ports';
 
 /** Signs the context in through the API (its cookie jar is the page's). Only
  * the pre-handler publication gate is waited out; any other refusal fails. */
