@@ -6,6 +6,10 @@
 #
 #   code         anything outside docs/, dev-docs/, docs-site/, website/,
 #                branding/ and license-server/: the product and its tests
+#   go           what can change a Go build, its tests or the images: `code`
+#                without the files of dashboard/ that are not Go. The
+#                dashboard has its own jobs, which also run its Go package
+#                and the browser tests against a real node
 #   portal       what can change the license portal (license-server.yml):
 #                license-server/, branding/ (the portal embeds the logos,
 #                palette and email artwork), internal/license/ and
@@ -39,12 +43,13 @@ set -euo pipefail
 [ $# -gt 0 ] || { echo "usage: hack/ci-changes.sh <filter>..." >&2; exit 2; }
 for f in "$@"; do
   case "$f" in
-    code | portal | portal-scan | fuzz | postgres | kind | packages | interop) ;;
+    code | go | portal | portal-scan | fuzz | postgres | kind | packages | interop) ;;
     *) echo "hack/ci-changes.sh: unknown filter $f" >&2; exit 2 ;;
   esac
 done
 
 docs='^(docs|dev-docs|docs-site|website|license-server|branding)/'
+ui='^dashboard/'
 portal='^(license-server/|branding/|internal/license/|hack/licensegen/)|^\.github/workflows/license-server\.yml$'
 policy='^(Makefile|trivy\.yaml|\.trivyignore\.yaml|\.github/workflows/security\.yml)$'
 self='^hack/ci-changes\.sh$'
@@ -86,6 +91,7 @@ for f in "$@"; do
   elif [ "$known" = true ] && ! any "$self"; then
     case "$f" in
       code) grep -Eqv "$docs" <<<"$files" || v=false ;;
+      go) grep -Eqv "$docs|$ui" <<<"$files" || any '^dashboard/.*\.go$' || v=false ;;
       portal) any "$portal" || v=false ;;
       portal-scan) any "$portal|$policy" || v=false ;;
       fuzz) suite '^(hack/fuzz\.sh$|test/fuzz/)|/testdata/fuzz/|^\.github/workflows/ci\.yml$' || v=false ;;

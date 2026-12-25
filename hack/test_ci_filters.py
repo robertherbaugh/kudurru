@@ -62,6 +62,26 @@ class ChangesTest(Repo):
     def test_product_code(self):
         self.assertEqual(self.filters("internal/dns/a.go"), {"code": "true", "portal": "false", "portal-scan": "false"})
 
+    def test_go(self):
+        for paths, want in {
+            ("dashboard/src/a.tsx", "dashboard/bun.lock", "dashboard/e2e/a.spec.ts"): "false",
+            ("dashboard/src/b.tsx", "docs/a.md", "website/a.ts", "license-server/a.ts"): "false",
+            ("docs/b.md",): "false",
+            ("dashboard/embed.go",): "true",
+            ("dashboard/src/c.tsx", "internal/dns/a.go"): "true",
+            ("api/openapi.yaml",): "true",
+            ("Dockerfile",): "true",
+            ("go.mod",): "true",
+        }.items():
+            with self.subTest(paths=paths):
+                base = self.git("rev-parse", "HEAD")
+                out = self.outputs("ci-changes.sh", "go", BASE=base, HEAD=self.commit(*paths))
+                self.assertEqual(out, {"go": want})
+
+    def test_go_in_a_long_list(self):
+        paths = [f"a{n:04}/{'long' * 40}.go" for n in range(1500)]
+        self.assertEqual(self.outputs("ci-changes.sh", "go", BASE=self.base, HEAD=self.commit(*paths)), {"go": "true"})
+
     def test_portal(self):
         self.assertEqual(self.filters("license-server/a.ts"), {"code": "false", "portal": "true", "portal-scan": "true"})
 

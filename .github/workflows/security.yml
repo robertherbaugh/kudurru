@@ -44,7 +44,7 @@ jobs:
       actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
       tested: ${{ steps.tested.outputs.tested }}
-      code: ${{ steps.filter.outputs.code }}
+      go: ${{ steps.filter.outputs.go }}
       portal: ${{ steps.filter.outputs.portal }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,12 +61,12 @@ jobs:
       - id: filter
         env:
           TESTED: ${{ steps.tested.outputs.tested }}
-        # code: the product (ci.yml); portal: what can change the license
+        # go: the Go code and the images (ci.yml); portal: what can change the license
         # portal image or its scan policy (hack/ci-changes.sh portal-scan).
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
-        run: hack/ci-changes.sh code portal-scan | sed 's/^portal-scan=/portal=/' | tee -a "$GITHUB_OUTPUT"
+        run: hack/ci-changes.sh go portal-scan | sed 's/^portal-scan=/portal=/' | tee -a "$GITHUB_OUTPUT"
   # Every change: the website, the docs site and the license portal are
   # code too, and the scan takes about a minute.
   sast:
@@ -82,7 +82,7 @@ jobs:
         run: make sast
   vulncheck:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     # Source reachability analysis of the full runtime now exceeds 12 GiB.
     # Keep the complete scan and give its call graph enough memory: GOMEMLIMIT
     # below is more than the 16 GB of GitHub's free runner (ci.yml, "Runners").
@@ -121,7 +121,7 @@ jobs:
   # Go modules.
   trivy-images:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

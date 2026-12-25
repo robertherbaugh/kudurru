@@ -34,7 +34,8 @@ concurrency:
 jobs:
   # Changes confined to docs/, dev-docs/, docs-site/, website/, branding/
   # and license-server/ skip the jobs below (hack/ci-changes.sh code);
-  # docs.yml, website.yml and license-server.yml still check them.
+  # docs.yml, website.yml and license-server.yml still check them. A change
+  # to the dashboard without Go runs the two dashboard jobs only (go).
   changes:
     runs-on: ubuntu-24.04
     permissions:
@@ -42,6 +43,7 @@ jobs:
       actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      go: ${{ steps.filter.outputs.go }}
       fuzz: ${{ steps.filter.outputs.fuzz }}
       postgres: ${{ steps.filter.outputs.postgres }}
     steps:
@@ -62,7 +64,7 @@ jobs:
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
-        run: hack/ci-changes.sh code fuzz postgres | tee -a "$GITHUB_OUTPUT"
+        run: hack/ci-changes.sh code go fuzz postgres | tee -a "$GITHUB_OUTPUT"
   # Four jobs partition the command package's compiled race batches; security
   # runs alone and the sixth job covers every remaining package. Each
   # shard keeps its own Go build and module cache, saved by main and
@@ -71,7 +73,7 @@ jobs:
   # packages).
   go:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -166,7 +168,7 @@ jobs:
   # (TestReferenceDrift, TestCLIReferenceDrift) and docs.yml.
   build:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -239,7 +241,7 @@ jobs:
   # Required on code changes. Both live servers must answer for ci-ok.
   sinks:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
@@ -401,7 +403,7 @@ jobs:
   # variables make a missing one a failure instead of a skipped test.
   e2e:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     # The process tests of test/e2e alone take about 20 minutes under the race
     # detector (the enrolled cluster and managed anchor flows are 2 to 3
@@ -484,7 +486,7 @@ jobs:
   # network namespace. Installing dhcpcd-base does not enable a host DHCP daemon.
   dhcp-acceptance:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -556,7 +558,7 @@ jobs:
   # would make lint the slowest job if it ran there).
   vet:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -569,7 +571,7 @@ jobs:
         run: make vet
   lint:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -587,7 +589,7 @@ jobs:
   # and kubeconform against the Kubernetes 1.30 schemas and the CRDs.
   helm:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -632,7 +634,7 @@ jobs:
           args: check
   licenses:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
