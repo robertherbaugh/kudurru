@@ -1,23 +1,12 @@
+# kudurru against digest-pinned Knot and dnsdist (CONTRIBUTING.md, "Pinned DNS
+# interoperability"). Runs daily on main, on pull requests into
+# release-candidate and release, and on a pull request into main that changes
+# the suites or the dnsdist integration (hack/ci-changes.sh interop).
 name: pinned-interop
 on:
   pull_request:
-    paths:
-      - .github/workflows/interop.yml
-      - go.mod
-      - go.sum
-      - cmd/kudurru/**
-      - ee/edge/**
-      - images/dnsdist/**
-      - internal/**
-      - test/interop/**
-      - hack/lab-dockerd.sh
-      - hack/pinned-interop.sh
-      - hack/test-knot-*.sh
-      - hack/test-dnsdist-live.sh
-  push:
-    branches: [main]
   schedule:
-    - cron: '31 5 * * 1'
+    - cron: "53 8 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,9 +14,25 @@ concurrency:
   group: pinned-interop-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      interop: ${{ steps.filter.outputs.interop }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        # bash -o pipefail: a failing filter fails the job instead of skipping
+        # every gated job.
+        shell: bash
+        run: hack/ci-changes.sh interop | tee -a "$GITHUB_OUTPUT"
   pinned:
+    needs: changes
+    if: needs.changes.outputs.interop == 'true'
     name: ${{ matrix.suite }}
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false

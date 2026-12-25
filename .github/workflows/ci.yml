@@ -1,50 +1,70 @@
-# Runners (every workflow): Ubicloud, billed per minute and linearly in
-# vCPUs, so a larger runner only pays off when the job speeds up about as
-# much as the core count grows. Measured on the same topology (2 vCPU = 1
-# physical core): the `go` job's steps take 1318 s on 2 vCPU, 675 s on 4 and
-# 551 s on 8; vitest 263 s, 92 s and 57 s (it runs cores-1 workers). Jobs
-# that compile Go or run parallel test workers (go, dashboard, dashboard-e2e, e2e,
-# dev-image, edge, publish's test and release) use standard-4: half the wall
-# time for about the same cost, and the `go` job is the critical path of
-# this workflow. Short, network-bound or wait-bound jobs, the build job and
-# the fuzz shards (60 s of fuzzing a target whatever the size) stay on
-# standard-2; the supervisor images build natively on standard-2 x64 and
-# arm64 runners instead of under QEMU. 8 vCPU doubles the price per minute
-# for 18 % less time on the original `go` job, about 1.6x the cost per run.
-# The expanded command/IAM suites now use six standard-4 jobs below.
-# Pinned to Ubuntu 24.04, the image ubuntu-latest was.
+# Runners (every workflow): GitHub's standard ubuntu-24.04 (4 vCPU, 16 GB)
+# and ubuntu-24.04-arm, free without a minute limit on a public repository.
+# What is limited is how many jobs run at once in the account (20 on the Free
+# plan, 40 on Pro), so a job that is not needed delays the ones that are.
+# Two workloads stay on Ubicloud's paid 8 vCPU runner: govulncheck
+# (security.yml, released-version-scan.yml), which needs the memory, and
+# benchmarks.yml, whose baselines were recorded on that class. The supervisor
+# images build natively on x64 and arm64 runners instead of under QEMU. If the
+# repository becomes private again, these runners are billed per minute.
+#
+# Caches: GitHub keeps 10 GB per repository and evicts the least recently
+# used. One set of the go and build jobs' caches is about 6 GB, so there is
+# room for the latest set only.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+  # Everything, on main: a merge whose pull request passed on the same tree
+  # skips its jobs, so this run is also what keeps the Go caches current.
+  schedule:
+    - cron: "13 7 * * *"
+  workflow_dispatch:
 permissions:
   contents: read
 # A new push to a pull request cancels the run of the previous one (about a
-# fifth of the runs, October 2026). Other events group by commit: GitHub
-# replaces a pending run in a group even without cancel-in-progress, so a
-# shared group for main could leave a commit with no run (and no cache save).
+# fifth of the runs, October 2026). Other events group by event and commit:
+# GitHub replaces a pending run in a group even without cancel-in-progress,
+# so a shared group for main could leave a commit with no run (and no cache
+# save).
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Changes confined to docs/, dev-docs/, docs-site/, website/, branding/
   # and license-server/ skip the jobs below (hack/ci-changes.sh code);
-  # docs.yml, website.yml and license-server.yml still check them.
+  # docs.yml, website.yml and license-server.yml still check them. A change
+  # to the dashboard without Go runs the two dashboard jobs only (go).
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      go: ${{ steps.filter.outputs.go }}
+      fuzz: ${{ steps.filter.outputs.fuzz }}
+      postgres: ${{ steps.filter.outputs.postgres }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A merge to main whose pull request passed this workflow on the same
+      # tree is not tested twice (hack/ci-tested.sh says when).
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: hack/ci-tested.sh ci.yml | tee -a "$GITHUB_OUTPUT"
       - id: filter
+        env:
+          TESTED: ${{ steps.tested.outputs.tested }}
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
-        run: hack/ci-changes.sh code | tee -a "$GITHUB_OUTPUT"
+        run: hack/ci-changes.sh code go fuzz postgres | tee -a "$GITHUB_OUTPUT"
   # Four jobs partition the command package's compiled race batches; security
   # runs alone and the sixth job covers every remaining package. Each
   # shard keeps its own Go build and module cache, saved by main and
@@ -53,8 +73,8 @@ jobs:
   # packages).
   go:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -127,14 +147,15 @@ jobs:
           python3 -B -m unittest discover -s hack -p test_release_protection_check.py
           python3 -B -m unittest discover -s hack -p test_probe_pins.py
           python3 -B -m unittest discover -s hack -p test_go_modules.py
+          python3 -B -m unittest discover -s hack -p test_ci_filters.py
           make test TEST_SUITE="$GO_TEST_SUITE" TEST_COMMAND_SHARD="$GO_COMMAND_SHARD"
       # Only what this run used: go marks a cache entry used by touching it
       # (when it is over an hour old), so the cache does not grow forever.
       - name: Drop cache entries this run did not use (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: find ~/.cache/go-build -type f -mmin +90 -delete
       - name: Save the Go build and module cache (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -147,8 +168,8 @@ jobs:
   # (TestReferenceDrift, TestCLIReferenceDrift) and docs.yml.
   build:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -176,33 +197,28 @@ jobs:
       - name: Smoke test the binary
         run: ./bin/kudurru version
       - name: Drop cache entries this run did not use (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: find ~/.cache/go-build -type f -mmin +90 -delete
       - name: Save the Go build and module cache (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-  # The central-database tests on the oldest and newest supported
-  # PostgreSQL (16 and 18); the go job runs 17, the preferred version.
-  # Only the packages that reach the server: the SQLite query-log
-  # throughput tests do not belong on this 2-core runner.
+  # The central-database tests on the newest PostgreSQL (18); the go job runs
+  # 17, the preferred version, on every change. Daily, on release promotions
+  # and when internal/central changes. Only the packages that reach the
+  # server.
   postgres:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
-    strategy:
-      fail-fast: false
-      matrix:
-        image:
-          - postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
-          - postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    if: needs.changes.outputs.postgres == 'true'
+    name: postgres 18
+    runs-on: ubuntu-24.04
     services:
       postgres:
-        image: ${{ matrix.image }}
+        image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
         env:
           POSTGRES_PASSWORD: kudurru
         ports: ["55432:5432"]
@@ -225,8 +241,8 @@ jobs:
   # Required on code changes. Both live servers must answer for ci-ok.
   sinks:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       clickhouse:
@@ -290,7 +306,7 @@ jobs:
   dashboard:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: dashboard
@@ -333,7 +349,7 @@ jobs:
   dashboard-e2e:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -387,8 +403,8 @@ jobs:
   # variables make a missing one a failure instead of a skipped test.
   e2e:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     # The process tests of test/e2e alone take about 20 minutes under the race
     # detector (the enrolled cluster and managed anchor flows are 2 to 3
     # minutes each); E2E_FLAGS in the Makefile bounds each package at 45.
@@ -470,8 +486,8 @@ jobs:
   # network namespace. Installing dhcpcd-base does not enable a host DHCP daemon.
   dhcp-acceptance:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -503,11 +519,13 @@ jobs:
   # or three consecutive targets fuzzed one after another (about 5 min a
   # shard, no longer than the go shards), so a package's instrumented test
   # binary is built once per shard rather than once per target (a job per
-  # target spent more on setup and compiling than on fuzzing).
+  # target spent more on setup and compiling than on fuzzing). Daily, on
+  # release promotions and when the fuzz targets change; every pull request
+  # still replays the seed corpora in the go job.
   fuzz:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.fuzz == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -536,12 +554,12 @@ jobs:
             **/testdata/fuzz/
             bin/fuzz/
           retention-days: 14
-  # go vet's own analyzers, beside the tests (about 4 min on 2 vCPU, which
+  # go vet's own analyzers, beside the tests (a few minutes, which
   # would make lint the slowest job if it ran there).
   vet:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -553,8 +571,8 @@ jobs:
         run: make vet
   lint:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -571,8 +589,8 @@ jobs:
   # and kubeconform against the Kubernetes 1.30 schemas and the CRDs.
   helm:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -616,8 +634,8 @@ jobs:
           args: check
   licenses:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -635,9 +653,14 @@ jobs:
   # satisfies a required status check; the same goes for a canceled run.
   # Add new blocking jobs to needs.
   ci-ok:
+    # Only a pull request's run reports the required name. A push or scheduled
+    # run of main reports on the same commit as the pull request from main
+    # into release-candidate, and its result (a pass, when it skipped every
+    # job) must not stand in for that pull request's own run.
+    name: ${{ github.event_name == 'pull_request' && 'ci-ok' || format('ci-ok ({0})', github.event_name) }}
     needs: [changes, go, build, postgres, sinks, dashboard, dashboard-e2e, e2e, dhcp-acceptance, fuzz, vet, lint, helm, licenses]
     if: always()
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every job passed or was skipped

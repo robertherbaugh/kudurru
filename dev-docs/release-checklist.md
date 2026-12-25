@@ -283,7 +283,7 @@ gaps in the notes).
       not feasible, use the owner-agreed [synthetic fallback for expiry/grace only](milestones/v0.2/manual-acceptance.md#synthetic-fallback-for-expiry-and-grace-only).
       It does not satisfy the separate production issuance or trust/signing gate.
 
-Checks on the CI runners (Ubicloud, Ubuntu 24.04):
+Checks on the CI runners (GitHub's `ubuntu-24.04`):
 
 - [ ] **edge-check** (`edge` workflow, no `continue-on-error` since the v0.1
       fix round): `make edge-check` builds the kudurru image and both
@@ -310,8 +310,9 @@ Checks on the CI runners (Ubicloud, Ubuntu 24.04):
       reported) and started again with nothing recorded meanwhile missing.
       Green on GitHub's runners since the v0.1 fix round for the single-node
       DNS part; the multi-node and database parts are new. Make it a
-      required check once it has a record of green runs (it skips docs-only
-      changes the way `ci` does, so a required check is satisfied). Still
+      required check once it has a record of green runs (it runs daily and on
+      promotions, and skips the job elsewhere, which satisfies a required
+      check). Still
       manual: the edge Deployment with EndpointSlice membership.
 - [ ] **compose** (`compose` workflow, `make compose-e2e`): the
       `deploy/compose/single` and `single-edge` files as shipped, with the
@@ -449,8 +450,8 @@ On the owner's hardware:
       (`make trivy-published PUBLISHED_TAG=v<VERSION>-rc.<N>`): kudurru,
       -debug, -hostnetwork and both supervisor images. A finding fails the
       run. A release ships its candidate's tree, so its publish does not
-      scan again; `security.yml`'s `latest-release` job rescans the latest
-      release (its tag's checkout and its images) every day.
+      scan again; `released-version-scan.yml` rescans the latest release (its
+      tag's checkout and its images) every day.
 
 A release refuses a candidate whose publish did not finish or whose scan
 found something: promotion.yml (on the pull request into `release`) and
