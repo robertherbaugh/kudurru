@@ -23,6 +23,9 @@
 #
 #   hack/ci-changes.sh <filter>...
 #
+# With TESTED=true (hack/ci-tested.sh: the pull request of this merge passed
+# the workflow on the same tree) every filter is false.
+#
 # The base and head come from the event (GITHUB_EVENT_NAME,
 # GITHUB_EVENT_PATH); BASE and HEAD override them, e.g. to try a filter
 # locally: BASE=origin/main HEAD=HEAD hack/ci-changes.sh code portal
@@ -67,7 +70,9 @@ any() { grep -Eq "$1" <<<"$files"; }
 
 for f in "$@"; do
   v=true
-  if [ "$known" = true ] && ! any "$self"; then
+  if [ "${TESTED:-}" = true ]; then
+    v=false
+  elif [ "$known" = true ] && ! any "$self"; then
     case "$f" in
       code) grep -Eqv "$docs" <<<"$files" || v=false ;;
       portal) any "$portal" || v=false ;;

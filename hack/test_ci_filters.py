@@ -1,0 +1,160 @@
+"""The gates of the workflows' `changes` jobs: hack/ci-changes.sh and
+hack/ci-tested.sh, run against a scratch repository and a stub of `gh`."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+HACK = Path(__file__).resolve().parent
+
+
+class Repo(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.scratch = Path(scratch.name)
+        self.repo = self.scratch / "repo"
+        self.repo.mkdir()
+        (self.scratch / "bin").mkdir()
+        identity = {f"GIT_{who}_{what}": "ci@example.invalid" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
+        self.env = {
+            "PATH": f"{self.scratch / 'bin'}:{os.environ['PATH']}",
+            "HOME": str(self.scratch),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            **identity,
+        }
+        self.git("init", "-q", "-b", "main")
+        self.base = self.commit("README.md")
+
+    def git(self, *args):
+        done = subprocess.run(["git", *args], cwd=self.repo, env=self.env, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def commit(self, *paths):
+        for path in paths:
+            file = self.repo / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with file.open("a") as f:
+                f.write("line\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "change")
+        return self.git("rev-parse", "HEAD")
+
+    def outputs(self, script, *args, **env):
+        done = subprocess.run(
+            [HACK / script, *args], cwd=self.repo, env={**self.env, **env}, check=True, capture_output=True, text=True
+        )
+        return dict(line.split("=", 1) for line in done.stdout.splitlines())
+
+
+class ChangesTest(Repo):
+    def filters(self, *paths, **env):
+        head = self.commit(*paths)
+        return self.outputs("ci-changes.sh", "code", "portal", "portal-scan", BASE=self.base, HEAD=head, **env)
+
+    def test_docs_only(self):
+        self.assertEqual(self.filters("docs/a.md"), {"code": "false", "portal": "false", "portal-scan": "false"})
+
+    def test_product_code(self):
+        self.assertEqual(self.filters("internal/dns/a.go"), {"code": "true", "portal": "false", "portal-scan": "false"})
+
+    def test_portal(self):
+        self.assertEqual(self.filters("license-server/a.ts"), {"code": "false", "portal": "true", "portal-scan": "true"})
+
+    def test_a_change_to_the_filters_runs_everything(self):
+        self.assertEqual(set(self.filters("hack/ci-changes.sh").values()), {"true"})
+
+    def test_an_unknown_base_runs_everything(self):
+        self.assertEqual(set(self.outputs("ci-changes.sh", "code", "portal", BASE="", HEAD="HEAD").values()), {"true"})
+
+    def test_a_tested_merge_runs_nothing(self):
+        self.assertEqual(set(self.filters("hack/ci-changes.sh", "main.go", TESTED="true").values()), {"false"})
+
+    def test_an_untested_merge_is_filtered(self):
+        self.assertEqual(self.filters("main.go", TESTED="false")["code"], "true")
+
+
+class TestedTest(Repo):
+    def setUp(self):
+        super().setUp()
+        self.git("checkout", "-q", "-b", "feature")
+        self.head = self.commit("main.go")
+        self.git("checkout", "-q", "main")
+
+    def merge(self):
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
+
+    def runs(self, *conclusions, status=0):
+        """Stub gh: the runs of the pull request's head, oldest first."""
+        listed = [{"run_number": n, "conclusion": c} for n, c in enumerate(conclusions)]
+        (self.scratch / "runs.json").write_text(json.dumps({"workflow_runs": listed[::-1]}))
+        gh = self.scratch / "bin/gh"
+        gh.write_text(
+            "#!/usr/bin/env bash\n"
+            f'case "$*" in *"/workflows/ci.yml/runs"*"head_sha={self.head}"*"event=pull_request"*) ;; *) exit 9 ;; esac\n'
+            f'jq -r "${{@: -1}}" {self.scratch}/runs.json\n'
+            f"exit {status}\n"
+        )
+        gh.chmod(0o755)
+
+    def tested(self, event="push", ref="refs/heads/main"):
+        env = {"GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "GITHUB_REPOSITORY": "o/r"}
+        return self.outputs("ci-tested.sh", "ci.yml", **env)["tested"]
+
+    def test_passed_on_the_same_tree(self):
+        self.merge()
+        self.runs("success")
+        self.assertEqual(self.tested(), "true")
+
+    def test_the_latest_run_counts(self):
+        self.merge()
+        self.runs("failure", "success")
+        self.assertEqual(self.tested(), "true")
+        for last in ("failure", "cancelled", None):
+            with self.subTest(last=last):
+                self.runs("success", last)
+                self.assertEqual(self.tested(), "false")
+
+    def test_no_run(self):
+        self.merge()
+        self.runs()
+        self.assertEqual(self.tested(), "false")
+
+    def test_an_api_error(self):
+        self.merge()
+        self.runs("success", status=1)
+        self.assertEqual(self.tested(), "false")
+
+    def test_a_branch_behind_main(self):
+        self.commit("other.go")
+        self.merge()
+        self.runs("success")
+        self.assertEqual(self.tested(), "false")
+
+    def test_a_merge_that_changed_the_tree(self):
+        self.git("merge", "-q", "--no-ff", "--no-commit", "feature")
+        self.commit("extra.go")
+        self.assertEqual(len(self.git("show", "-s", "--format=%P").split()), 2)
+        self.runs("success")
+        self.assertEqual(self.tested(), "false")
+
+    def test_a_squash_merge(self):
+        self.git("merge", "-q", "--squash", "feature")
+        self.git("commit", "-q", "-m", "squash")
+        self.runs("success")
+        self.assertEqual(self.tested(), "false")
+
+    def test_other_events(self):
+        self.merge()
+        self.runs("success")
+        self.assertEqual(self.tested(event="schedule"), "false")
+        self.assertEqual(self.tested(event="pull_request"), "false")
+        self.assertEqual(self.tested(ref="refs/tags/v1.0.0"), "false")
+
+
+if __name__ == "__main__":
+    unittest.main()

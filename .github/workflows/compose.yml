@@ -28,6 +28,9 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
@@ -35,7 +38,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A merge to main whose pull request passed this workflow on the same
+      # tree is not tested twice (hack/ci-tested.sh says when).
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: hack/ci-tested.sh compose.yml | tee -a "$GITHUB_OUTPUT"
       - id: filter
+        env:
+          TESTED: ${{ steps.tested.outputs.tested }}
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash

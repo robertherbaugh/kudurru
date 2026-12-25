@@ -9,7 +9,8 @@
 #   trivy-license-server  the license portal image
 #   security-ok           passes when every scan above passed or was skipped:
 #                         the one check to require
-# On every pull request and on main, and daily: new CVEs and new Semgrep
+# On every pull request, daily, and on main unless the merged pull request
+# already passed on the same tree (hack/ci-tested.sh): new CVEs and new Semgrep
 # rules arrive without a code change, and GitHub mails a failed scheduled
 # run to whoever last changed its cron. A finding fails the job and the log
 # lists it; nothing is uploaded to code scanning. The changes job gates
@@ -38,7 +39,11 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
+      tested: ${{ steps.tested.outputs.tested }}
       code: ${{ steps.filter.outputs.code }}
       portal: ${{ steps.filter.outputs.portal }}
     steps:
@@ -46,7 +51,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A merge to main whose pull request passed this workflow on the same
+      # tree is not tested twice (hack/ci-tested.sh says when).
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: hack/ci-tested.sh security.yml | tee -a "$GITHUB_OUTPUT"
       - id: filter
+        env:
+          TESTED: ${{ steps.tested.outputs.tested }}
         # code: the product (ci.yml); portal: what can change the license
         # portal image or its scan policy (hack/ci-changes.sh portal-scan).
         # bash -o pipefail: a failing filter fails the job instead of skipping
@@ -56,6 +70,8 @@ jobs:
   # Every change: the website, the docs site and the license portal are
   # code too, and the scan takes about a minute.
   sast:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -91,6 +107,8 @@ jobs:
   # Every change: it covers every lockfile, including license-server/ and
   # docs-site/, and takes seconds after the database download.
   trivy-fs:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -128,6 +146,11 @@ jobs:
   # even when one fails because a skipped job satisfies a required status
   # check. Add new jobs to needs.
   security-ok:
+    # Only a pull request's run reports the required name. A push or scheduled
+    # run of main reports on the same commit as the pull request from main
+    # into release-candidate, and its result (a pass, when it skipped every
+    # job) must not stand in for that pull request's own run.
+    name: ${{ github.event_name == 'pull_request' && 'security-ok' || format('security-ok ({0})', github.event_name) }}
     needs: [changes, sast, vulncheck, trivy-fs, trivy-images, trivy-license-server]
     if: always()
     runs-on: ubuntu-24.04
