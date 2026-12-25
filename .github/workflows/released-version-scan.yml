@@ -20,12 +20,11 @@ concurrency:
   group: released-version-scan
   cancel-in-progress: false
 jobs:
-  latest-release:
+  latest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: read         # pull the ghcr.io images
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
     steps:
       - name: Find the latest release
         id: latest
@@ -43,29 +42,48 @@ jobs:
           else
             echo "::error::${out}"; exit 1
           fi
-      - if: steps.latest.outputs.tag != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  # The runner and limits of security.yml's vulncheck, whose source the next
+  # release ships.
+  vulncheck:
+    needs: latest
+    if: needs.latest.outputs.tag != ''
+    runs-on: ubicloud-standard-8-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.latest.outputs.tag }}
+          ref: refs/tags/${{ needs.latest.outputs.tag }}
           persist-credentials: false
-      - if: steps.latest.outputs.tag != ''
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - if: steps.latest.outputs.tag != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - name: govulncheck
+        env:
+          GOMEMLIMIT: 20GiB
+          GOGC: "50"
+        run: make vulncheck
+  trivy:
+    needs: latest
+    if: needs.latest.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read         # pull the ghcr.io images
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.latest.outputs.tag }}
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: govulncheck
-        if: ${{ !cancelled() && steps.latest.outputs.tag != '' }}
-        run: make vulncheck
       - name: Trivy on the checkout
-        if: ${{ !cancelled() && steps.latest.outputs.tag != '' }}
         run: make trivy-fs
       - name: Trivy on the published images
-        if: ${{ !cancelled() && steps.latest.outputs.tag != '' }}
+        if: ${{ !cancelled() }}
         env:
-          TAG: ${{ steps.latest.outputs.tag }}
+          TAG: ${{ needs.latest.outputs.tag }}
         run: make trivy-published PUBLISHED_TAG="${TAG}"

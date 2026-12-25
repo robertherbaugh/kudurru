@@ -2,11 +2,11 @@
 # and ubuntu-24.04-arm, free without a minute limit on a public repository.
 # What is limited is how many jobs run at once in the account (20 on the Free
 # plan, 40 on Pro), so a job that is not needed delays the ones that are.
-# Two workloads stay on Ubicloud's paid 8 vCPU runner: security.yml's
-# vulncheck, which needs more than 16 GB, and benchmarks.yml, whose baselines
-# were recorded on that class. The supervisor images build natively on x64
-# and arm64 runners instead of under QEMU. If the repository becomes private
-# again, these runners are billed per minute.
+# Two workloads stay on Ubicloud's paid 8 vCPU runner: govulncheck
+# (security.yml, released-version-scan.yml), which needs the memory, and
+# benchmarks.yml, whose baselines were recorded on that class. The supervisor
+# images build natively on x64 and arm64 runners instead of under QEMU. If the
+# repository becomes private again, these runners are billed per minute.
 #
 # Caches: GitHub keeps 10 GB per repository and evicts the least recently
 # used. One set of the go and build jobs' caches is about 6 GB, so there is
