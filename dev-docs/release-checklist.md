@@ -449,8 +449,8 @@ On the owner's hardware:
       (`make trivy-published PUBLISHED_TAG=v<VERSION>-rc.<N>`): kudurru,
       -debug, -hostnetwork and both supervisor images. A finding fails the
       run. A release ships its candidate's tree, so its publish does not
-      scan again; `security.yml`'s `latest-release` job rescans the latest
-      release (its tag's checkout and its images) every day.
+      scan again; `released-version-scan.yml` rescans the latest release (its
+      tag's checkout and its images) every day.
 
 A release refuses a candidate whose publish did not finish or whose scan
 found something: promotion.yml (on the pull request into `release`) and

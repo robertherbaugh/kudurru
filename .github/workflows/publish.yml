@@ -494,7 +494,7 @@ jobs:
     # promotion check refuse to release a candidate whose run failed
     # (hack/candidate-published.sh): fix it on main and cut a new candidate.
     # A release ships its candidate's tree, so its publish does not scan
-    # again; security.yml rescans the latest release daily.
+    # again; released-version-scan.yml rescans the latest release daily.
     needs: [release, hostnetwork-image, supervisor-manifests]
     if: contains(inputs.tag, '-rc.')
     runs-on: ubuntu-24.04
