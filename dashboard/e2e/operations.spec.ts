@@ -6,7 +6,8 @@
 import type { APIRequestContext, BrowserContext } from '@playwright/test';
 import { env, expect, main, test } from './fixtures';
 import { query } from './support/dns';
-import { ADMIN_USER, freePort, startServer } from './support/kudurru';
+import { ADMIN_USER, startServer } from './support/kudurru';
+import { freePort } from './support/ports';
 
 /** Signs in through the API and returns the session's CSRF token; only the
  * pre-handler publication gate is waited out. */

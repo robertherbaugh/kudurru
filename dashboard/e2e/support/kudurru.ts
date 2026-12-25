@@ -10,13 +10,12 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
-import dgram from 'node:dgram';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startupRoutesSettled } from './startup';
 import { query, TYPE_A } from './dns';
+import { freePort } from './ports';
 
 export const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const REPO_DIR = path.resolve(WEB_DIR, '..');
@@ -93,34 +92,6 @@ export function locateBinary(): string {
   return p;
 }
 
-// Ports this process has handed out: the OS may return a just-closed port
-// again, which would give two listeners of one node the same address.
-const handedOut = new Set<number>();
-
-/** A loopback port free for both TCP and UDP right now. */
-export async function freePort(): Promise<number> {
-  for (let i = 0; i < 50; i++) {
-    const port = await new Promise<number>((resolve, reject) => {
-      const srv = net.createServer();
-      srv.once('error', reject);
-      srv.listen(0, '127.0.0.1', () => {
-        const a = srv.address();
-        srv.close(() => resolve(typeof a === 'object' && a ? a.port : 0));
-      });
-    });
-    const udpFree = await new Promise<boolean>((resolve) => {
-      const s = dgram.createSocket('udp4');
-      s.once('error', () => resolve(false));
-      s.bind(port, '127.0.0.1', () => s.close(() => resolve(true)));
-    });
-    if (port && udpFree && !handedOut.has(port)) {
-      handedOut.add(port);
-      return port;
-    }
-  }
-  throw new Error('no loopback port free for tcp and udp');
-}
-
 export interface ServerOptions {
   /** Upstream server ("host:port") of the default group. */
   upstream: string;
@@ -161,17 +132,21 @@ export interface Server {
   restart: () => Promise<void>;
 }
 
+/** A listener of the node found its port taken; the node then shuts down. */
+const BIND_FAILED = /address already in use/;
+
 /**
  * Writes the configuration and starts `kudurru serve`; resolves once it is ready.
- * A port picked by freePort can be taken by another worker before the node binds
- * it, so a start that dies on "address already in use" is retried with new ports.
+ * freePort keeps the ports from other workers, but not from an unrelated process
+ * on a fixed port, so a start that dies on "address already in use" is retried
+ * with new ports.
  */
 export async function startServer(bin: string, opts: ServerOptions): Promise<Server> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await startServerOnce(bin, opts);
     } catch (err) {
-      if (attempt >= 3 || !/address already in use/.test((err as Error).message)) throw err;
+      if (attempt >= 3 || !BIND_FAILED.test((err as Error).message)) throw err;
     }
   }
 }
@@ -278,6 +253,10 @@ async function startServerOnce(bin: string, opts: ServerOptions): Promise<Server
     let last: string;
     const remaining = (limit: number) => Math.max(1, Math.min(limit, deadline - Date.now()));
     for (;;) {
+      // A node that lost a port keeps answering DNS through its lameduck window,
+      // and whatever holds its ops port may answer the readiness probe. It is
+      // about to exit: wait for that instead of probing.
+      if (BIND_FAILED.test(out)) await Promise.race([done, sleep(remaining(60_000))]);
       if (exited !== null) {
         const why = exited;
         await stop();
@@ -290,7 +269,7 @@ async function startServerOnce(bin: string, opts: ServerOptions): Promise<Server
           // metadata settles. A later command still retains its own gates.
           const answer = await query(ports.dns, ZONE.host, TYPE_A, remaining(3000));
           const published = await fetch(`http://${ports.ops}/healthz/ready`, { signal: AbortSignal.timeout(remaining(2000)) });
-          if (answer.rcode === 0 && answer.a.includes(ZONE.hostA) && published.ok && Date.now() <= deadline) break;
+          if (answer.rcode === 0 && answer.a.includes(ZONE.hostA) && published.ok && !BIND_FAILED.test(out) && Date.now() <= deadline) break;
         }
         last = r.ok ? 'startup route status/lifecycle publication pending' : `${r.status} ${(await r.text()).trim()}`;
       } catch (err) {
