@@ -13,7 +13,7 @@
 # skip the job rather than the workflow, because a skipped job satisfies a
 # required status check and a workflow that never runs does not (the same
 # gate as ci.yml). The runner has to hold the four kind nodes, PostgreSQL
-# and three replicas: standard-2 has 8 GB.
+# and three replicas, which 8 GB did.
 name: kind
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
@@ -43,7 +43,7 @@ jobs:
   kind-metallb:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       KIND_VERSION: v0.33.0

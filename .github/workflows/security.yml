@@ -13,9 +13,8 @@
 #                         the one check to require
 # On every pull request and on main, and daily: new CVEs and new Semgrep
 # rules arrive without a code change, and GitHub mails a failed scheduled
-# run to whoever last changed its cron. The repository is private without
-# GitHub Advanced Security, so there is no code scanning to upload SARIF
-# to: a finding fails the job and the log lists it. The changes job gates
+# run to whoever last changed its cron. A finding fails the job and the log
+# lists it; nothing is uploaded to code scanning. The changes job gates
 # the slower jobs as ci.yml and license-server.yml do (a skipped job
 # satisfies a required status check); schedule and workflow_dispatch run
 # everything.
@@ -39,7 +38,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.filter.outputs.code }}
       portal: ${{ steps.filter.outputs.portal }}
@@ -58,7 +57,7 @@ jobs:
   # Every change: the website, the docs site and the license portal are
   # code too, and the scan takes about a minute.
   sast:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,7 +69,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     # Source reachability analysis of the full runtime now exceeds 12 GiB.
-    # Keep the complete scan and give its call graph enough memory.
+    # Keep the complete scan and give its call graph enough memory: GOMEMLIMIT
+    # below is more than the 16 GB of GitHub's free runner (ci.yml, "Runners").
     runs-on: ubicloud-standard-8-ubuntu-2404
     timeout-minutes: 20
     steps:
@@ -92,7 +92,7 @@ jobs:
   # Every change: it covers every lockfile, including license-server/ and
   # docs-site/, and takes seconds after the database download.
   trivy-fs:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,7 +105,7 @@ jobs:
   trivy-images:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,7 +116,7 @@ jobs:
   trivy-license-server:
     needs: changes
     if: needs.changes.outputs.portal == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -133,7 +133,7 @@ jobs:
   # when one fails. Before the first release there is nothing to scan.
   latest-release:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -188,7 +188,7 @@ jobs:
   security-ok:
     needs: [changes, sast, vulncheck, trivy-fs, trivy-images, trivy-license-server, latest-release]
     if: always()
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every scan passed or was skipped

@@ -36,7 +36,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     outputs:
       run: ${{ steps.filter.outputs.run }}
     steps:
@@ -52,7 +52,7 @@ jobs:
   check:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # The same Postgres as license-server/compose.yaml (digest included).
     services:
@@ -110,7 +110,7 @@ jobs:
   image:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -186,7 +186,7 @@ jobs:
   e2e:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -238,7 +238,7 @@ jobs:
   deploy:
     needs: [check, image, e2e]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.LICENSE_PORTAL_DEPLOY == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: license-portal-production
     # Serialize production releases, including retries and manual runs.
@@ -282,7 +282,7 @@ jobs:
   publish:
     needs: [check, image, e2e]
     if: startsWith(github.ref, 'refs/tags/license-server-v')
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read

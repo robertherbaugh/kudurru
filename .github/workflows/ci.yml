@@ -1,18 +1,16 @@
-# Runners (every workflow): Ubicloud, billed per minute and linearly in
-# vCPUs, so a larger runner only pays off when the job speeds up about as
-# much as the core count grows. Measured on the same topology (2 vCPU = 1
-# physical core): the `go` job's steps take 1318 s on 2 vCPU, 675 s on 4 and
-# 551 s on 8; vitest 263 s, 92 s and 57 s (it runs cores-1 workers). Jobs
-# that compile Go or run parallel test workers (go, dashboard, dashboard-e2e, e2e,
-# dev-image, edge, publish's test and release) use standard-4: half the wall
-# time for about the same cost, and the `go` job is the critical path of
-# this workflow. Short, network-bound or wait-bound jobs, the build job and
-# the fuzz shards (60 s of fuzzing a target whatever the size) stay on
-# standard-2; the supervisor images build natively on standard-2 x64 and
-# arm64 runners instead of under QEMU. 8 vCPU doubles the price per minute
-# for 18 % less time on the original `go` job, about 1.6x the cost per run.
-# The expanded command/IAM suites now use six standard-4 jobs below.
-# Pinned to Ubuntu 24.04, the image ubuntu-latest was.
+# Runners (every workflow): GitHub's standard ubuntu-24.04 (4 vCPU, 16 GB)
+# and ubuntu-24.04-arm, free without a minute limit on a public repository.
+# What is limited is how many jobs run at once in the account (20 on the Free
+# plan, 40 on Pro), so a job that is not needed delays the ones that are.
+# Two workloads stay on Ubicloud's paid 8 vCPU runner: security.yml's
+# vulncheck, which needs more than 16 GB, and benchmarks.yml, whose baselines
+# were recorded on that class. The supervisor images build natively on x64
+# and arm64 runners instead of under QEMU. If the repository becomes private
+# again, these runners are billed per minute.
+#
+# Caches: GitHub keeps 10 GB per repository and evicts the least recently
+# used. One set of the go and build jobs' caches is about 6 GB, so there is
+# room for the latest set only.
 name: ci
 on:
   push:
@@ -32,7 +30,7 @@ jobs:
   # and license-server/ skip the jobs below (hack/ci-changes.sh code);
   # docs.yml, website.yml and license-server.yml still check them.
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
@@ -54,7 +52,7 @@ jobs:
   go:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -148,7 +146,7 @@ jobs:
   build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -188,12 +186,11 @@ jobs:
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
   # The central-database tests on the oldest and newest supported
   # PostgreSQL (16 and 18); the go job runs 17, the preferred version.
-  # Only the packages that reach the server: the SQLite query-log
-  # throughput tests do not belong on this 2-core runner.
+  # Only the packages that reach the server.
   postgres:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -226,7 +223,7 @@ jobs:
   sinks:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       clickhouse:
@@ -290,7 +287,7 @@ jobs:
   dashboard:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: dashboard
@@ -333,7 +330,7 @@ jobs:
   dashboard-e2e:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -388,7 +385,7 @@ jobs:
   e2e:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     # The process tests of test/e2e alone take about 20 minutes under the race
     # detector (the enrolled cluster and managed anchor flows are 2 to 3
     # minutes each); E2E_FLAGS in the Makefile bounds each package at 45.
@@ -471,7 +468,7 @@ jobs:
   dhcp-acceptance:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -507,7 +504,7 @@ jobs:
   fuzz:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -536,12 +533,12 @@ jobs:
             **/testdata/fuzz/
             bin/fuzz/
           retention-days: 14
-  # go vet's own analyzers, beside the tests (about 4 min on 2 vCPU, which
+  # go vet's own analyzers, beside the tests (a few minutes, which
   # would make lint the slowest job if it ran there).
   vet:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -554,7 +551,7 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -572,7 +569,7 @@ jobs:
   helm:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -617,7 +614,7 @@ jobs:
   licenses:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -637,7 +634,7 @@ jobs:
   ci-ok:
     needs: [changes, go, build, postgres, sinks, dashboard, dashboard-e2e, e2e, dhcp-acceptance, fuzz, vet, lint, helm, licenses]
     if: always()
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every job passed or was skipped

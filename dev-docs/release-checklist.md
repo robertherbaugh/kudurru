@@ -283,7 +283,7 @@ gaps in the notes).
       not feasible, use the owner-agreed [synthetic fallback for expiry/grace only](milestones/v0.2/manual-acceptance.md#synthetic-fallback-for-expiry-and-grace-only).
       It does not satisfy the separate production issuance or trust/signing gate.
 
-Checks on the CI runners (Ubicloud, Ubuntu 24.04):
+Checks on the CI runners (GitHub's `ubuntu-24.04`):
 
 - [ ] **edge-check** (`edge` workflow, no `continue-on-error` since the v0.1
       fix round): `make edge-check` builds the kudurru image and both

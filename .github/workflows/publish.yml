@@ -37,7 +37,7 @@ jobs:
   # or build cache: nothing a test (or a poisoned cache entry) does can reach
   # the release job's write permissions or signing identity.
   test:
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -64,7 +64,7 @@ jobs:
         run: make helm-check
   release:
     needs: test
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       contents: write        # GitHub release and assets
       packages: write        # ghcr.io images and Helm charts
@@ -251,7 +251,7 @@ jobs:
     # not available on the host network. The final stage only copies files,
     # so arm64 needs no QEMU.
     needs: release
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -347,9 +347,9 @@ jobs:
         platform: [amd64, arm64]
         include:
           - platform: amd64
-            runner: ubicloud-standard-2-ubuntu-2404
+            runner: ubuntu-24.04
           - platform: arm64
-            runner: ubicloud-standard-2-arm-ubuntu-2404
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -409,7 +409,7 @@ jobs:
     # index under <program version>-k<kudurru version>, cosign-signed and
     # attested by digest.
     needs: supervisor-images
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -497,7 +497,7 @@ jobs:
     # again; security.yml rescans the latest release daily.
     needs: [release, hostnetwork-image, supervisor-manifests]
     if: contains(inputs.tag, '-rc.')
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
