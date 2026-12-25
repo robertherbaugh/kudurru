@@ -1,65 +1,99 @@
-# Runners (every workflow): Ubicloud, billed per minute and linearly in
-# vCPUs, so a larger runner only pays off when the job speeds up about as
-# much as the core count grows. Measured on the same topology (2 vCPU = 1
-# physical core): the `go` job's steps take 1318 s on 2 vCPU, 675 s on 4 and
-# 551 s on 8; vitest 263 s, 92 s and 57 s (it runs cores-1 workers). Jobs
-# that compile Go or run parallel test workers (go, dashboard, dashboard-e2e, e2e,
-# dev-image, edge, publish's test and release) use standard-4: half the wall
-# time for about the same cost, and the `go` job is the critical path of
-# this workflow. Short, network-bound or wait-bound jobs, the build job and
-# the fuzz shards (60 s of fuzzing a target whatever the size) stay on
-# standard-2; the supervisor images build natively on standard-2 x64 and
-# arm64 runners instead of under QEMU. 8 vCPU doubles the price per minute
-# for 18 % less time on the `go` job, about 1.6x the cost per run; two
-# standard-4 shards cut its test step about in half instead.
-# Pinned to Ubuntu 24.04, the image ubuntu-latest was.
+# Runners (every workflow): GitHub's standard ubuntu-24.04 (4 vCPU, 16 GB)
+# and ubuntu-24.04-arm, free without a minute limit on a public repository.
+# What is limited is how many jobs run at once in the account (20 on the Free
+# plan, 40 on Pro), so a job that is not needed delays the ones that are.
+# Two workloads stay on Ubicloud's paid 8 vCPU runner: govulncheck
+# (security.yml, released-version-scan.yml), which needs the memory, and
+# benchmarks.yml, whose baselines were recorded on that class. The supervisor
+# images build natively on x64 and arm64 runners instead of under QEMU. If the
+# repository becomes private again, these runners are billed per minute.
+#
+# Caches: GitHub keeps 10 GB per repository and evicts the least recently
+# used. One set of the go and build jobs' caches is about 6 GB, so there is
+# room for the latest set only.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+  # Everything, on main: a merge whose pull request passed on the same tree
+  # skips its jobs, so this run is also what keeps the Go caches current.
+  schedule:
+    - cron: "13 7 * * *"
+  workflow_dispatch:
 permissions:
   contents: read
 # A new push to a pull request cancels the run of the previous one (about a
-# fifth of the runs, October 2026). Other events group by commit: GitHub
-# replaces a pending run in a group even without cancel-in-progress, so a
-# shared group for main could leave a commit with no run (and no cache save).
+# fifth of the runs, October 2026). Other events group by event and commit:
+# GitHub replaces a pending run in a group even without cancel-in-progress,
+# so a shared group for main could leave a commit with no run (and no cache
+# save).
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Changes confined to docs/, dev-docs/, docs-site/, website/, branding/
   # and license-server/ skip the jobs below (hack/ci-changes.sh code);
-  # docs.yml, website.yml and license-server.yml still check them.
+  # docs.yml, website.yml and license-server.yml still check them. A change
+  # to the dashboard without Go runs the two dashboard jobs only (go).
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      go: ${{ steps.filter.outputs.go }}
+      fuzz: ${{ steps.filter.outputs.fuzz }}
+      postgres: ${{ steps.filter.outputs.postgres }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A merge to main whose pull request passed this workflow on the same
+      # tree is not tested twice (hack/ci-tested.sh says when).
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: hack/ci-tested.sh ci.yml | tee -a "$GITHUB_OUTPUT"
       - id: filter
+        env:
+          TESTED: ${{ steps.tested.outputs.tested }}
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
-        run: hack/ci-changes.sh code | tee -a "$GITHUB_OUTPUT"
-  # The unit and integration tests under the race detector, in two shards
-  # of packages balanced by their test time (hack/go-test-shard.sh). Each
-  # shard keeps its own Go build and module cache, saved by main and
-  # restored by pull requests (the shared setup-go cache is saved by
-  # whichever job of the commit finishes first, which compiled other
-  # packages).
+        run: hack/ci-changes.sh code go fuzz postgres | tee -a "$GITHUB_OUTPUT"
+  # Seven jobs share the command package's tests, security runs alone, and two
+  # jobs share the remaining packages. hack/go-test.py divides them by the
+  # durations in hack/go-test-times.json, so the shards take about as long.
+  # More of them would not finish sooner: the longest command test
+  # (TestRunServeSQLiteSignedUpdatesBeyondTheReceiptLedger) and the longest
+  # security test (TestIAMChurnCrossesFormerHistoryCapacity) each take over
+  # 11 minutes, and a test runs on one runner. The Go build and module caches are saved by main and restored by
+  # pull requests. The command shards compile the same test binary and share
+  # the cache of the first, which also compiles it without the race detector:
+  # one each would not fit in GitHub's 10 GB ("Caches" above).
   go:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
-    name: go test ${{ matrix.shard }}/2
+        include:
+          - {name: commands 1/7, suite: commands, shard: 1/7, cache: commands, save: true}
+          - {name: commands 2/7, suite: commands, shard: 2/7, cache: commands, save: false}
+          - {name: commands 3/7, suite: commands, shard: 3/7, cache: commands, save: false}
+          - {name: commands 4/7, suite: commands, shard: 4/7, cache: commands, save: false}
+          - {name: commands 5/7, suite: commands, shard: 5/7, cache: commands, save: false}
+          - {name: commands 6/7, suite: commands, shard: 6/7, cache: commands, save: false}
+          - {name: commands 7/7, suite: commands, shard: 7/7, cache: commands, save: false}
+          - {name: security, suite: security, shard: '', cache: security, save: true}
+          - {name: packages 1/2, suite: packages, shard: 1/2, cache: packages-1, save: true}
+          - {name: packages 2/2, suite: packages, shard: 2/2, cache: packages-2, save: true}
+    name: go test ${{ matrix.name }}
     # PostgreSQL for the central-database tests (internal/central, D158):
     # with KUDURRU_REQUIRE_POSTGRES they fail instead of skipping.
     services:
@@ -73,9 +107,12 @@ jobs:
     env:
       KUDURRU_TEST_POSTGRES_DSN: postgres://postgres:kudurru@127.0.0.1:55432/postgres?sslmode=disable
       KUDURRU_REQUIRE_POSTGRES: "1"
+      # `make test` hands the installed envtest binaries to the kube suites
+      # and, with this, fails instead of skipping them when there are none.
+      KUDURRU_REQUIRE_ENVTEST: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -85,10 +122,14 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-test-${{ matrix.shard }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-test-${{ matrix.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-test-${{ matrix.shard }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
-            go-test-${{ matrix.shard }}-${{ runner.os }}-${{ runner.arch }}-
+            go-test-${{ matrix.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ matrix.cache }}-${{ runner.os }}-${{ runner.arch }}-
+      # Every module of the build list once, retrying only transient proxy
+      # errors (hack/go-modules.sh); later steps build from the module cache.
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       # kube-apiserver and etcd for the kube driver tests: keyed on the
       # Makefile, which pins ENVTEST_K8S_VERSION and the setup-envtest version.
       - name: Cache envtest control-plane binaries
@@ -102,32 +143,42 @@ jobs:
         run: make envtest
       - name: Test
         env:
-          SHARD: ${{ matrix.shard }}
-        run: make test TEST_PKGS="$(hack/go-test-shard.sh "$SHARD" 2 | tr '\n' ' ')"
+          GO_TEST_SUITE: ${{ matrix.suite }}
+          GO_TEST_SHARD: ${{ matrix.shard }}
+        run: |
+          python3 -m unittest discover -s hack -p test_go_test.py
+          python3 -B -m unittest discover -s hack -p 'test_bench_*.py'
+          python3 -B -m unittest discover -s hack -p test_sync_version.py
+          python3 -B -m unittest discover -s hack -p test_snapshot_images.py
+          python3 -B -m unittest discover -s hack -p test_release_protection_check.py
+          python3 -B -m unittest discover -s hack -p test_probe_pins.py
+          python3 -B -m unittest discover -s hack -p test_go_modules.py
+          python3 -B -m unittest discover -s hack -p test_ci_filters.py
+          make test TEST_SUITE="$GO_TEST_SUITE" TEST_SHARD="$GO_TEST_SHARD"
       # Only what this run used: go marks a cache entry used by touching it
       # (when it is over an hour old), so the cache does not grow forever.
       - name: Drop cache entries this run did not use (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.save && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: find ~/.cache/go-build -type f -mmin +90 -delete
       - name: Save the Go build and module cache (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.save && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-test-${{ matrix.shard }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: go-test-${{ matrix.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
   # Generated files, the release build (CGO_ENABLED=0) with its size
   # budget and a smoke test of the binary, beside the tests rather than
   # after them. The docs references are checked by `make test`
   # (TestReferenceDrift, TestCLIReferenceDrift) and docs.yml.
   build:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -141,6 +192,8 @@ jobs:
           restore-keys: |
             go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
             go-build-${{ runner.os }}-${{ runner.arch }}-
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - name: Verify generated files are current
         run: make check-generated-code
       - name: Build
@@ -150,33 +203,28 @@ jobs:
       - name: Smoke test the binary
         run: ./bin/kudurru version
       - name: Drop cache entries this run did not use (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: find ~/.cache/go-build -type f -mmin +90 -delete
       - name: Save the Go build and module cache (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-  # The central-database tests on the oldest and newest supported
-  # PostgreSQL (16 and 18); the go job runs 17, the preferred version.
-  # Only the packages that reach the server: the SQLite query-log
-  # throughput tests do not belong on this 2-core runner.
+  # The central-database tests on the newest PostgreSQL (18); the go job runs
+  # 17, the preferred version, on every change. Daily, on release promotions
+  # and when internal/central changes. Only the packages that reach the
+  # server.
   postgres:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
-    strategy:
-      fail-fast: false
-      matrix:
-        image:
-          - postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
-          - postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    if: needs.changes.outputs.postgres == 'true'
+    name: postgres 18
+    runs-on: ubuntu-24.04
     services:
       postgres:
-        image: ${{ matrix.image }}
+        image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
         env:
           POSTGRES_PASSWORD: kudurru
         ports: ["55432:5432"]
@@ -187,20 +235,84 @@ jobs:
       KUDURRU_REQUIRE_POSTGRES: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - name: Central-database tests
         run: |
           go test -count=1 ./internal/central/...
           go test -count=1 -run '^TestDoctorDatabase$' ./cmd/kudurru
+  # Required on code changes. Both live servers must answer for ci-ok.
+  sinks:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
+        env:
+          CLICKHOUSE_PASSWORD: kudurru
+        ports: ["8123"]
+      loki:
+        image: grafana/loki:3.7.9@sha256:0db216b630ae1f348a1584c67f3cead8b4c1fc839169a39501db664744158e28
+        ports: ["3100"]
+    env:
+      KUDURRU_TEST_CLICKHOUSE_USER: default
+      KUDURRU_TEST_CLICKHOUSE_PASSWORD: kudurru
+      KUDURRU_REQUIRE_SINK_SERVERS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      # A fixed host port can already be in use when Docker starts a service.
+      # Use the same assigned ports for readiness, version and live test calls.
+      - name: Locate the live sink servers
+        env:
+          CLICKHOUSE_PORT: ${{ job.services.clickhouse.ports['8123'] }}
+          LOKI_PORT: ${{ job.services.loki.ports['3100'] }}
+        run: |
+          {
+            echo "KUDURRU_TEST_CLICKHOUSE_URL=http://127.0.0.1:${CLICKHOUSE_PORT:?missing ClickHouse port}"
+            echo "KUDURRU_TEST_LOKI_URL=http://127.0.0.1:${LOKI_PORT:?missing Loki port}"
+          } >> "$GITHUB_ENV"
+      - name: Wait for both sink servers and report versions
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          for url in "$KUDURRU_TEST_CLICKHOUSE_URL/ping" "$KUDURRU_TEST_LOKI_URL/ready"; do
+            echo "Waiting for $url"
+            curl -fsS --max-time 2 --retry 30 --retry-delay 2 --retry-all-errors --retry-max-time 70 "$url"
+          done
+          echo "Sink qualification source: $(git rev-parse HEAD) (head $HEAD_SHA)"
+          printf 'ClickHouse version: '
+          curl -fsS --max-time 5 --user "$KUDURRU_TEST_CLICKHOUSE_USER:$KUDURRU_TEST_CLICKHOUSE_PASSWORD" \
+            --data-binary 'SELECT version()' "$KUDURRU_TEST_CLICKHOUSE_URL/"
+          printf 'Loki build info: '
+          curl -fsS --max-time 5 "$KUDURRU_TEST_LOKI_URL/loki/api/v1/status/buildinfo"
+      - name: Live query-log sink tests
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/sinks-tests.log"
+          go test -count=1 -run '^TestLive(ClickHouseReadsTheDocumentedTable|LokiServesTheDocumentedMapping)$' -v ./internal/querylog/sinks/ | tee "$log"
+          for test in TestLiveClickHouseReadsTheDocumentedTable TestLiveLokiServesTheDocumentedMapping; do
+            if ! grep -q "^--- PASS: $test (" "$log"; then
+              echo "Mandatory sink qualification did not pass: $test" >&2
+              exit 1
+            fi
+          done
   # The dashboard SPA (dashboard/, D69): lint, typecheck, unit tests with MSW,
   # the production bundle with its size budget, and the Go embed test
   # against the real bundle.
   dashboard:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: dashboard
@@ -208,7 +320,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
       - name: Install (frozen lockfile)
         run: bun install --frozen-lockfile
       - name: Lint
@@ -219,9 +334,12 @@ jobs:
         run: bun run test
       - name: Build (fails over the initial-load budget)
         run: bun run build
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        working-directory: .
+        run: hack/go-modules.sh download
       - name: Embed the built bundle
         working-directory: .
         run: go test -count=1 ./dashboard/...
@@ -237,19 +355,21 @@ jobs:
   dashboard-e2e:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          bun-version: 1.4.5
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - name: Install (frozen lockfile)
         working-directory: dashboard
         run: bun install --frozen-lockfile
@@ -270,6 +390,8 @@ jobs:
           fi
       - name: Build the bundle and the binary, run the suite
         run: make dashboard-e2e
+      - name: Smoke-test the release checker with a synthetic key
+        run: bash hack/production-license-check-smoke.sh bin/kudurru
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -281,16 +403,51 @@ jobs:
   # End to end (dev-docs/milestones/m5/e2e.md): `kudurru serve` processes on loopback
   # (two nodes, lameduck, restarts, config and port failures), BIND 9 as a
   # secondary and as a forwarding target, and the OIDC login against dex.
+  # This job has every program those tests can skip without: BIND 9,
+  # PostgreSQL (the two-node central audit and query log tests) and the
+  # envtest control plane (the Kubernetes audit test). The KUDURRU_REQUIRE_*
+  # variables make a missing one a failure instead of a skipped test.
   e2e:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
-    timeout-minutes: 30
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    # The tests take about 35 minutes on one runner under the race detector
+    # (the enrolled cluster and managed anchor flows are 2 to 4 minutes each),
+    # so hack/go-test.py divides them by duration. The first shard also runs
+    # the short suites after them.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    name: e2e ${{ matrix.shard }}/3
+    timeout-minutes: 60
+    # The server of the go job.
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        env:
+          POSTGRES_PASSWORD: kudurru
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 2s --health-retries 30
+    env:
+      KUDURRU_TEST_POSTGRES_DSN: postgres://postgres:kudurru@127.0.0.1:55432/postgres?sslmode=disable
+      KUDURRU_REQUIRE_POSTGRES: "1"
+      KUDURRU_REQUIRE_BIND: "1"
+      KUDURRU_REQUIRE_ENVTEST: "1"
+      KUDURRU_REQUIRE_PREVIOUS_RELEASE: "1"
+      KUDURRU_NAMED: /usr/sbin/named
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      # The upgrade tests build the previous release from its tag
+      # (kudurrutest.Previous); the checkout above has no tags.
+      - name: Fetch the v0.1.0 tag for the upgrade tests
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v0.1.0:refs/tags/v0.1.0
       - name: Install BIND 9
         run: |
           sudo apt-get update
@@ -301,29 +458,61 @@ jobs:
           sudo systemctl stop named || true
           sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.named || true
           /usr/sbin/named -v
+      # kube-apiserver and etcd for TestKubeAuditAcrossReplicas: the cache of
+      # the go job (same key).
+      - name: Cache envtest control-plane binaries
+        id: envtest-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bin/k8s
+          key: envtest-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile') }}
+      - name: Install envtest control-plane binaries
+        if: steps.envtest-cache.outputs.cache-hit != 'true'
+        run: make envtest
       - name: Cache dex
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: bin/dex-*
           key: dex-${{ runner.os }}-${{ hashFiles('Makefile') }}
       - name: kudurru end to end and BIND interop
+        id: e2e
         env:
-          KUDURRU_NAMED: /usr/sbin/named
-        run: make e2e
+          SHARD: ${{ matrix.shard }}
+        run: make e2e E2E_SHARD="$SHARD/3"
+      # The BIND tests that live in internal packages: the go job has no
+      # named, so they only run here. They do not depend on the step above
+      # and run after a failure in it too (not after a failed setup step),
+      # so that one failing end-to-end test does not take their results out
+      # of the log.
+      - name: BIND interop of response policy zones, signed secondaries and stub zones
+        if: ${{ !cancelled() && matrix.shard == 1 && (success() || steps.e2e.conclusion == 'failure') }}
+        run: make interop-internal
+      - name: Recursive denial proof reuse against BIND
+        if: matrix.shard == 1
+        env:
+          KUDURRU_RECURSOR_BIND: "1"
+          GOMAXPROCS: "2"
+        run: go test -race -p 2 ./internal/recursor -run '^TestAggressiveBIND$' -count=1 -timeout=90s
       - name: OIDC login end to end against dex
+        if: matrix.shard == 1
         run: make test-auth-e2e
+      - name: Blocking conformance against pinned AdGuard Home
+        if: matrix.shard == 1
+        run: make test-adguard
   # Stock-client DHCP interoperability, entirely inside a disconnected outer
   # network namespace. Installing dhcpcd-base does not enable a host DHCP daemon.
   dhcp-acceptance:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - name: Install stock DHCP client and namespace tools
         run: |
           sudo apt-get update
@@ -347,11 +536,13 @@ jobs:
   # or three consecutive targets fuzzed one after another (about 5 min a
   # shard, no longer than the go shards), so a package's instrumented test
   # binary is built once per shard rather than once per target (a job per
-  # target spent more on setup and compiling than on fuzzing).
+  # target spent more on setup and compiling than on fuzzing). Daily, on
+  # release promotions and when the fuzz targets change; every pull request
+  # still replays the seed corpora in the go job.
   fuzz:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.fuzz == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -360,9 +551,11 @@ jobs:
     name: fuzz ${{ matrix.shard }}/7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - name: Fuzz each target for 60 s
         env:
           FUZZTIME: 60s
@@ -378,28 +571,32 @@ jobs:
             **/testdata/fuzz/
             bin/fuzz/
           retention-days: 14
-  # go vet's own analyzers, beside the tests (about 4 min on 2 vCPU, which
+  # go vet's own analyzers, beside the tests (a few minutes, which
   # would make lint the slowest job if it ran there).
   vet:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - name: Vet
         run: make vet
   lint:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: latest
@@ -409,14 +606,16 @@ jobs:
   # and kubeconform against the Kubernetes 1.30 schemas and the CRDs.
   helm:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Cache kubeconform schemas and tools
@@ -428,38 +627,57 @@ jobs:
           key: deploy-${{ runner.os }}-${{ hashFiles('Makefile') }}
       - name: Render matrix, kustomize overlays, kubeconform
         run: make helm-check
+      # hack/sync-version.py on this tree; its unit tests run in the go job's
+      # Test step with the other hack/ tests.
+      - name: Release version references are current
+        run: make version-check
+      # TestChartUpgradeV01FixtureMatchesTag compares testdata/v0.1.0/chart
+      # with what the chart of the v0.1.0 tag renders; the checkout above has
+      # no tags. With KUDURRU_REQUIRE_PREVIOUS_RELEASE a missing tag fails the
+      # step instead of skipping the comparison.
+      - name: Fetch the v0.1.0 tag for the 0.1.0 chart fixture
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v0.1.0:refs/tags/v0.1.0
       - name: Generated deployment assets are current
+        env:
+          KUDURRU_REQUIRE_PREVIOUS_RELEASE: "1"
         run: |
           make deploy-assets
           git diff --exit-code -- deploy
       - name: goreleaser configuration
-        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: v2.18.3
           args: check
   licenses:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - name: Deny copyleft modules
         run: |
-          go install github.com/google/go-licenses@latest
+          hack/go-modules.sh install github.com/google/go-licenses@latest
           go-licenses check ./... --disallowed_types=forbidden,restricted
-  # The one check to watch and to require: it passes when every job above
+  # The one required check: it passes when every job in needs
   # passed or was skipped (docs-only changes) and fails otherwise. It runs
   # even when a job fails, rather than being skipped, because a skipped job
   # satisfies a required status check; the same goes for a canceled run.
-  # Add new jobs to needs.
+  # Add new blocking jobs to needs.
   ci-ok:
-    needs: [changes, go, build, postgres, dashboard, dashboard-e2e, e2e, dhcp-acceptance, fuzz, vet, lint, helm, licenses]
+    # Only a pull request's run reports the required name. A push or scheduled
+    # run of main reports on the same commit as the pull request from main
+    # into release-candidate, and its result (a pass, when it skipped every
+    # job) must not stand in for that pull request's own run.
+    name: ${{ github.event_name == 'pull_request' && 'ci-ok' || format('ci-ok ({0})', github.event_name) }}
+    needs: [changes, go, build, postgres, sinks, dashboard, dashboard-e2e, e2e, dhcp-acceptance, fuzz, vet, lint, helm, licenses]
     if: always()
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every job passed or was skipped

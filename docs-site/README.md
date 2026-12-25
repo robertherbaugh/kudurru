@@ -63,12 +63,20 @@ A link to a missing page, file or anchor fails the build.
 
 ## Theme
 
-The theme lives in `layouts/` and `assets/`: plain HTML templates, one
-stylesheet and one small script (menu, copy buttons, search over
-`search-index.json`). Docsy was not used: it needs Hugo modules fetched from
+The theme lives in `layouts/` and `assets/`: plain HTML templates, stylesheets
+and small scripts for the menu, theme, copy buttons, and search over
+`search-index.json`. Docsy was not used: it needs Hugo modules fetched from
 GitHub at build time (or a vendored tree of Bootstrap and Font Awesome) and
 an npm toolchain (PostCSS, autoprefixer) for its stylesheets, while this
 site builds offline with the Hugo binary alone.
+
+Choose **System**, **Light**, or **Dark** in the header's Color theme control
+(inside Menu on narrow screens). As on the public website, an explicit choice
+is stored in the origin-local `kudurru-theme` key and applied to `<html>` as
+`data-theme` by a synchronous, fingerprinted script before the stylesheet.
+System clears the override and follows the OS live; it also works without
+JavaScript, with the control hidden. The logos, code highlighting, Mermaid
+diagrams, and API explorer follow the effective theme.
 
 ## Publishing
 
@@ -127,7 +135,7 @@ the second one. `kudurru.io` must be a zone on the same Cloudflare account.
    | Deploy command | `bunx wrangler deploy` |
    | Preview command | `bunx wrangler preview` (a preview URL per branch and pull request) |
    | Build watch paths, include | `docs-site/*`, `docs/*`, `branding/*`, `api/openapi.json`, `internal/api/scalar/*`, `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md` |
-   | Build variables | `HUGO_PARAMS_REPOREF=release`, `BUN_VERSION=1.4.3`, `SKIP_DEPENDENCY_INSTALL=1` (the build command installs from `bun.lock`) |
+   | Build variables | `HUGO_PARAMS_REPOREF=release`, `BUN_VERSION=1.4.4`, `SKIP_DEPENDENCY_INSTALL=1` (the build command installs from `bun.lock`) |
 
    A build of any other branch, including `main` when production is `release`,
    runs the Preview command against that branch's commit. The command does

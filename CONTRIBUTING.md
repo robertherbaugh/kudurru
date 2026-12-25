@@ -51,13 +51,111 @@ make generate     # controller-gen: deepcopy, CRDs, RBAC
 make sast         # Semgrep (Docker); make vulncheck, make trivy-fs, make trivy-images
 ```
 
+`make test` discovers the compiled command package's tests, examples and fuzz
+targets and runs them in disjoint batches of at most 100 top-level names. Every
+subtest and fuzz seed remains selected, with race detection and the same
+30-minute process timeout. Other packages keep their ordinary race invocation;
+a failed batch fails the suite without replaying it or omitting later batches.
+CI divides the command tests across seven runners and the other packages across
+two, and runs the complete IAM security package on its own. The four additional
+timing cases without the race detector run once on the first command runner.
+Plain `make test` still runs the complete suite locally; `TEST_SUITE` and
+`TEST_SHARD` select the same CI parts, and `make e2e E2E_SHARD=1/3` a part of
+the end-to-end tests.
+
+`hack/go-test.py` divides by the durations in `hack/go-test-times.json`. A test
+that is not listed still runs, counted at a default. When one shard takes much
+longer than the others, add the slow test: `TEST_VERBOSE=1` logs the duration
+of each command test.
+
 The security scans (`.github/workflows/security.yml`, and publish.yml's scan of a release candidate's pushed images, `make trivy-published`) fail on a finding. Fix it, or, for a false positive, add a `// nosemgrep: <rule> -- <reason>` comment above the line or an entry with its reason to `.trivyignore.yaml`.
 
+Two optional targets run tests against real servers in Docker. `make
+test-postgres` runs the central-database tests against PostgreSQL
+(`KUDURRU_TEST_POSTGRES_DSN`). `make test-sinks` runs the `TestLive*` tests
+of `internal/querylog/sinks` against ClickHouse and Loki
+(`CLICKHOUSE_IMAGE` and `LOKI_IMAGE` choose the images). Without Docker,
+point the tests at servers of your own with `KUDURRU_TEST_CLICKHOUSE_URL`
+(and `KUDURRU_TEST_CLICKHOUSE_USER`, `KUDURRU_TEST_CLICKHOUSE_PASSWORD` for
+a user that may create a database) and `KUDURRU_TEST_LOKI_URL`. The tests
+skip when a URL is empty; `KUDURRU_REQUIRE_SINK_SERVERS=1` makes that a
+failure. On code changes, the required `sinks` CI job uses this flag
+with digest-pinned ClickHouse 25.8 and Loki 3.7.9 and reports the actual
+server versions. If either server is unavailable, the job and `ci-ok` fail.
+
 Go 1.27 is required. `CGO_ENABLED=0` is a release requirement; do not add cgo dependencies.
+
+Module downloads go through `hack/go-modules.sh`, which retries a transient
+network or proxy error (an HTTP/2 stream reset, a 5xx from proxy.golang.org),
+with three attempts in all, and fails a checksum mismatch, an unknown revision or a
+missing module on the first. Every CI job that compiles Go runs
+`hack/go-modules.sh download` once after setup-go; the Dockerfile and the
+goreleaser before hook do the same and then build with `GOPROXY=off`, so a
+build never fetches a module outside the retry. The Makefile's Go tools
+(controller-gen, setup-envtest, oapi-codegen, htmltest, govulncheck,
+golangci-lint, kubeconform, kustomize) install through it too, and a tool
+pinned to a version is kept in `bin/go-tools/`. Add new module downloads
+(a `go install`, a `go run pkg@version`, a Dockerfile build stage) the same way.
+
+### What CI runs, and when
+
+`hack/ci-changes.sh` decides from the changed files, and any change to it runs
+everything. The jobs run on GitHub's free runners for public repositories,
+which limit how many run at once (`ci.yml`, "Runners").
+
+| When | What |
+|---|---|
+| Every pull request into `main` | `ci`, `compose`, `security` and the `dev-image` build for product changes; changes to the docs, website, branding or license portal run only their own checks, and a dashboard change without Go files skips the Go jobs |
+| A merge to `main` | The same, unless the pull request already passed on the same code (`hack/ci-tested.sh`): then only the `docs` check and the other workflows whose paths changed |
+| Daily on `main` | `ci`, `compose` and `security` in full, and the daily suites: `fuzz` and PostgreSQL 18 (`ci`), `kind`, `packages` and `pinned-interop`; `released-version-scan` scans the published release |
+| A pull request into `release-candidate` or `release` | Everything for the changed areas, and every daily suite |
+
+A pull request into `main` that changes a daily suite's own files (its script,
+tests or packaging) runs that suite too. A pull request into another branch (a
+stack) runs what its changes and those of the branches below it need. To run a
+suite early on any branch: `gh workflow run kind.yml --ref <branch>` (or `ci.yml`, `packages.yml`,
+`interop.yml`). A failed daily run is mailed by GitHub; fix it on `main`
+before the next promotion, which runs the same suites.
+
+### Pinned DNS interoperability
+
+The separate `pinned-interop` workflow is informational, not part of `ci-ok`.
+On a disposable Linux host with Docker, passwordless `sudo`, `jq`, and a C
+compiler for the dnsdist race tests, reproduce the suites one at a time:
+
+```sh
+hack/lab-dockerd.sh knot .context/interop-knot
+CGO_ENABLED=1 hack/lab-dockerd.sh dnsdist .context/interop-dnsdist
+```
+
+Each job uses its own Docker daemon and records the checked-out commit,
+registry digests, image IDs, program versions, and per-suite Go JSON results.
+A missing or skipped test fails the job. The dnsdist client-ID suite still
+expects the [dnsdist 2.1.4 standalone empty QUIC FIN limitation](docs/deploy/client-identity.md).
 
 ## Branches and releases
 
 Open pull requests against `main`; each push to one builds `ghcr.io/robertherbaugh/kudurru:dev-<PR number>` for trying the branch. Releases are cut by merging `main` into `release-candidate` (tags `v<VERSION>-rc.<N>`, a GitHub pre-release) and `release-candidate` into `release` (tags `v<VERSION>`, moves `latest`), where `VERSION` is the file in the repository root. Never push release tags by hand. The steps and the checks around them are in [dev-docs/release-checklist.md](dev-docs/release-checklist.md#release-pipeline).
+
+After editing `VERSION`, run `make version-sync`. To set it and synchronize in
+one command, run `python3 hack/sync-version.py --version 0.3.0` (substitute the
+next version). `make version-check` reports drift without writing; CI runs it.
+These commands need Python 3.9+, Git, Go and Helm on `PATH` in a Git checkout.
+
+The script updates both charts, supervisor version defaults from their
+Dockerfiles, generated Kustomize manifests, Compose images, and current install
+references in the README and deployment/start guides. It adds a missing
+changelog section marked unreleased. Release notes, dates, feature claims and
+historical links still need editorial review; API/CRD versions, dependency
+versions, digest pins and development tags have independent lifecycles.
+Rendering finishes in a temporary directory before tracked files change.
+
+GoReleaser stages manifests and the Compose bundle with the exact GA or RC tag
+in `bin/release`, preserving tracked source. To inspect an RC bundle locally,
+run `make release-manifests RELEASE_ARTIFACT_VERSION=0.3.0-rc.1` with a base
+matching `VERSION`; this installs pinned kustomize if needed and publishes
+nothing. Only tracked deployment files enter the bundle, excluding local
+Compose secrets and data.
 
 ## Layout and seams
 
@@ -66,6 +164,7 @@ Open pull requests against `main`; each push to one builds `ghcr.io/robertherbau
 - `internal/pipeline` defines the fixed stage chain. Stage order is code, not configuration.
 - `ee/integration` is the only way to add outbound sinks (Cloudflare) or inbound sources (UniFi). Integrations never run on the query path.
 - `internal/rbac/permissions.yaml` is the single source for roles, Kubernetes ClusterRoles and the docs table. Every API route declares its permission; a lint fails the build otherwise.
+- Every API operation also has a line in two reviewed tables in `internal/api`: `followerOperations` (`follower.go`: what an enrolled follower does with a mutation) and `operationRefusals` (`refusals.go`: the `501`/`503` key it answers on each deployment shape). Every such key has a row in `refusalKeys` that names its anchor in [docs/deploy/capabilities.md](docs/deploy/capabilities.md). `TestRefusalInventoryNamesEveryOperation` fails for a new route without a line, and the refusal inventory walks (`TestRunServeRefusalInventory*` and `TestRootMemberRefusalInventoryClosedMembers` in `cmd/kudurru`, the enrolled process tests in `test/e2e`) send every operation to each shape and fail for an answer the tables do not declare, a refusal without a hint, or a durable refusal with `Retry-After`. For the refusals a probe does not reach, `TestRefusalEmittersExplainThemselves` reads `internal/api` and fails for each `501` or `503` without a hint that `hintlessRefusals` (`refusal_emitters_test.go`) does not list with its number of call sites; list only an internal fault there, and give a deployment limit a hint.
 - `internal/config/schema.go` describes every settings key. Keys flagged `hostOnly` can never be set through the API.
 
 Deferred features have seams documented in [design-record.md §13.1](dev-docs/design-record.md#131-v010--stone). Land a deferred feature by filling its seam, not by adding a parallel path.

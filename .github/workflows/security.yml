@@ -7,18 +7,17 @@
 #   trivy-images          the kudurru, -debug, kudurru-keepalived and
 #                         kudurru-dnsdist images built from this commit
 #   trivy-license-server  the license portal image
-#   latest-release        daily and by hand only: the latest release as
-#                         published, its tag's checkout and its images
 #   security-ok           passes when every scan above passed or was skipped:
 #                         the one check to require
-# On every pull request and on main, and daily: new CVEs and new Semgrep
+# On every pull request, daily, and on main unless the merged pull request
+# already passed on the same tree (hack/ci-tested.sh): new CVEs and new Semgrep
 # rules arrive without a code change, and GitHub mails a failed scheduled
-# run to whoever last changed its cron. The repository is private without
-# GitHub Advanced Security, so there is no code scanning to upload SARIF
-# to: a finding fails the job and the log lists it. The changes job gates
+# run to whoever last changed its cron. A finding fails the job and the log
+# lists it; nothing is uploaded to code scanning. The changes job gates
 # the slower jobs as ci.yml and license-server.yml do (a skipped job
 # satisfies a required status check); schedule and workflow_dispatch run
-# everything.
+# everything. The published release has its own daily scan
+# (released-version-scan.yml).
 name: security
 on:
   push:
@@ -29,31 +28,51 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A new push to a pull request cancels the run of the previous one. Other
+# events group by event and commit, as ci.yml does: GitHub replaces a
+# pending run in a group even without cancel-in-progress, so with one group
+# for main a push that landed while a run was going canceled the queued
+# daily run (2026-11-26).
 concurrency:
-  group: security-${{ github.event.pull_request.number || github.ref }}
+  group: security-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      tested: ${{ steps.tested.outputs.tested }}
+      go: ${{ steps.filter.outputs.go }}
       portal: ${{ steps.filter.outputs.portal }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A merge to main whose pull request passed this workflow on the same
+      # tree is not tested twice (hack/ci-tested.sh says when).
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: hack/ci-tested.sh security.yml | tee -a "$GITHUB_OUTPUT"
       - id: filter
-        # code: the product (ci.yml); portal: what can change the license
+        env:
+          TESTED: ${{ steps.tested.outputs.tested }}
+        # go: the Go code and the images (ci.yml); portal: what can change the license
         # portal image or its scan policy (hack/ci-changes.sh portal-scan).
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
-        run: hack/ci-changes.sh code portal-scan | sed 's/^portal-scan=/portal=/' | tee -a "$GITHUB_OUTPUT"
+        run: hack/ci-changes.sh go portal-scan | sed 's/^portal-scan=/portal=/' | tee -a "$GITHUB_OUTPUT"
   # Every change: the website, the docs site and the license portal are
   # code too, and the scan takes about a minute.
   sast:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,22 +82,34 @@ jobs:
         run: make sast
   vulncheck:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
-    timeout-minutes: 15
+    if: needs.changes.outputs.go == 'true'
+    # Source reachability analysis of the full runtime now exceeds 12 GiB.
+    # Keep the complete scan and give its call graph enough memory: GOMEMLIMIT
+    # below is more than the 16 GB of GitHub's free runner (ci.yml, "Runners").
+    runs-on: ubicloud-standard-8-ubuntu-2404
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # Every module of the build list once, retrying only transient proxy
+      # errors (hack/go-modules.sh); later steps build from the module cache.
+      - name: Download Go modules
+        run: hack/go-modules.sh download
       - name: govulncheck
+        env:
+          GOMEMLIMIT: 20GiB
+          GOGC: "50"
         run: make vulncheck
   # Every change: it covers every lockfile, including license-server/ and
   # docs-site/, and takes seconds after the database download.
   trivy-fs:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,8 +121,8 @@ jobs:
   # Go modules.
   trivy-images:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,7 +133,7 @@ jobs:
   trivy-license-server:
     needs: changes
     if: needs.changes.outputs.portal == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,71 +141,19 @@ jobs:
           persist-credentials: false
       - name: Build the license portal image and scan it
         run: make trivy-license-server
-  # The latest release (not a candidate), as users run it. Merging into
-  # release does not scan: a release ships the tree of its last candidate,
-  # whose pushed images publish.yml's scan job checked. New CVEs arrive
-  # after that, so the scheduled run checks the release every day:
-  # govulncheck and Trivy on its tag's checkout, and Trivy on the images
-  # publish.yml pushed for it (`make trivy-published`). Every scan runs even
-  # when one fails. Before the first release there is nothing to scan.
-  latest-release:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubicloud-standard-2-ubuntu-2404
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: read         # pull the ghcr.io images
-    steps:
-      - name: Find the latest release
-        id: latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          if out=$(gh release view --repo "${REPO}" --json tagName --jq .tagName 2>&1); then
-            if ! [[ "${out}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::the latest release's tag ${out} is not v<MAJOR.MINOR.PATCH>"; exit 1
-            fi
-            echo "tag=${out}" | tee -a "$GITHUB_OUTPUT"
-          elif [[ "${out}" == *"release not found"* ]]; then
-            echo "::notice::no release yet: nothing to scan"
-          else
-            echo "::error::${out}"; exit 1
-          fi
-      - if: steps.latest.outputs.tag != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/tags/${{ steps.latest.outputs.tag }}
-          persist-credentials: false
-      - if: steps.latest.outputs.tag != ''
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - if: steps.latest.outputs.tag != ''
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: govulncheck
-        if: ${{ !cancelled() && steps.latest.outputs.tag != '' }}
-        run: make vulncheck
-      - name: Trivy on the checkout
-        if: ${{ !cancelled() && steps.latest.outputs.tag != '' }}
-        run: make trivy-fs
-      - name: Trivy on the published images
-        if: ${{ !cancelled() && steps.latest.outputs.tag != '' }}
-        env:
-          TAG: ${{ steps.latest.outputs.tag }}
-        run: make trivy-published PUBLISHED_TAG="${TAG}"
   # The one check to watch and to require, as ci-ok in ci.yml: it passes
   # when every scan passed or was skipped and fails otherwise, and runs
   # even when one fails because a skipped job satisfies a required status
   # check. Add new jobs to needs.
   security-ok:
-    needs: [changes, sast, vulncheck, trivy-fs, trivy-images, trivy-license-server, latest-release]
+    # Only a pull request's run reports the required name. A push or scheduled
+    # run of main reports on the same commit as the pull request from main
+    # into release-candidate, and its result (a pass, when it skipped every
+    # job) must not stand in for that pull request's own run.
+    name: ${{ github.event_name == 'pull_request' && 'security-ok' || format('security-ok ({0})', github.event_name) }}
+    needs: [changes, sast, vulncheck, trivy-fs, trivy-images, trivy-license-server]
     if: always()
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every scan passed or was skipped

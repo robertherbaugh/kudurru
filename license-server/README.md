@@ -47,6 +47,10 @@ make license-server-dev     # server and Vite on the host (http://localhost:5174
 
 Or inside `license-server/`: `bun install`, `bun run dev`, `bun run test`,
 `bun run build`, `bun run lint`, `bun run typecheck`, `bunx playwright test`.
+
+`bun run typecheck` runs TypeScript 7 via `typescript-native`. The `typescript`
+package stays on 6 for type-aware ESLint until `typescript-eslint` supports 7.
+
 Development users and secrets: [dev/README.md](dev/README.md). How it
 works, with diagrams: [docs/architecture.md](docs/architecture.md).
 Hosting on Cloudflare Containers: [cloudflare/README.md](cloudflare/README.md).
@@ -112,12 +116,17 @@ out; the admin fallback then is "Email key" from a license's page.
   what `hack/licensegen` signs (`server/test/jws.test.ts` reproduces Go's
   golden vectors byte for byte).
 - **Rules the node cannot enforce.** A key never lists `features: []` (that
-  would mean every feature) and never carries `nbf` (a renewal installed
-  early would otherwise drop the node to the free limits). A personal key
-  covers up to 3 nodes and every feature. Every key is valid for more than
-  a day from now; `exp` is 23:59:59 UTC of the chosen date, so `kudurru
+  would mean all features available to the plan) and never carries `nbf`
+  (a renewal installed early would otherwise drop the node to the free
+  limits). A personal key covers up to 3 nodes and all features available
+  to Personal. Every key is valid for more than a day from now; `exp` is 23:59:59 UTC of the chosen date, so `kudurru
   license status` prints the same date the portal shows. Nodes keep
   accepting a key for 30 days after it expires.
+- **Enterprise branding.** Custom branding requires the Enterprise plan.
+  Terms validation and the final signer reject explicit `branding` on any
+  other plan. An omitted feature list grants all features available to that
+  plan. Nodes independently enforce this restriction, including for imported
+  keys; the signed format and existing keys remain compatible.
 - **Withdraw cannot stop a key.** It hides the key from the customer, blocks
   renewal and cancels open requests. The person's later personal requests
   wait for a signed-in license admin (their mail has no one-click link).
@@ -366,7 +375,8 @@ the Requests page, and the requester gets a mail saying it waits for
 approval. A second request while one is open is the same request (and
 mails nobody again). Approving renews the person's
 active personal key (to 365 days after the later of today and its current
-expiry) or issues a new one (personal, 3 nodes, every feature, 365 days)
+expiry) or issues a new one (personal, 3 nodes, all features available to
+Personal, 365 days)
 and mails it to the requester; rejecting needs a note, which is mailed to
 the requester.
 
@@ -464,8 +474,8 @@ one sentence naming the variable; it never repeats a secret.
 
 The image is `ghcr.io/robertherbaugh/kudurru-license-server`, published by
 `.github/workflows/license-server.yml` on `license-server-v*` tags
-(linux/amd64 and linux/arm64, cosign-signed). It runs as uid 65532 on
-`oven/bun:1.4.3-distroless`, listens on 8790, answers `GET /healthz` and
+(linux/amd64 and linux/arm64, cosign-signed). It runs Bun 1.4.5 as uid 65532 on
+`gcr.io/distroless/base-nossl-debian13:nonroot`, listens on 8790, answers `GET /healthz` and
 `GET /readyz`, and drains on SIGTERM. Put it behind a TLS-terminating proxy
 with `PUBLIC_URL=https://…` and `TRUSTED_PROXIES` (or `CLIENT_IP_HEADER`).
 One instance is the supported topology; several work, but the sign-in rate

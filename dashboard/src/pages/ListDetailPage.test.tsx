@@ -18,7 +18,7 @@ const starter = () => mockDB().lists.find((l) => l.metadata.name === 'starter');
 async function sourceSwitch(name: string): Promise<HTMLElement> {
   const row = await screen.findByTestId(`source-${name}`);
   const sw = within(row).getByRole('switch', { name: `Source ${name} enabled` });
-  await waitFor(() => expect(sw).not.toBeDisabled());
+  await waitFor(() => expect(sw).not.toBeInteractionDisabled());
   return sw;
 }
 
@@ -146,12 +146,45 @@ describe('ListDetailPage', () => {
     expect(await screen.findByText('Removed 1 entry from embedded')).toBeInTheDocument();
   });
 
+  it('retires continuation tokens before a source mutation and refreshes the first page', async () => {
+    let wrote = false;
+    let staleReads = 0;
+    let writes = 0;
+    server.use(
+      http.get(`${API}/blocklists/default/starter/sources/embedded/entries`, ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('continue');
+        if (wrote && cursor) {
+          staleReads++;
+          return HttpResponse.json({ error: { key: 'conflict', message: 'source pagination generation or query changed' } }, { status: 409 });
+        }
+        const start = cursor ? 25 : 0;
+        return HttpResponse.json({ kind: 'inline', total: wrote ? 61 : 60, matched: wrote ? 61 : 60, excluded: 0, staleExcludes: [], stale: false, items: Array.from({ length: 25 }, (_, i) => ({ value: `entry-${start + i}.example`, line: start + i + 1, enabled: true })), continue: 'original-generation' });
+      }),
+      http.patch(`${API}/blocklists/default/starter/sources/embedded/entries`, () => {
+        writes++;
+        wrote = true;
+        return HttpResponse.json({ added: ['new.example'] });
+      }),
+    );
+    renderList('starter');
+    fireEvent.click(await screen.findByRole('button', { name: /Browse the 2,852 inline entries of embedded/ }));
+    const browser = await screen.findByTestId('entries-browser');
+    expect(await within(browser).findByText('Showing 1–25 of 60')).toBeInTheDocument();
+    fireEvent.click(within(browser).getByRole('button', { name: 'Next page' }));
+    expect(await within(browser).findByText('Showing 26–50 of 60')).toBeInTheDocument();
+    fireEvent.change(within(browser).getByRole('textbox', { name: /^Add entries/ }), { target: { value: 'new.example' } });
+    fireEvent.click(within(browser).getByRole('button', { name: /^Add$/ }));
+    expect(await within(browser).findByText('Showing 1–25 of 61')).toBeInTheDocument();
+    expect(writes).toBe(1);
+    expect(staleReads).toBe(0);
+  });
+
   it('shows a file-managed list read-only with its owner', async () => {
     renderList('regex-trackers');
     expect(await screen.findByText('Read-only: managed by file:objects.d/lists.yaml')).toBeInTheDocument();
     expect(screen.getByText('Managed by objects.d/lists.yaml; edit the file on the host.')).toBeInTheDocument();
-    expect(within(screen.getByTestId('source-patterns')).getByRole('switch')).toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'Enabled' })).toBeDisabled();
+    expect(within(screen.getByTestId('source-patterns')).getByRole('switch')).toBeInteractionDisabled();
+    expect(screen.getByRole('switch', { name: 'Enabled' })).toBeInteractionDisabled();
     expect(screen.queryByRole('button', { name: 'Add source' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
     expect(within(screen.getByTestId('source-patterns')).queryByRole('button', { name: 'Edit' })).toBeNull();
@@ -162,7 +195,8 @@ describe('ListDetailPage', () => {
     expect(within(browser).queryByRole('textbox', { name: /^Add entries/ })).toBeNull();
   });
 
-  it('saves the list settings with typed fields', async () => {
+  it('saves the list settings with typed fields and preserves group scope', async () => {
+    family()!.spec.clientGroupRefs = ['kids'];
     renderList('family');
     const response = await findSelector(/^Block response/);
     expect(valueOf(response)).toBe('nxdomain');
@@ -175,6 +209,7 @@ describe('ListDetailPage', () => {
     await waitFor(() => expect(family()?.spec.response).toBe('customIP'));
     expect(family()?.spec.customIP).toEqual({ v4: '192.0.2.80' });
     expect(family()?.spec.refreshInterval).toBe('168h');
+    expect(family()?.spec.clientGroupRefs).toEqual(['kids']);
     expect(family()?.metadata.annotations?.['kudurru.io/comment']).toBe('Kids and guests');
   });
 
@@ -193,7 +228,7 @@ describe('ListDetailPage', () => {
   it('turns the whole list off from the header', async () => {
     renderList('family');
     const sw = await screen.findByRole('switch', { name: 'Enabled' });
-    await waitFor(() => expect(sw).not.toBeDisabled());
+    await waitFor(() => expect(sw).not.toBeInteractionDisabled());
     fireEvent.click(sw);
     await waitFor(() => expect(family()?.metadata.annotations?.['kudurru.io/enabled']).toBe('false'));
     expect(await screen.findByText('This list is disabled')).toBeInTheDocument();
@@ -234,7 +269,7 @@ describe('EntriesBrowser on every kind of source', () => {
     fireEvent.click(within(browser).getByRole('switch', { name: 'Show disabled only' }));
     expect(await within(browser).findByText('Showing 1–2 of 2 switched off')).toBeInTheDocument();
     const sw = within(within(browser).getByTestId('list-entry-ads.unified.example')).getByRole('switch', { name: 'ads.unified.example enabled' });
-    await waitFor(() => expect(sw).not.toBeDisabled());
+    await waitFor(() => expect(sw).not.toBeInteractionDisabled());
     expect(sw).not.toBeChecked();
     fireEvent.click(sw);
     await waitFor(() => expect(steven()?.spec.sources[0]?.exclude).not.toContain('ads.unified.example'));
@@ -253,7 +288,7 @@ describe('EntriesBrowser on every kind of source', () => {
     fireEvent.change(within(browser).getByRole('textbox', { name: /^Search entries/ }), { target: { value: 'pixel.unified' } });
     const r = await within(browser).findByTestId('list-entry-pixel.unified.example');
     const sw = within(r).getByRole('switch');
-    await waitFor(() => expect(sw).not.toBeDisabled());
+    await waitFor(() => expect(sw).not.toBeInteractionDisabled());
     expect(sw).toBeChecked();
     fireEvent.click(sw);
     await waitFor(() => expect(within(within(browser).getByTestId('list-entry-pixel.unified.example')).getByRole('switch')).not.toBeChecked());
@@ -282,7 +317,7 @@ describe('EntriesBrowser on every kind of source', () => {
     expect(within(browser).getByRole('link', { name: 'Allowlist' })).toHaveAttribute('href', '/allowlist');
     expect(within(browser).queryByRole('textbox', { name: /^Add entries/ })).toBeNull();
     const sw = within(within(browser).getByTestId('list-entry-s.youtube.com')).getByRole('switch');
-    await waitFor(() => expect(sw).not.toBeDisabled());
+    await waitFor(() => expect(sw).not.toBeInteractionDisabled());
     fireEvent.click(sw);
     await waitFor(() => expect(mockDB().lists.find((l) => l.metadata.name === 'ui-allow')?.spec.sources[0]?.entries?.[0]?.enabled).toBe(false));
   });
@@ -290,7 +325,7 @@ describe('EntriesBrowser on every kind of source', () => {
   it('switches inline lines off without removing them', async () => {
     const browser = await openBrowser('family', 'extra');
     const sw = within(await within(browser).findByTestId('list-entry-roblox.com')).getByRole('switch');
-    await waitFor(() => expect(sw).not.toBeDisabled());
+    await waitFor(() => expect(sw).not.toBeInteractionDisabled());
     fireEvent.click(sw);
     await waitFor(() => expect(family()?.spec.sources[3]?.exclude).toEqual(['roblox.com']));
     expect(family()?.spec.sources[3]?.inline).toContain('roblox.com');

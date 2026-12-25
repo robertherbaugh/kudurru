@@ -7,19 +7,18 @@
 # under load. Part 2 does the same with the central PostgreSQL database
 # and stops the database for a while.
 #
-# Runs on every pull request and push to main that touches more than
-# docs/, dev-docs/, docs-site/, website/, branding/ and license-server/
-# (hack/ci-changes.sh code), so it can be a required check: those changes
-# skip the job rather than the workflow, because a skipped job satisfies a
-# required status check and a workflow that never runs does not (the same
-# gate as ci.yml). The runner has to hold the four kind nodes, PostgreSQL
-# and three replicas: standard-2 has 8 GB.
+# Runs daily on main, on pull requests into release-candidate and release,
+# and on a pull request into main that changes the test or the chart
+# (hack/ci-changes.sh kind). Other pull requests skip the job rather than the
+# workflow, so it can be a required check: a skipped job satisfies one and a
+# workflow that never runs does not (the same gate as ci.yml). The runner has to hold the four kind nodes, PostgreSQL
+# and three replicas, which 8 GB did.
 name: kind
 on:
   workflow_dispatch:
   pull_request:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "13 8 * * *"
 permissions:
   contents: read
 concurrency:
@@ -27,9 +26,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      kind: ${{ steps.filter.outputs.kind }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,17 +38,17 @@ jobs:
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
-        run: hack/ci-changes.sh code | tee -a "$GITHUB_OUTPUT"
+        run: hack/ci-changes.sh kind | tee -a "$GITHUB_OUTPUT"
   kind-metallb:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    if: needs.changes.outputs.kind == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       KIND_VERSION: v0.33.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Install kind, dig and jq

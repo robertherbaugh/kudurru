@@ -1,6 +1,6 @@
 # DHCPv4 and lease state
 
-DHCPv4 is an optional **v0.1.0 feature**, disabled by default. It runs on Linux
+DHCPv4 is an optional feature, included since v0.1.0 and disabled by default. It runs on Linux
 with either store. With the SQLite store, each node owns its setup and lease
 databases and supports multiple directly attached and relayed IPv4 subnets.
 With the Kubernetes store, scopes are `DHCPScope` objects, leases are
@@ -32,6 +32,7 @@ flowchart LR
     response --> client
     db -->|"Publish committed state"| snapshot["Immutable bound-lease snapshot"]
     snapshot --> dns["Authoritative local-record hook<br/>A/PTR and policy hostnames"]
+    snapshot --> identity["Identify stage MAC fill<br/>and GET /inventory"]
     leases -->|"Packet handler/storage failure"| dropped["ERROR log; drop packet<br/>DNS stays available"]
     dropped -->|"Next packet or retry"| service
     service -->|"Unexpected runtime socket failure"| fatal["Fatal runnable error"]
@@ -87,6 +88,9 @@ Changing ownership back to file mode validates file values against all live
 offers, bindings and quarantine. Dashboard-owned scopes always use API management.
 
 Management edits use a scope revision and transactional candidate validation.
+A candidate may reserve a live client at another address than it holds
+(provided no other reservation names the old address): that lease is not
+renewed, and the client's next DISCOVER frees it and offers the reservation.
 Mutable environment overrides are rejected for enabled API-managed scopes
 to avoid masking host settings with persisted values; file mode retains
 normal environment precedence. The API requires `If-Match` bound to node,
@@ -335,6 +339,25 @@ HA snapshots preserve exact ranks; replicated claims use an epoch, the global
 Raft index and a per-command ordinal, retaining standalone owners adopted at
 bootstrap. None of this adds storage access to DNS queries.
 
+## Lease MACs and the inventory
+
+The same committed snapshot also holds the identity of every bound lease:
+address, MAC, client hostname and expiry, whether or not the scope registers
+DNS and whether or not the lease has a usable name (D397). On Kubernetes the
+replica's working copies are filled from `DHCPLease` objects, so every replica
+holds the same leases. The identify stage asks this snapshot for the live
+lease of the query's source address, once per query and only when the captured
+policy index has a `ClientGroup` `mac` matcher. When the captured inventory
+supplied no MAC for that address, the lease MAC fills it and `ClientGroup` `mac` matchers
+apply. MACs reported by an inventory source win over a lease MAC for the same
+address. Two scopes that lease one address to different MACs fill nothing.
+Source-bound private inventory grants never match a lease MAC. The read
+checks expiry with the request time and touches no SQLite, store or leader.
+
+`GET /api/v1/inventory` (permission `inventory.read`) lists these leases as
+devices with source `dhcp/<scope>` next to the inventory-source devices; see
+[client identity](../deploy/client-identity.md#client-inventory).
+
 Client names and MAC addresses remain unauthenticated. A client can claim an
 unused name or impersonate a reserved MAC. Use reservations for stable naming,
 IP/network policies for required restrictions and a restrictive default policy.
@@ -362,6 +385,12 @@ claims, setup tokens and SQLite applied indexes. A committed command carries
 its decision time; replay clamps backward leader time deterministically. Healthy,
 synchronized host clocks are required: quorum cannot correct a clock jumping
 forward and expiring leases early.
+
+Offline-voter recovery follows Raft's log-replication retry schedule. In the
+currently pinned Raft v1.7.3, a failed log attempt can back off for 10.24 seconds;
+successful heartbeats do not reset that independent delay. Snapshot transfer
+and durable restore follow when the retained log no longer covers the voter.
+Current command deadlines remain separate from this recovery interval.
 
 ```mermaid
 flowchart LR
@@ -465,8 +494,10 @@ flowchart LR
 - **Status.** The serving replica writes each scope's status: the serving
   pod, bound leases, and a `Ready` condition. A Git change that no longer
   allows some live leases still applies. Those leases are not renewed, end at
-  expiry, and are counted in `conflictingLeases`. The dashboard refuses such
-  an edit with 409, as it does with the SQLite store.
+  expiry or at the client's next DISCOVER, and are counted in
+  `conflictingLeases`. The dashboard refuses such an edit with 409, as it
+  does with the SQLite store. A lease whose client is reserved elsewhere is
+  not a conflict: it moves (see management edits above).
 - **Network path.** Clients reach the pod through a DHCP relay that sends to
   the LoadBalancer address. The Service uses `externalTrafficPolicy: Local`,
   because trusted relays are matched by their source address. Replies to a

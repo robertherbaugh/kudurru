@@ -24,7 +24,11 @@ import (
 
 var kudurruBin string
 
-func TestMain(m *testing.M) { os.Exit(kudurrutest.MainBuild(m, &kudurruBin)) }
+func TestMain(m *testing.M) {
+	code := kudurrutest.MainBuild(m, &kudurruBin)
+	removeLicensedInterop()
+	os.Exit(code)
+}
 
 const (
 	keyName = "xfr-key"
@@ -104,7 +108,7 @@ spec:
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(tmp, []byte(content), 0o600); err != nil { //nolint:gosec // test-owned temporary fixture paths
 		t.Fatal(err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
@@ -150,12 +154,29 @@ func TestBINDSecondary(t *testing.T) {
 	kd := kudurrutest.StartReady(t, kudurruBin, spec, kudurrutest.Options{})
 	t.Logf("timing: kudurru ready in %s", time.Since(start).Round(time.Millisecond))
 
+	primaryStatus := primaryStatusProbe(t, spec)
 	var primarySerial uint32
 	if !kudurrutest.Eventually(20*time.Second, 100*time.Millisecond, func() bool {
-		primarySerial, _ = soaSerial(t, spec.Ports.DNS, "interop.test.")
-		return primarySerial != 0
+		// Both zones share one complete serving publication. Starting named
+		// while denied.test still publishes status can interrupt its first
+		// signed interop.test request; BIND then waits its own retry interval.
+		deniedSerial, deniedReady := primaryStatus("denied-test")
+		if !deniedReady {
+			return false
+		}
+		s, deniedCode := soaSerial(t, spec.Ports.DNS, "denied.test.")
+		if deniedCode != dns.RcodeSuccess || s != deniedSerial {
+			return false
+		}
+		statusSerial, settled := primaryStatus("interop-test")
+		if !settled {
+			return false
+		}
+		var rcode int
+		primarySerial, rcode = soaSerial(t, spec.Ports.DNS, "interop.test.")
+		return rcode == dns.RcodeSuccess && primarySerial != 0 && primarySerial == statusSerial
 	}) {
-		t.Fatal("kudurru does not serve interop.test SOA")
+		t.Fatal("kudurru primary status and both zone SOAs did not settle")
 	}
 
 	// named: the secondary.
@@ -224,13 +245,21 @@ zone "denied.test" {
 	})
 
 	t.Run("NOTIFY", func(t *testing.T) {
-		before, _ := soaSerial(t, spec.Ports.DNS, "interop.test.")
+		// AXFR already verified this serial on both servers. A fresh SOA
+		// probe can fail and return zero; using it would mistake the unchanged
+		// zone for progress before the file change has been published.
+		before := primarySerial
 		changed := time.Now()
 		writeFile(t, filepath.Join(objDir, "records.yaml"), recordsYAML(`{ dnsName: new.interop.test, recordType: A, targets: ["192.0.2.77"] }`))
 		var after uint32
 		if !kudurrutest.Eventually(20*time.Second, 50*time.Millisecond, func() bool {
-			after, _ = soaSerial(t, spec.Ports.DNS, "interop.test.")
-			return after != before
+			statusSerial, settled := primaryStatus("interop-test")
+			if !settled {
+				return false
+			}
+			var rcode int
+			after, rcode = soaSerial(t, spec.Ports.DNS, "interop.test.")
+			return rcode == dns.RcodeSuccess && after != 0 && after != before && after == statusSerial
 		}) {
 			t.Fatalf("kudurru serial did not move after the record change (still %d)", before)
 		}
@@ -255,12 +284,18 @@ zone "denied.test" {
 	})
 
 	t.Run("TSIGRefused", func(t *testing.T) {
+		// Each refusal is an answer: REFUSED for the unsigned request, NOTAUTH
+		// (a TSIG error the client cannot verify) for a wrong secret or an
+		// unknown key. A connection closed without a reply (EOF) or a read
+		// timeout is not a refusal: it is the answer withheld, which the
+		// bookkeeping commits after named's transfers caused (D419, #236).
 		cases := []struct {
 			name, key, secret string
+			want              string
 		}{
-			{"unsigned", "", ""},
-			{"wrong secret", keyName, newSecret(t)},
-			{"unknown key", "other-key", secret},
+			{"unsigned", "", "", fmt.Sprintf("dns: bad xfr rcode: %d", dns.RcodeRefused)},
+			{"wrong secret", keyName, newSecret(t), dns.ErrAuth.Error()},
+			{"unknown key", "other-key", secret, dns.ErrAuth.Error()},
 		}
 		for _, c := range cases {
 			rrs, err := axfr(spec.Ports.DNS, "interop.test.", c.key, keyAlg, c.secret)
@@ -273,17 +308,37 @@ zone "denied.test" {
 					t.Errorf("%s: transfer leaked %s", c.name, rr)
 				}
 			}
+			if err.Error() != c.want {
+				t.Errorf("%s: AXFR failed with %v, want the refusal %q", c.name, err, c.want)
+				continue
+			}
 			t.Logf("%s: refused: %v", c.name, err)
 		}
 	})
 
 	t.Run("ZoneTransferDeny", func(t *testing.T) {
+		// Readiness belongs to this zone. The earlier interop.test checks do
+		// not establish denied.test's committed lifecycle/status alignment.
+		// Only poll setup reads; issue the denied transfer exactly once below.
+		if !kudurrutest.Eventually(20*time.Second, 100*time.Millisecond, func() bool {
+			statusSerial, settled := primaryStatus("denied-test")
+			if !settled {
+				return false
+			}
+			s, rcode := soaSerial(t, spec.Ports.DNS, "denied.test.")
+			return rcode == dns.RcodeSuccess && s != 0 && s == statusSerial
+		}) {
+			t.Fatal("kudurru primary status and denied.test SOA did not settle")
+		}
 		if s, rcode := soaSerial(t, spec.Ports.DNS, "denied.test."); rcode != dns.RcodeSuccess || s == 0 {
 			t.Fatalf("kudurru does not serve denied.test (rcode %d)", rcode)
 		}
 		rrs, err := axfr(spec.Ports.DNS, "denied.test.", keyName, keyAlg, secret)
 		if err == nil {
 			t.Fatalf("AXFR of a zoneTransfer: deny zone succeeded with %d records", len(rrs))
+		}
+		if err.Error() != fmt.Sprintf("dns: bad xfr rcode: %d", dns.RcodeRefused) || len(rrs) != 0 {
+			t.Fatalf("denied AXFR must return REFUSED without records: %v (%d records)", err, len(rrs))
 		}
 		t.Logf("denied.test: %v", err)
 		// named tried the same transfer at startup and cannot serve it.
