@@ -29,7 +29,7 @@ def discovery(names, passed=True):
 
 
 class GoTestBatches(unittest.TestCase):
-    def test_six_ci_jobs_cover_every_compiled_target_and_package_once(self):
+    def test_the_ci_jobs_cover_every_compiled_target_and_package_once(self):
         names = [f"TestCase{index}" for index in range(933)]
         names += ["Example", "ExampleClient_read", "FuzzParse", "TestÜnicode"]
         names += list(runner.NORACE_TESTS)
@@ -48,8 +48,9 @@ class GoTestBatches(unittest.TestCase):
             self.assertIn("-timeout=30m", argv)
             return subprocess.CompletedProcess(argv, 0)
 
-        jobs = [("commands", (i, 4)) for i in range(1, 5)]
-        jobs += [("security", None), ("packages", None)]
+        jobs = [("commands", (i, 7)) for i in range(1, 8)]
+        jobs += [("security", None)]
+        jobs += [("packages", (i, 2)) for i in range(1, 3)]
         with patch.object(runner.subprocess, "run", side_effect=run), redirect_stdout(io.StringIO()):
             for suite, shard in jobs:
                 self.assertEqual(runner.execute(["./..."], "30m", suite=suite, shard=shard), 0)
@@ -86,16 +87,17 @@ class GoTestBatches(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 1 if len(commands) == 1 else 0)
 
         with patch.object(runner.subprocess, "run", side_effect=run), redirect_stdout(io.StringIO()):
-            self.assertEqual(runner.execute(["./..."], "30m", suite="commands", shard=(1, 4)), 1)
-        self.assertEqual(sum("-race" in argv for argv in commands), 3)
+            self.assertEqual(runner.execute(["./..."], "30m", suite="commands", shard=(1, 2)), 1)
+        self.assertEqual(sum("-race" in argv for argv in commands), 5)
         self.assertEqual(sum("-race" not in argv for argv in commands), 1)
 
     def test_invalid_shard_or_scope_refuses_before_launch(self):
         for value in ("", "0/4", "5/4", "1/0", "1", "1/4/2", "-1/4"):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                runner.command_shard(value)
-        self.assertEqual(runner.command_shard("2/4"), (2, 4))
+                runner.parse_shard(value)
+        self.assertEqual(runner.parse_shard("2/4"), (2, 4))
         for options in ({"suite": "all", "shard": (1, 4)},
+                        {"suite": "security", "shard": (1, 2)},
                         {"suite": "unknown"},
                         {"suite": "commands", "shard": (0, 4)},
                         {"suite": "commands", "shard": (5, 4)}):
@@ -103,6 +105,70 @@ class GoTestBatches(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runner.execute(["./..."], "30m", **options)
                 run.assert_not_called()
+
+    def test_partition_balances_known_times_and_drops_nothing(self):
+        times = {"default": 1, "seconds": {"TestSlow": 100, "TestSlower": 120, "TestGone": 500}}
+        names = ["TestSlow", "TestSlower"] + [f"Test{n}" for n in range(200)]
+        for count in (1, 2, 3, 8, 300):
+            with self.subTest(count=count):
+                shards = runner.partition(names, count, times)
+                self.assertEqual(len(shards), count)
+                self.assertEqual(sorted(sum(shards, [])), sorted(names))
+                self.assertEqual(shards, runner.partition(names[::-1], count, times))
+        def loads(count, first=0):
+            return [sum(times["seconds"].get(name, 1) for name in shard)
+                    for shard in runner.partition(names, count, times, first)]
+
+        self.assertLessEqual(max(loads(3)) - min(loads(3)), 1)
+        first, second = loads(2, first=200)
+        self.assertLessEqual(abs(first + 200 - second), 1)
+        for bad in ([], ["TestA", "TestA"]):
+            with self.assertRaises(ValueError):
+                runner.partition(bad, 2, times)
+
+    def test_recorded_times_are_usable(self):
+        times = json.loads(runner.TIMES.read_text())
+        self.assertEqual(set(times), set(runner.SHARDED_SUITES))
+        for suite, entry in times.items():
+            with self.subTest(suite=suite):
+                self.assertGreater(entry["default"], 0)
+                self.assertTrue(all(seconds > 0 for seconds in entry["seconds"].values()))
+        self.assertNotIn(runner.SECURITY_PACKAGE, times["packages"]["seconds"])
+
+    def run_e2e(self, shard, inventories, status=0):
+        commands = []
+
+        def run(argv, **kwargs):
+            package = argv[-1]
+            if "-json" in argv:
+                self.assertNotIn("KUDURRU_E2E", kwargs["env"])
+                listed = discovery(inventories[package]).replace(runner.COMMAND_PACKAGE, package)
+                return subprocess.CompletedProcess(argv, 0, listed)
+            self.assertEqual(kwargs["env"]["KUDURRU_E2E"], "1")
+            self.assertEqual(argv[:6], ["go", "test", "-race", "-count=1", "-timeout=45m", "-v"])
+            commands.append(argv)
+            return subprocess.CompletedProcess(argv, status)
+
+        with patch.object(runner.subprocess, "run", side_effect=run), redirect_stdout(io.StringIO()), \
+                patch.dict(runner.os.environ, {"KUDURRU_E2E": "1"}):
+            code = runner.execute(["./..."], "45m", suite="e2e", shard=shard)
+        self.assertEqual(len(commands), 1)
+        return code, commands[0]
+
+    def test_e2e_shards_cover_both_packages_once(self):
+        first, second = runner.E2E_PACKAGES
+        inventories = {first: [f"TestNode{n}" for n in range(40)], second: ["TestBINDa", "TestBINDb"]}
+        counts = Counter()
+        for index in range(1, 4):
+            code, argv = self.run_e2e((index, 3), inventories)
+            self.assertEqual(code, 0)
+            pattern = argv[6].removeprefix("-run=")
+            for package in argv[7:]:
+                counts.update((package, name) for name in inventories[package] if re.fullmatch(pattern, name))
+        self.assertEqual(counts, Counter({(package, name): 1 for package in inventories for name in inventories[package]}))
+        self.assertEqual(self.run_e2e((1, 3), inventories, status=1)[0], 1)
+        with self.assertRaises(ValueError):
+            self.run_e2e((1, 3), {first: ["TestSame"], second: ["TestSame"]})
 
     def test_missing_ci_package_inventory_refuses(self):
         for suite in ("commands", "security", "packages"):

@@ -78,8 +78,9 @@ run: build
 ## test: the race detector needs cgo, so the test run re-enables it; shipped
 ## binaries stay CGO_ENABLED=0 (`make build`). The kube store driver tests run
 ## when `make envtest` has installed the control-plane binaries and skip
-## otherwise. TEST_PKGS narrows the run. CI selects TEST_SUITE and distributes
-## the command package's complete batches with TEST_COMMAND_SHARD=I/N.
+## otherwise. TEST_PKGS narrows the run. CI selects TEST_SUITE and one part
+## of it with TEST_SHARD=I/N (hack/go-test.py). TEST_VERBOSE=1 logs the duration
+## of every command test, for hack/go-test-times.json.
 ## Some kube suites (internal/api, internal/auth/k8s, internal/cluster,
 ## internal/controller, internal/zonecache) read only KUBEBUILDER_ASSETS and
 ## never look in bin/k8s, so the recipe exports the newest installed version
@@ -92,7 +93,8 @@ run: build
 TEST_PKGS ?= ./...
 TEST_TIMEOUT ?= 30m
 TEST_SUITE ?= all
-TEST_COMMAND_SHARD ?=
+TEST_SHARD ?=
+TEST_VERBOSE ?=
 ENVTEST_ASSETS ?= $(lastword $(sort $(wildcard $(CURDIR)/bin/k8s/*-$(shell go env GOOS)-$(shell go env GOARCH))))
 test:
 	@assets="$${KUBEBUILDER_ASSETS:-$(ENVTEST_ASSETS)}"; \
@@ -102,7 +104,7 @@ test:
 	fi; \
 	if [ -n "$$assets" ]; then export KUBEBUILDER_ASSETS="$$assets"; fi; \
 	echo "envtest assets: $${assets:-none, the kube suites skip}"; \
-	set -x; python3 hack/go-test.py --timeout="$(TEST_TIMEOUT)" --suite="$(TEST_SUITE)" $(if $(strip $(TEST_COMMAND_SHARD)),--command-shard="$(TEST_COMMAND_SHARD)") $(TEST_PKGS)
+	set -x; python3 hack/go-test.py --timeout="$(TEST_TIMEOUT)" --suite="$(TEST_SUITE)" $(if $(strip $(TEST_SHARD)),--shard="$(TEST_SHARD)") $(if $(strip $(TEST_VERBOSE)),--verbose) $(TEST_PKGS)
 
 ## test-short: no race detector, no cgo; what `go test` gives on a plain checkout
 test-short:
@@ -267,10 +269,16 @@ test-auth-e2e: $(DEX_BIN)
 ## a temporary directory, or is the file KUDURRU_E2E_PREVIOUS_BINARY names.
 ## Without the tag and the variable they skip;
 ## KUDURRU_REQUIRE_PREVIOUS_RELEASE=1 turns that into a failure too.
+## E2E_SHARD=I/N runs one part of the tests (CI; hack/go-test.py).
 .PHONY: e2e interop interop-internal fuzz upgrade-fixture
 E2E_FLAGS ?= -race -count=1 -timeout 45m
+E2E_SHARD ?=
 e2e:
+ifeq ($(strip $(E2E_SHARD)),)
 	CGO_ENABLED=1 KUDURRU_E2E=1 go test $(E2E_FLAGS) -v ./test/e2e/ ./test/interop/
+else
+	python3 hack/go-test.py --suite=e2e --shard="$(E2E_SHARD)" --timeout=45m
+endif
 
 ## upgrade-fixture: regenerate the golden state.db files of the 0.1.0
 ## release (internal/store/sqlite/testdata/v0.1.0) with the released binary;
