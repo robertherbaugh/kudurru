@@ -310,8 +310,9 @@ Checks on the CI runners (GitHub's `ubuntu-24.04`):
       reported) and started again with nothing recorded meanwhile missing.
       Green on GitHub's runners since the v0.1 fix round for the single-node
       DNS part; the multi-node and database parts are new. Make it a
-      required check once it has a record of green runs (it skips docs-only
-      changes the way `ci` does, so a required check is satisfied). Still
+      required check once it has a record of green runs (it runs daily and on
+      promotions, and skips the job elsewhere, which satisfies a required
+      check). Still
       manual: the edge Deployment with EndpointSlice membership.
 - [ ] **compose** (`compose` workflow, `make compose-e2e`): the
       `deploy/compose/single` and `single-edge` files as shipped, with the

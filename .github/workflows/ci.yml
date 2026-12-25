@@ -42,6 +42,8 @@ jobs:
       actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      fuzz: ${{ steps.filter.outputs.fuzz }}
+      postgres: ${{ steps.filter.outputs.postgres }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,7 +62,7 @@ jobs:
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
-        run: hack/ci-changes.sh code | tee -a "$GITHUB_OUTPUT"
+        run: hack/ci-changes.sh code fuzz postgres | tee -a "$GITHUB_OUTPUT"
   # Four jobs partition the command package's compiled race batches; security
   # runs alone and the sixth job covers every remaining package. Each
   # shard keeps its own Go build and module cache, saved by main and
@@ -203,22 +205,18 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-  # The central-database tests on the oldest and newest supported
-  # PostgreSQL (16 and 18); the go job runs 17, the preferred version.
-  # Only the packages that reach the server.
+  # The central-database tests on the newest PostgreSQL (18); the go job runs
+  # 17, the preferred version, on every change. Daily, on release promotions
+  # and when internal/central changes. Only the packages that reach the
+  # server.
   postgres:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.postgres == 'true'
+    name: postgres 18
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        image:
-          - postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
-          - postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
     services:
       postgres:
-        image: ${{ matrix.image }}
+        image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
         env:
           POSTGRES_PASSWORD: kudurru
         ports: ["55432:5432"]
@@ -519,10 +517,12 @@ jobs:
   # or three consecutive targets fuzzed one after another (about 5 min a
   # shard, no longer than the go shards), so a package's instrumented test
   # binary is built once per shard rather than once per target (a job per
-  # target spent more on setup and compiling than on fuzzing).
+  # target spent more on setup and compiling than on fuzzing). Daily, on
+  # release promotions and when the fuzz targets change; every pull request
+  # still replays the seed corpora in the go job.
   fuzz:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.fuzz == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

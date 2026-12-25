@@ -71,6 +71,33 @@ class ChangesTest(Repo):
     def test_an_unknown_base_runs_everything(self):
         self.assertEqual(set(self.outputs("ci-changes.sh", "code", "portal", BASE="", HEAD="HEAD").values()), {"true"})
 
+    def test_the_daily_suites_follow_their_own_files(self):
+        suites = ("fuzz", "postgres", "kind", "packages", "interop")
+        for path, due in {
+            "internal/dns/a.go": set(),
+            "internal/zone/testdata/fuzz/FuzzImportBIND/a": {"fuzz"},
+            "internal/central/migrations/2.sql": {"postgres"},
+            "deploy/helm/kudurru/values.yaml": {"kind"},
+            "deploy/systemd/postinstall.sh": {"packages"},
+            "test/interop/named_test.go": {"interop"},
+            ".github/workflows/ci.yml": {"fuzz", "postgres"},
+        }.items():
+            with self.subTest(path=path):
+                base = self.git("rev-parse", "HEAD")
+                out = self.outputs("ci-changes.sh", *suites, BASE=base, HEAD=self.commit(path))
+                self.assertEqual({f for f in suites if out[f] == "true"}, due)
+
+    def test_a_promotion_runs_the_daily_suites(self):
+        head = self.commit("internal/dns/a.go")
+        for into, want in {"main": "false", "release-candidate": "true", "release": "true"}.items():
+            with self.subTest(into=into):
+                event = self.scratch / "event.json"
+                event.write_text(json.dumps({"pull_request": {
+                    "base": {"sha": self.base, "ref": into}, "head": {"sha": head}}}))
+                out = self.outputs("ci-changes.sh", "fuzz", "kind",
+                                   GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event))
+                self.assertEqual(out, {"fuzz": want, "kind": want})
+
     def test_a_tested_merge_runs_nothing(self):
         self.assertEqual(set(self.filters("hack/ci-changes.sh", "main.go", TESTED="true").values()), {"false"})
 
