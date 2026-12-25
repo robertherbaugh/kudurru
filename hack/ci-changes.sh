@@ -60,7 +60,13 @@ if [ -z "${BASE+x}" ] && [ -n "${GITHUB_EVENT_PATH:-}" ]; then
     pull_request | pull_request_target)
       BASE=$(jq -r '.pull_request.base.sha // ""' "$GITHUB_EVENT_PATH")
       HEAD=$(jq -r '.pull_request.head.sha // ""' "$GITHUB_EVENT_PATH")
-      into=$(jq -r '.pull_request.base.ref // ""' "$GITHUB_EVENT_PATH") ;;
+      into=$(jq -r '.pull_request.base.ref // ""' "$GITHUB_EVENT_PATH")
+      # A stacked pull request counts everything main does not have yet, not
+      # only what it adds to the branch below. It can be retargeted to main
+      # without a new run and merged before that branch; ci-tested.sh would
+      # then skip main's run for changes this one had filtered out. Without
+      # origin/main (a shallow checkout) everything runs.
+      [[ "$into" == main || "$into" == release* ]] || BASE=origin/main ;;
     push)
       if [[ "${GITHUB_REF:-}" != refs/tags/* ]]; then
         BASE=$(jq -r '.before // ""' "$GITHUB_EVENT_PATH")
@@ -84,6 +90,11 @@ any() { grep -Eq "$1" <<<"$files"; }
 # request promotes to release-candidate or release.
 suite() { [[ "$into" == release* ]] || any "$1"; }
 
+# fuzz_target: some changed test file defines a fuzz target.
+fuzz_target() {
+  grep -Fxq -f <(git grep -lE '^func Fuzz' "$HEAD" -- '*_test.go' | sed 's/^[^:]*://') <<<"$files"
+}
+
 for f in "$@"; do
   v=true
   if [ "${TESTED:-}" = true ]; then
@@ -94,7 +105,7 @@ for f in "$@"; do
       go) grep -Eqv "$docs|$ui" <<<"$files" || any '^dashboard/.*\.go$' || v=false ;;
       portal) any "$portal" || v=false ;;
       portal-scan) any "$portal|$policy" || v=false ;;
-      fuzz) suite '^(hack/fuzz\.sh$|test/fuzz/)|/testdata/fuzz/|^\.github/workflows/ci\.yml$' || v=false ;;
+      fuzz) suite '^(hack/fuzz\.sh$|test/fuzz/)|/testdata/fuzz/|^\.github/workflows/ci\.yml$' || fuzz_target || v=false ;;
       postgres) suite '^internal/central/|^\.github/workflows/ci\.yml$' || v=false ;;
       kind) suite '^(hack/kind-e2e\.sh$|hack/kind/|deploy/helm/|\.github/workflows/kind\.yml$)' || v=false ;;
       packages) suite '^(hack/package-lifecycle\.sh$|deploy/systemd/|\.goreleaser\.yaml$|\.github/workflows/packages\.yml$)' || v=false ;;

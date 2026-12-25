@@ -102,12 +102,13 @@ which limit how many run at once (`ci.yml`, "Runners").
 |---|---|
 | Every pull request into `main` | `ci`, `compose`, `security` and the `dev-image` build for product changes; changes to the docs, website, branding or license portal run only their own checks, and a dashboard change without Go files skips the Go jobs |
 | A merge to `main` | The same, unless the pull request already passed on the same code (`hack/ci-tested.sh`): then only the `docs` check and the other workflows whose paths changed |
-| Daily on `main` | All of the above, plus the daily suites: `fuzz` and PostgreSQL 18 (`ci`), `kind`, `packages` and `pinned-interop`; `released-version-scan` scans the published release |
+| Daily on `main` | `ci`, `compose` and `security` in full, and the daily suites: `fuzz` and PostgreSQL 18 (`ci`), `kind`, `packages` and `pinned-interop`; `released-version-scan` scans the published release |
 | A pull request into `release-candidate` or `release` | Everything for the changed areas, and every daily suite |
 
 A pull request into `main` that changes a daily suite's own files (its script,
-tests or packaging) runs that suite too. To run one early on any branch:
-`gh workflow run kind.yml --ref <branch>` (or `ci.yml`, `packages.yml`,
+tests or packaging) runs that suite too. A pull request into another branch (a
+stack) runs what its changes and those of the branches below it need. To run a
+suite early on any branch: `gh workflow run kind.yml --ref <branch>` (or `ci.yml`, `packages.yml`,
 `interop.yml`). A failed daily run is mailed by GitHub; fix it on `main`
 before the next promotion, which runs the same suites.
 

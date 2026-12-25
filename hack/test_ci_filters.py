@@ -107,6 +107,37 @@ class ChangesTest(Repo):
                 out = self.outputs("ci-changes.sh", *suites, BASE=base, HEAD=self.commit(path))
                 self.assertEqual({f for f in suites if out[f] == "true"}, due)
 
+    def test_fuzz_targets_anywhere_run_fuzz(self):
+        target = self.repo / "internal/zone/bind_test.go"
+        target.parent.mkdir(parents=True)
+        target.write_text("package zone\n\nfunc FuzzImportBIND(f *testing.F) {}\n")
+        added = self.commit("README.md")
+        for paths, want in {
+            ("internal/zone/bind_test.go",): "true",
+            ("internal/zone/other_test.go", "internal/zone/bind.go"): "false",
+        }.items():
+            with self.subTest(paths=paths):
+                base = self.git("rev-parse", "HEAD")
+                self.assertEqual(self.outputs("ci-changes.sh", "fuzz", BASE=base, HEAD=self.commit(*paths)), {"fuzz": want})
+        self.assertEqual(self.outputs("ci-changes.sh", "fuzz", BASE=self.base, HEAD=added), {"fuzz": "true"})
+
+    def test_a_stacked_pull_request_counts_the_branch_below(self):
+        self.git("checkout", "-q", "-b", "below")
+        below = self.commit("internal/dns/a.go")
+        head = self.commit("docs/a.md")
+        event = self.scratch / "event.json"
+
+        def filters(into):
+            event.write_text(json.dumps({"pull_request": {
+                "base": {"sha": below, "ref": into}, "head": {"sha": head}}}))
+            return self.outputs("ci-changes.sh", "go", "portal", "kind",
+                                GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event))
+
+        self.assertEqual(filters("main"), {"go": "false", "portal": "false", "kind": "false"})
+        self.assertEqual(set(filters("below").values()), {"true"})  # no origin/main
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        self.assertEqual(filters("below"), {"go": "true", "portal": "false", "kind": "false"})
+
     def test_a_promotion_runs_the_daily_suites(self):
         head = self.commit("internal/dns/a.go")
         for into, want in {"main": "false", "release-candidate": "true", "release": "true"}.items():
