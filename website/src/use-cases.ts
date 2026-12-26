@@ -87,7 +87,7 @@ export const USE_CASES: readonly UseCase[] = [
           "The query log names the matching list and rule, the client, the upstream and the node that answered. Allow or deny a domain directly from the log, disable an individual list entry, or pause blocking for a set amount of time while you troubleshoot.",
           "Client groups match IP addresses and CIDR ranges. Policies can give a subnet its own lists and schedule, such as a kids' VLAN. Policies beyond the default require a license key; eligible personal users can request a free key.",
         ],
-        link: { label: "Learn about groups and policies", href: docs("/guide/admin/05-groups-clients-policies/") },
+        link: { label: "Learn about groups and policies", href: docs("/guide/dashboard/policies/") },
       },
       {
         title: "Understand the limits of DNS filtering",

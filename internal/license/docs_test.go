@@ -16,21 +16,21 @@ import (
 // License page of the dashboard, and the list of directories in ee/.
 func TestEveryFeatureIsDocumented(t *testing.T) {
 	const (
-		terms, architecture, enterprise, guide, website, dashboard, code = "LICENSING.md", "docs/architecture/licensing.md", "docs/enterprise.md",
-			"docs/guide/admin/13-license.md", "website/src/content.ts", "dashboard/src/lib/license.ts", "ee/README.md"
+		terms, architecture, enterprise, guide, website, dashboard, code = "LICENSING.md", "dev-docs/architecture/licensing.md", "docs/enterprise.md",
+			"docs/guide/dashboard/license.md", "website/src/content.ts", "dashboard/src/lib/license.ts", "ee/README.md"
 	)
 	// The words by which each place names a feature, in the order terms and architecture,
 	// enterprise, guide, website.
 	words := map[license.Feature][4]string{
-		license.FeatureOIDC:         {"ee/oidc", "OIDC single sign-on", "| Single sign-on |", "OIDC"},
-		license.FeatureRBAC:         {"ee/rbac", "role bindings", "| Roles other than the built-in administrator |", "ole-based access control"},
-		license.FeatureAudit:        {"ee/auditstore", "| Audit trail |", "| The audit log and its export |", "An audit trail you can export"},
-		license.FeatureLongTerm:     {"ee/longterm", "| Long-term statistics |", "| Statistics for more than 24 hours |", "Statistics beyond 24 hours"},
-		license.FeatureRequests:     {"Unblock requests", "| Unblock requests |", "| Access requests from the block page |", "nblock requests"},
-		license.FeatureEdge:         {"ee/edge", "| Edge and virtual IP |", "| The dnsdist and keepalived edge |", "An edge with a floating IP"},
-		license.FeatureIntegrations: {"ee/integration", "| Integrations |", "| Integrations, for example", "DNS records from Kubernetes"},
-		license.FeatureBranding:     {"ee/branding", "| Custom branding |", "| Your own name, logo and accent color |", "Your own name, logo and colors"},
-		license.FeatureDevices:      {"ee/devices", "| Managed devices |", "| Managed devices: ", "Managed devices"},
+		license.FeatureOIDC:         {"ee/oidc", "OIDC single sign-on", "| Single sign-on, audit log, access requests |", "OIDC"},
+		license.FeatureRBAC:         {"ee/rbac", "role bindings", "| Roles other than the first administrator |", "ole-based access control"},
+		license.FeatureAudit:        {"ee/auditstore", "| Audit trail |", "| Single sign-on, audit log, access requests |", "An audit trail you can export"},
+		license.FeatureLongTerm:     {"ee/longterm", "| Long-term statistics |", "| Statistics older than 24 hours |", "Statistics beyond 24 hours"},
+		license.FeatureRequests:     {"Unblock requests", "| Unblock requests |", "| Single sign-on, audit log, access requests |", "nblock requests"},
+		license.FeatureEdge:         {"ee/edge", "| Edge and virtual IP |", "| The dnsdist and keepalived edge, integrations |", "An edge with a floating IP"},
+		license.FeatureIntegrations: {"ee/integration", "| Integrations |", "| The dnsdist and keepalived edge, integrations |", "DNS records from Kubernetes"},
+		license.FeatureBranding:     {"ee/branding", "| Custom branding |", "| Custom branding |", "Your own name, logo and colors"},
+		license.FeatureDevices:      {"ee/devices", "| Managed devices |", "| [Managed devices](", "Managed devices"},
 	}
 	text := map[string]string{}
 	for _, file := range []string{terms, architecture, enterprise, guide, website, dashboard, code} {

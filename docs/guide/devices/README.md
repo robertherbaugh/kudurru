@@ -28,7 +28,7 @@ CAUTION: Do not use a preview on a computer that you need every day. A defect
 in the agent can leave the computer without DNS until you remove the agent.
 
 There is no agent for phones and tablets. See
-[Phones, tablets and other devices](../../deploy/devices.md#phones-and-computers-without-the-agent)
+[Devices without the agent](../../deploy/devices-maintenance.md#devices-without-the-agent)
 for a different way, which has limits.
 
 ## What the agent does not do
@@ -41,5 +41,5 @@ for a different way, which has limits.
 Your server records the names that the laptop asks for, on every network. Tell
 the people who use the laptop. They can read it on the laptop too.
 
-For more than a few laptops, read [Managed devices](../../deploy/devices.md).
-It covers approval, single sign-on and installation without a person.
+For more than a few laptops, read [Enroll and manage many laptops](../../deploy/devices-fleet.md).
+It covers approval, enrollment with a sign-in, and installation without a person.

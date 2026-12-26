@@ -1,9 +1,18 @@
-{{- with .Ancestors.Reverse }}
+{{- /* Tab / group / section, from data/nav.yaml. */ -}}
+{{- $page := . -}}
+{{- $entry := partial "nav-entry.html" . -}}
+{{- with $entry -}}
+{{- if ge $entry.group 0 -}}
+{{- $tab := index hugo.Data.nav $entry.tab -}}
+{{- $own := index (partialCached "nav-index.html" "nav-index") $page.Path }}
 <nav class="breadcrumbs" aria-label="Breadcrumb">
   <ol>
-    {{- range . }}
-      <li><a href="{{ .RelPermalink }}">{{ if .IsHome }}Home{{ else }}{{ partialCached "title.html" . .RelPermalink }}{{ end }}</a></li>
+    <li><a href="{{ (site.GetPage $tab.page).RelPermalink }}">{{ $tab.tab }}</a></li>
+    <li>{{ (index $tab.groups $entry.group).title }}</li>
+    {{- if and (not $own) $page.Parent }}
+    <li><a href="{{ $page.Parent.RelPermalink }}">{{ $entry.label }}</a></li>
     {{- end }}
   </ol>
 </nav>
-{{- end }}
+{{- end -}}
+{{- end -}}

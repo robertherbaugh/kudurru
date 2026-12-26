@@ -1,25 +1,22 @@
 ---
 title: Get started
-description: Pick the page for the way you run DNS. Each one names the guides and references that matter for that job and skips the rest.
+description: What kudurru is, where to begin and how to choose a setup.
 weight: 10
 ---
 
-For a guided tour of the app, begin with [First steps](/guide/first-steps/).
-If kudurru already runs, go to [Sign in](/guide/first-steps/sign-in/).
+kudurru is a DNS server for your own network. It blocks unwanted names, answers for your local zones and shows every query.
+You control it from a dashboard, a command line or an API.
 
-## Choose a deployment
+**New here?** Follow [First steps](/guide/first-steps/). You install one node, sign in and send the first queries.
 
-| Shape | Source of truth | Guide |
+## Choose a setup
+
+| You have | Use | Configuration |
 |---|---|---|
-| One container or a Linux package | SQLite on a persistent volume | [Docker and packages](/deploy/docker/) |
-| Three hosts with a virtual IP | Identical file-managed configuration on each host | [Compose HA](/deploy/compose-ha/) |
-| Several SQLite nodes that replicate | The SQLite database of one primary; followers copy it and an operator promotes one when the primary is lost | [Enrolled SQLite cluster](/deploy/sqlite-cluster/) |
-| Kubernetes, several replicas | CRDs in the apiserver | [Helm](/deploy/helm/), [kustomize](/deploy/kustomize/) |
-| Kubernetes, one standalone node | SQLite on a PersistentVolumeClaim | [Helm standalone mode](/deploy/helm/#modestandalone) |
+| One Docker host or Linux server | [One container or package](/deploy/docker/) | A database on the node |
+| Three Linux hosts, and you want a virtual IP | [Three hosts with a virtual IP](/deploy/compose-ha/) | The same files on each host |
+| Two or more nodes that copy one primary | [SQLite cluster](/deploy/sqlite-cluster/) | The database of the primary |
+| Kubernetes | [Helm](/deploy/helm/) or [Kustomize](/deploy/kustomize/) | Kubernetes objects |
 
-After installation, follow [Connect a client](/guide/first-steps/connect/) to
-verify DNS before changing your network. For address assignment, follow
-[Set up DHCP](/guide/dhcp/).
-
-Some features and multi-node deployments need a [license key](/project/licensing/).
-DNS answering never depends on a key.
+Setups with two or more nodes need a [license key](/guide/dashboard/license/). A free key is available for personal use.
+DNS answers never depend on a key.

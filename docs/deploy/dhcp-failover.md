@@ -1,53 +1,57 @@
-# DHCP automatic failover
+# DHCP failover on three nodes
 
-[DHCP guides](dhcp.md) · [Step-by-step setup](../guide/dhcp/README.md)
+Three Linux nodes with SQLite can share the DHCP leases. If one node stops, the other two continue.
+On Kubernetes you do not need this, because [a different replica takes over](dhcp-kubernetes.md).
 
-## Three-node automatic failover
+| Nodes that work | DHCP |
+|---|---|
+| 3 or 2 | One node, the leader, answers the clients. |
+| 1 | No answers. Clients keep their addresses until the leases expire. DNS continues. |
 
-Configure exactly three Linux/SQLite nodes. Two voters must be reachable to
-allocate or renew; losing one voter permits an election, while losing two
-stops successful DHCP replies until quorum returns. Every node needs its own
-persistent data directory and fixed server-facing interface addresses, including
-each directly served client link. A relay-only scope can use an off-subnet
-local server address. Relay
-forwarding must reach all three servers. A replacement leader uses its own
-server identifier: a client whose original server is down reaches it at T2
-rebinding. Existing leases remain usable until their expiry. This does not
-require a shared VIP and does not replicate DNS configuration objects.
+Failover does not copy other kudurru data, such as zones and lists. For that, use a [SQLite cluster](sqlite-cluster.md).
 
-1. Provision interfaces, UDP 67 access and the [required capabilities](dhcp-host.md#network-and-privileges) on
-   all nodes. Permit a chosen TCP peer port between the three nodes, such as
-   7447. Keep host clocks synchronized and monitor clock health; forward clock
-   jumps can prematurely expire leases even when replicas agree.
-2. Create the same scope names, subnets, relay trust, conflict-detection settings
-   and initial options on all three dashboards. Each scope's interface and
-   server IP are local to that node. Keep DHCP disabled until setup is complete.
-3. Open **Automatic failover → Configure failover**. Set the same cluster ID
-   and three voter IDs/advertised peer addresses everywhere, and select this
-   node's distinct ID and listen address. For every scope, enter all three
-   server addresses, with exactly the same mapping on every node. Those
-   addresses are excluded from allocations. An optional dashboard URL is only
-   a navigation reference; replication and forwarded management use peer TCP.
-4. Choose credentials: the same existing `KUDURRU_ENCRYPTION_KEY` on every host
-   derives authenticated peer certificates, or provide CA, certificate and
-   private-key file paths on each host. Explicit certificates need both client
-   and server authentication EKUs, CN equal to the voter ID, and a SAN matching
-   the advertised peer host. Provision secrets outside the browser; the UI
-   stores paths only. All three TLS paths are required together.
-5. Select **Bootstrap this new cluster** on the alphabetically first voter
-   only. That is the only node allowed to adopt existing standalone leases.
-   Other voters must have empty lease state or their own existing state from
-   this same cluster. Never copy another node's directory or bootstrap an
-   independent cluster to recover from loss of quorum.
-6. Save failover and enabled state for restart on each node, then restart all
-   three. The dashboard reports voter role, leader, quorum readiness, applied
-   and committed indexes. No DHCP reply succeeds before the initial seed is
-   committed by a majority. Verify acquisition and renewals, then stop one
-   voter and verify the remaining majority elects/retains a serving leader.
+**Before you start**
 
-For file-managed deployment, the same fields live under `dhcp.failover`.
-This example names the first node; the other two change `nodeID`,
-`listenAddress`, their local scope interface/server IP, and set `bootstrap: false`:
+- You need exactly three nodes, each with its own data directory and the [host permissions](dhcp.md#network-and-privileges).
+- Each node needs its own fixed address on each client network.
+- A relay must send to all three nodes.
+- The nodes need a free TCP port between them, for example 7447.
+- The clocks must agree. If a clock jumps forward, leases can expire too early.
+
+CAUTION: Do not copy the data directory of one node to a different node.
+
+## Set up failover
+
+1. Create the same scopes on all three dashboards. Only the interface and the server address are different. Keep DHCP off.
+2. Open **DHCP** > **Scopes** and click **Configure failover** on each node.
+3. Turn on **Automatic failover**.
+4. Enter the same **Failover cluster ID**, the same three voters and their addresses on all nodes.
+5. Enter the ID of the node in **This node ID**, and its listener in **Peer listen address**.
+6. Enter the three server addresses of each scope, the same on all nodes. kudurru does not assign them to clients.
+7. Select the **Peer credentials** (see below).
+8. Turn on **Bootstrap this new cluster** only on the voter with the first ID in alphabetical order.
+9. Click **Save failover for restart**, then turn on **Enable DHCP after restart**.
+10. Restart all three nodes.
+
+CAUTION: Only the first voter can have leases before the start. The other two must be empty.
+Never turn on the bootstrap to repair a cluster. This can make a second cluster that gives out the same addresses.
+
+| Peer credentials | What you need |
+|---|---|
+| **Existing cluster encryption key** | The same `KUDURRU_ENCRYPTION_KEY` on all nodes |
+| **Certificate files on this node** | The paths of a CA, a certificate and a key on each node. The common name is the voter ID, and the alternative name is the peer host. The certificate must permit client and server use. |
+
+### Check the result
+
+1. Open **DHCP** > **Scopes**. One node shows **Leader has quorum**, and the others show **Replica follows the leader**.
+2. Renew the lease of a test client.
+3. Stop one node, then renew the lease again.
+
+If the server of a client stops, the client can wait until its lease is almost over before it asks a different node.
+
+## Use a configuration file
+
+The same settings in the file of the first node:
 
 ```yaml
 dhcp:
@@ -63,9 +67,7 @@ dhcp:
     bootstrap: true
 ```
 
-Repeat the mapping on all replicas of a scope (or the legacy flat `dhcp`
-scope), using that scope's server addresses. Different scopes can use different
-mappings:
+On the other nodes, change `nodeID`, `listenAddress` if necessary, and set `bootstrap: false`. Add this list to each scope, the same on all nodes:
 
 ```yaml
 failoverServers:
@@ -74,48 +76,38 @@ failoverServers:
   - {nodeID: stone-3, address: 192.0.2.4}
 ```
 
-These are fragments of the complete setup above, not standalone configurations.
-Use `management: api` for replicated live network-option and reservation edits.
-Adopt file-managed scopes before initializing failover if you want that live
-UI ownership; an established file-managed cluster cannot change management mode
-in place.
-Mutations made through any healthy node's API forward to the current leader and
-wait for the connected node's committed SQLite state before reporting success.
-A timed-out write may still commit; reload current state and its revision before
-retrying. Pool ownership is never delegated to independent local callbacks. DNS answers
-on followers use their last committed snapshots, so a disconnected follower
-may serve a previous lease name until expiry or catch-up.
+Use `management: api` in the scopes to change options and reservations in the dashboard. You cannot change this value after the first start.
 
-Once a cluster identity exists, the UI freezes shared scope registry/topology,
-voter IDs/addresses, cluster ID and per-scope server mappings. Change network
-options and reservations through the live scope editors; imports also replicate.
-Local interface, peer listen/TLS references and node enable/disable may be saved
-for restart. Stop a voter by disabling DHCP while retaining failover settings.
-Deleting failover settings does not convert an established replica into a
-standalone allocator. Enabling failover on the initial bootstrap can apply its
-staged seed once; other node-local setup tokens cannot overwrite cluster state.
+## Change settings later
 
-Preserve the entire `dhcp-raft` directory, including `identity.json`, Bolt log
-and snapshots, with the lease databases and setup registry. Restart an intact
-failed node with the same identity and reachable peer address; it replays logs
-or receives a snapshot. If its SQLite apply failed, correct the storage problem
-before restarting it. The failed replica stops voting; the remaining two can
-continue. A node with lost Raft state and a persisted initialized identity
-refuses automatic bootstrap. Do not erase that guard.
+| Change | How |
+|---|---|
+| Options, reservations and lease imports | On the dashboard of any node. They need two nodes that work. |
+| Interface, listener and certificates | On the node, then restart it |
+| Scopes, subnets, voters, addresses and the cluster ID | You cannot change these. Make a new cluster (see below). |
 
-A successful peer connection or heartbeat does not prove state has caught up.
-After a sustained outage, the current Raft implementation can wait up to 10.24
-seconds between log-replication attempts; snapshot transfer and durable apply
-take additional time. The individual command timeout is not a voter-recovery
-deadline. Verify applied/committed indexes and retained lease state before
-declaring the restarted voter synchronized.
+If a change ends with a timeout, it can be complete. Load the page again before you repeat it.
+To stop one node, turn off **Enable DHCP after restart** and restart it. Keep its failover settings.
 
-Changing shared topology or voter identity requires a coordinated migration:
-stop all old allocators, retain complete backups and export current leases,
-prepare compatible scopes on fresh directories with a new cluster ID, and
-start the sole bootstrap and two empty voters with DHCP client ingress blocked.
-Wait for quorum, import ownership through the live API, and verify committed
-state on all replicas before exposing DHCP traffic. Imports require quorum. Preserve every live allocation/quarantine, reservation and network
-option; use a nonoverlapping pool or drain leases when topology is incompatible.
-Never start old and migrated clusters against the same clients. There is no
-online membership-reconfiguration or force-new-cluster recovery endpoint.
+## Repair a node
+
+Keep the full data directory, with `dhcp-raft`. To repair a node, correct the cause, for example a full disk, and restart it with the same ID and address.
+It copies the missing data from the leader. This can take some seconds or longer.
+
+Compare **Applied / committed index** with the leader. The node is ready when the values agree.
+
+If a node lost `dhcp-raft`, it refuses to start as a new cluster. Do not remove this protection.
+
+## Make a new cluster
+
+To change scopes, subnets or voters:
+
+1. Export the leases, and save the options and reservations.
+2. Stop all three nodes. Keep a copy of each data directory. It also contains zones, lists and settings.
+3. Set up failover again with new data directories and a new cluster ID. Keep DHCP clients away from the nodes.
+4. Restore your other objects from a [backup](../guide/maintenance.md). Wait until the leader has quorum, then import the leases.
+5. Check the leases and reservations on all three nodes, then let the clients connect.
+
+If the new subnets do not agree with the old leases, wait until the leases expire or use a different pool.
+
+CAUTION: Never run the old and the new cluster for the same clients.

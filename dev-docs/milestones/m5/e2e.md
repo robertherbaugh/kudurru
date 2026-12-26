@@ -5,7 +5,7 @@ dev-docs/design-record.md §13.1 M5 ("e2e (BIND secondary, dex, kind,
 apiserver-outage, 2-VM VRRP), fuzz corpus") and §12 (`make e2e`) as far as
 one Linux host allows: no Docker, no kind, no second VM. Production code is
 unchanged. Every bug the tests exposed has a failing test, is skipped with
-the bug id, and has a row in [followups.md](../../followups.md#end-to-end-and-fuzzing-docsm5e2emd).
+the bug id, and has a row in [followups.md](../../followups.md#end-to-end-and-fuzzing-dev-docsmilestonesm5e2emd).
 
 Files: `internal/testutil/kudurrutest` (new), `test/e2e`, `test/interop`,
 `test/fuzz` (new), `hack/fuzz.sh` (new), `Makefile` (`e2e`, `interop`,

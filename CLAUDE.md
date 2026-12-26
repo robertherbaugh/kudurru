@@ -16,7 +16,12 @@
   [license-server/AGENTS.md](license-server/AGENTS.md) first. Its UI uses the
   same Astryx rules (look components up with
   `cd license-server && bun run astryx -- component <Name> --dense`).
-- How it works today, with diagrams: docs/architecture/ (keep its pages and
-  diagrams in step with the code when you change a flow it shows).
+- Documentation (`docs/`, `docs-site/content/`): read
+  [dev-docs/docs-style.md](dev-docs/docs-style.md) first (ASD-STE100, page types,
+  one place per fact). `docs-site/data/nav.yaml` decides where a page appears.
+  Run `make docs-lint` and `make docs-site` after a change.
+- How it works today, with diagrams: docs/architecture/ has short pages for
+  readers, dev-docs/architecture/ has the engineering detail (keep both in
+  step with the code when you change a flow they show).
 - Everything else: dev-docs/design-record.md (design record and decision log),
   CONTRIBUTING.md, dev-docs/followups.md.

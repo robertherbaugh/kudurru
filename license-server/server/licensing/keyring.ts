@@ -37,7 +37,7 @@ export const TEST_PUBLIC_KEYS: ReadonlySet<string> = new Set([
   'U4zIMjYUZxXpE/hVbH7K+rohQ2fo+l8AajHDJVlVm4g=',
 ]);
 
-/** The kids of production signing keys (docs/architecture/licensing.md: kudurru-YYYY-N). */
+/** The kids of production signing keys (dev-docs/architecture/licensing.md: kudurru-YYYY-N). */
 const PRODUCTION_KID = /^kudurru-\d{4}-\d+$/;
 
 /** Whether a kid names a test key (refused outside dev mode). */

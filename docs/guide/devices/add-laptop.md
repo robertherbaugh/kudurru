@@ -65,8 +65,8 @@ The installation does not change the DNS of the laptop. That starts with the nex
 5. Compare the address with the address of your node.
 6. Type `y` and press Enter.
 
-On Windows the dialog has the button **Copy link**. Then click the kudurru icon
-near the clock and select **Connect to a server…**.
+On Windows the dialog has the button **Copy link**. Then open **Kudurru Agent** in
+the Start menu. Click its icon near the clock and select **Connect to a server…**.
 
 ![The second page of the dialog. It shows the download link, the command to copy and the laptop as Protected.](../images/device-added.png)
 

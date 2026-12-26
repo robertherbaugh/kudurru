@@ -1,30 +1,36 @@
-# Enterprise custom branding
+# Custom branding
 
-In v0.2, an Enterprise license can customize the dashboard, sign-in page and
-block page. Personal, Business and Trial keys use the built-in kudurru brand,
-including keys with an unrestricted feature list. An Enterprise key with a
-restricted feature list must include `branding`.
+Show the name, the logos and the color of your organization on the dashboard, the sign-in page and the block page.
 
-Open **Settings → Branding** as an administrator with `settings.write`:
+## Before you start
 
-1. Enter an organization name (up to 80 characters).
-2. Upload light and dark PNG logos. One uploaded logo can serve both modes.
-3. Optionally upload a PNG browser favicon and choose a `#RRGGBB` accent color.
-4. Save. Changes are cluster settings and become visible after publication.
+- You need an Enterprise license key. If the key has a list of features, the list must include `branding`. Other keys always show the kudurru brand.
+- You need the permission `settings.write`.
+- On a SQLite cluster, a follower sends the change to its primary. On nodes with `cluster.role: static`, you cannot change the branding in the dashboard.
 
-Images must be static PNG files, at most 64 KiB each. Logos can be up to
-1024 × 1024 pixels and favicons up to 256 × 256 pixels. The editor preserves
-aspect ratios. Remote image URLs, SVG, animated PNG and custom CSS are not
-supported. Logo files stay in the cluster configuration; browsers do not fetch
-them from a third party. Choose artwork readable on both light and dark surfaces.
+## Set the branding
 
-The accent derives readable text and interaction colors from your chosen color.
-It preserves each user's selected theme, color mode and contrast setting, and
-keeps DNS status colors unchanged. The favicon applies to browser tabs; installed
-application manifests and apple-touch icons retain the shipped identity.
+1. Open **Settings** > **Branding**.
+2. Enter the name of the organization.
+3. Upload a light and a dark logo. If you upload only one, kudurru uses it for both modes.
+4. If you want, upload a browser icon and enter an accent color.
+5. Save the changes.
 
-Empty fields restore their defaults. File/environment-managed settings remain
-read-only where applicable. The API uses the same cluster settings route:
+The dashboard shows the new brand after some seconds. A restart is not necessary.
+
+| Item | Limit |
+|---|---|
+| Name | 80 characters |
+| Logo | PNG, 64 KiB, 1024 × 1024 pixels |
+| Browser icon | PNG, 64 KiB, 256 × 256 pixels |
+| Accent color | `#RRGGBB` |
+
+kudurru does not accept SVG files, animated PNG files, custom CSS or the URL of an image.
+It calculates text colors that you can read from the accent color. The colors of the DNS status do not change.
+
+## Use the API
+
+Send the same values to `PATCH /api/v1/settings`:
 
 ```json
 {
@@ -35,14 +41,9 @@ read-only where applicable. The API uses the same cluster settings route:
 }
 ```
 
-Send this JSON to `PATCH /api/v1/settings` with an authorized credential. Image
-settings `logoLight`, `logoDark` and `favicon` accept canonical
-`data:image/png;base64,...` values within the same limits. No restart is required.
-On SQLite the current primary admits the write; followers do not forward it yet.
+`logoLight`, `logoDark` and `favicon` accept a `data:image/png;base64,...` value. An empty value gives the default back.
 
-The existing technical grace period applies. When Enterprise entitlement ends,
-the default kudurru presentation returns and saved branding remains available
-for reactivation. A missing/unavailable public branding response also falls back
-to defaults. Dashboard clients recheck periodically and on focus, and stop using
-an enabled response at its original deadline. License changes never interrupt
-DNS answering or the basic block page.
+## When the license ends
+
+After the 30-day grace period, the kudurru brand returns. kudurru keeps your branding for a new key.
+DNS answers and the block page continue to work.

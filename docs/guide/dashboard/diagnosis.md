@@ -1,35 +1,35 @@
 # Repair a reported problem
 
-**Before you start**
+kudurru checks its own configuration and shows a message for each problem.
 
-- You need the `viewer` role or a higher role to read messages.
-- You need permission to change the affected object or its source configuration.
+**Before you start:** The role Viewer can read the messages. To repair an object, you need a role that can change it.
 
-## Follow a diagnostic message
+## Repair a problem
 
 1. Open **System** > **Diagnosis**, or click the message badge in the top bar.
-2. Read the message level and code.
-3. Read the description and any repair hint.
-4. Open the affected object with the message's link.
-5. Correct the cause at the object's configuration source.
-6. Return to **Diagnosis** after the node checks again.
+2. Read the message and its hint.
+3. Click the link to open the object.
+4. Correct the cause.
 
 ![Diagnosis with an invalid entry error, an unreachable list warning and a policy priority notice.](../images/diagnosis.png)
 
-*Figure 1. Each message identifies the problem and the affected object.*
+*Figure 1. Each message has a level, a code and a link to the object.*
 
-| Example code | Action |
+| Level | Meaning |
 |---|---|
-| `InvalidEntries` | Open the list source and correct the named invalid line |
-| `ListUnreachable` | Check the source URL and network access from the node, then refresh the list |
-| `PriorityTie` | Give matching policies different priorities |
+| **error** | Something does not work. Repair it now. |
+| **warning** | Something works, but not as you want. |
+| **info** | A notice. Read it. |
 
-An **error** means something does not work. A **warning** needs investigation.
-An **info** message provides context.
-Messages disappear when their cause disappears; dismissing a browser notice does not repair the configuration.
+These codes are frequent:
+
+| Code | Cause | Action |
+|---|---|---|
+| `InvalidEntries` | A list has a line that is not a valid entry | Open the list and correct the line |
+| `ListUnreachable` | The last download of a list failed. kudurru uses the copy from before. | Check that the node can reach the URL. Then refresh the list. |
+| `PriorityTie` | Two policies for the same clients have the same priority | Give one policy a higher priority |
 
 ## Check the result
 
-The message disappears after the correction and the next check.
-Test the affected DNS behavior with [Tools](tools.md).
-Use the [troubleshooting reference](../admin/12-troubleshooting.md) if the cause remains unclear.
+The message goes away after the next check.
+If you do not find the cause, use [Troubleshooting](../troubleshooting.md).

@@ -1,49 +1,60 @@
-# Test DNS and run health checks
+# Test DNS and run checks
 
-**Before you start**
+See what kudurru does with a name for one client, remove an answer from the cache and check the node.
 
-- You need the `operator` or `admin` role for these operations.
-- You need a DNS name and, for client rules, the client's address.
+**Before you start:** The role Viewer can use the query tool and the checks. To flush the cache, you need Operator or Admin.
 
-## Query as a client
+## Test a name
 
 1. Open **System** > **Tools**.
-2. Enter a DNS name in **Name** under **Query (dig)**.
-3. Select **Type** and **Transport**.
-4. Enter the client's address in **As client**.
+2. Enter the name in **Name** in the section **Query (dig)**.
+3. Select the **Type**, for example `A`.
+4. Enter the address of the client in **As client**.
 5. Click **Query**.
-6. Read the status, answer, node and upstream.
 
 ![Tools with a completed Query (dig) result and its answer records.](../images/tools-query.png)
 
-*Figure 1. As client tests the groups and policies for that address.*
+*Figure 1. The result shows the status, the answer and the upstream.*
 
-The tool uses the DNS pipeline without sending through the network listener.
-A successful result does not prove that clients can reach port 53.
-Select **DNSSEC (DO bit)** when you need DNSSEC data in the answer.
+kudurru uses the groups and policies of the address in **As client**.
+If a list blocked the name, the result shows **Matched list** and **Rule**.
 
-## Remove a cached answer
+The tool does not use the network. It cannot show that a client can reach port 53.
+To test that, run `nslookup example.com` on the client.
 
-1. Enter the affected name under **Response cache**.
+On the command line, use:
+
+```sh
+kudurru query ads.example.net --client 192.168.1.23
+```
+
+## Remove an answer from the cache
+
+1. Enter the name in the section **Response cache**.
 2. Click **Flush name**.
-3. Repeat the query from the real client.
 
-An empty name changes the action to **Flush all**.
-The client's own DNS cache can also retain an old answer.
+If you leave the field empty, the button is **Flush all** and removes all answers.
+**Flush name** does not remove the names below it.
+In a cluster, this clears only the node that serves your dashboard. The client also has its own cache.
 
-## Run checks
+## Run the checks
 
-1. Click **Run checks** under **Doctor**.
-2. Read each `ok`, `warn` or `FAIL` result.
-3. Correct the reported problem.
-4. Click **Run checks** again.
+1. Click **Run checks** in the section **Doctor**.
+2. Read the lines with `[warn]` or `[FAIL]`.
+3. Correct the problem and click **Run again**.
 
-These checks cover what the API can inspect. `kudurru doctor` on the host
-also checks ports, file permissions and the data directory.
-For configuration migration, use [Import configuration](import.md).
-The export links download objects; use [host backups](../admin/11-maintenance.md#back-up) for full recovery.
+![The tools Response cache and Doctor, and the section Import objects. The Doctor shows the message Some checks failed and a list of checks.](../images/tools-doctor.png)
 
-## Check the result
+*Figure 2. The result of the checks.*
 
-The query gives the expected answer and relevant health checks pass.
-Run `nslookup example.com` from the client to verify the actual network path.
+On the host, `kudurru doctor` also checks the ports, the file permissions and the data directory.
+
+## Import and export objects
+
+**Import objects** creates or changes objects from YAML or JSON, the same as `kudurru apply`.
+kudurru refuses an object that a file, Kubernetes or an integration owns.
+
+**Backup and export** downloads the objects as JSON files and each zone as a BIND file.
+These files are not a full backup. Use [Back up](../maintenance.md#back-up) for that.
+
+To move from Pi-hole or Technitium, read [Import from another DNS server](import.md).

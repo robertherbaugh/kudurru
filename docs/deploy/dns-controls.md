@@ -1,52 +1,55 @@
-# Global DNS controls
+# Client and query limits
 
-Use `control.allowedNetworks` to limit client networks and
-`control.blockedQTypes` to refuse DNS query types. Both are cluster settings,
-available through the generic settings API, CLI and dashboard. Changes apply
-without restarting. Empty lists preserve unrestricted defaults:
+Two cluster settings control which clients can send queries, and which query types kudurru answers.
+Both lists are empty by default, and then kudurru has no limits. Changes apply without a restart.
+
+You need the `admin` role.
 
 ```yaml
 control:
-  allowedNetworks: [192.0.2.0/24, "2001:db8::/32"]
+  allowedNetworks: [192.168.1.0/24, "fd00::/64"]
   blockedQTypes: [HINFO, TYPE65280]
 ```
 
-The network list accepts at most 1024 IPv4 or IPv6 CIDRs. Host bits are masked.
-IPv4-mapped IPv6 prefixes with at least 96 prefix bits are interpreted as IPv4;
-shorter mapped prefixes are rejected because they do not describe only IPv4.
-Client addresses are unmapped before comparison. Loopback clients always pass
-the network check, preserving local tools and health checks. They still obey
-the blocked-type list. A [managed device](devices.md) with a valid credential passes
-the network check from every address, so the list names the networks that may ask without
-a credential; the blocked-type list applies to devices too.
+| Setting | Value |
+|---|---|
+| `control.allowedNetworks` | 1,024 IPv4 or IPv6 networks at most |
+| `control.blockedQTypes` | 256 types at most, as a name or as `TYPE1` to `TYPE65535` |
 
-The type list accepts at most 256 case-insensitive DNS mnemonics or explicit
-`TYPE1` through `TYPE65535` names, including private types. Unknown mnemonics,
-type zero, bare numbers and out-of-range values are rejected. Invalid settings
-are rejected before adoption; an invalid file reload keeps the last valid rules.
+CAUTION: When the first network is in the list, all clients in other networks lose DNS.
+Add every client network, also those of VPN and IPv6 clients, in one change.
 
-Controls run after ingress and identification and before local records,
-rewrites, raw-cache hits and upstream answers. Ingress keeps its existing
-special-query and malformed-message behavior. The control stage silently drops
-malformed queries. Other denied queries receive REFUSED (`refused_acl`), with
-EDE 18 (Prohibited) when the request has EDNS. DNS64's additional A lookup and
-rewrite dependencies obey the same controls; an allowed AAAA request cannot
-synthesize an answer from a prohibited A lookup. Blocking a transfer type also
-prevents that type from reaching authoritative handling. These rules complement
-zone permissions and ad blocking; they do not grant write or transfer authority.
+## Change the limits
 
-For example, send a JSON merge patch to `PATCH /api/v1/settings`:
+In the dashboard, open **System** > **Settings** > **Expert** > **DNS controls**. Or use the command:
 
-```json
-{"control":{"allowedNetworks":["192.0.2.0/24"],"blockedQTypes":["HINFO"]}}
+```sh
+kudurru settings set control.allowedNetworks=192.168.1.0/24,fd00::/64
+kudurru settings set control.blockedQTypes=HINFO
 ```
 
-SQLite stores the accepted settings in the canonical singleton. The background
-complete publisher prepares the replacement; persistence acknowledgment can
-precede its publication. Kubernetes uses the existing settings
-ConfigMap/file ownership path. Each request retains the exact immutable rules
-it captured, including synchronous subqueries; a request already in flight
-does not adopt replacement rules. Fresh requests see the new complete view.
-The local edge resolver cache is invalidated on changes. Independently managed
-remote edges need their own cache invalidation or TTL expiry; keep their packet
-caches disabled when policy isolation is not established.
+To remove a limit, put `-` after the key:
+
+```sh
+kudurru settings set control.allowedNetworks- control.blockedQTypes-
+```
+
+## What clients get
+
+A client outside the networks, or with a blocked type, gets `REFUSED`. If the query has EDNS, the answer has the extended error `18 (Prohibited)`.
+The query log shows the status `refused_acl`.
+
+- Clients on the node itself (loopback) are always in the permitted networks. So is a [managed device](devices.md) with a correct credential, on each network. The blocked types apply to them too.
+- The limits apply before zones, rewrites, the cache and upstreams.
+- If you block type A, kudurru also cannot make DNS64 answers.
+- The limits do not replace the access rules of a [zone](../guide/dashboard/zones.md#create-a-primary-zone).
+
+If a separate cache or DNS edge is in front of kudurru, it can continue to answer from its cache until the TTL ends.
+
+## Check the result
+
+```sh
+dig @192.168.1.2 example.com HINFO
+```
+
+The answer has the status `REFUSED`.

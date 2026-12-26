@@ -1,36 +1,21 @@
-# Learn kudurru
+# Guides
 
-Start with one task. Each walkthrough tells you what you need, what to click,
-and how to check the result. The screenshots show demo data.
+Each guide helps you do one task and shows you how to check the result.
+If kudurru does not run yet, start with [First steps](first-steps/README.md).
+To see how groups, policies and lists work together, read [How kudurru decides](concepts.md).
 
-Looking at a particular screen? Use [Use each dashboard page](dashboard/README.md)
-to find instructions for every navigation page and its detail pages.
+<!-- github -->
 
-## New to kudurru?
-
-Follow [First steps](first-steps/README.md) to start a node, sign in,
-connect a client and read its first queries. Start with one test client
-before you change the network.
-
-## What do you want to do?
-
-| Task | Guide |
+| Group | Guides |
 |---|---|
-| Start using the app | [First steps](first-steps/README.md) |
-| Learn a dashboard page | [Page-by-page guide](dashboard/README.md) |
-| Block ads or fix a blocked site | [Filtering](filtering/README.md) |
-| Keep your filtering on a laptop away from home | [Laptops](devices/README.md) |
-| Set up DHCP and reserve addresses | [DHCP setup](dhcp/README.md) |
-| Set up Kubernetes DHCP with a router relay | [Kubernetes DHCP walkthrough](dhcp/kubernetes/README.md) |
-| Give a device a local DNS name | [Local DNS](local-dns/README.md) |
-| Understand the block page or request access | [Use a network with kudurru](user-guide.md) |
+| See what happens | [Find a dashboard page](dashboard/README.md), [query log](dashboard/query-log.md), [tools](dashboard/tools.md), [diagnosis](dashboard/diagnosis.md) |
+| Filter | [Block lists](dashboard/lists.md), [allow or deny a domain](dashboard/domains.md), [access requests](dashboard/requests.md) |
+| Clients and policies | [Client groups](dashboard/groups.md), [clients](dashboard/clients.md), [policies](dashboard/policies.md) |
+| Laptops with the agent | [Add a laptop](devices/README.md), [devices](dashboard/devices.md), [many laptops](../deploy/devices-fleet.md), [the agent](../deploy/device-agent.md) |
+| Zones and records | [Create a local name](local-dns/create-name.md), [zones and records](dashboard/zones.md) |
+| Upstreams and DNSSEC | [Upstreams](dashboard/upstreams.md), [DNSSEC validation](../deploy/dnssec-validation.md) |
+| DHCP | [Set up on Linux](dhcp/README.md), [set up on Kubernetes](dhcp/kubernetes/README.md) |
+| People and access | [Your account and tokens](dashboard/access.md), [users and sign-in](dashboard/identity.md), [audit log](dashboard/audit.md) |
+| Integrations | [Cloudflare, UniFi and webhooks](../deploy/integrations.md) |
 
-## Look up a feature
-
-The [administrator reference](admin/README.md) covers each dashboard page,
-permissions, maintenance and the command line.
-Use the [deployment guides](../deploy/README.md) for Docker, Kubernetes and high availability.
-The [architecture tour](../architecture/README.md) explains how kudurru works.
-
-This guide describes v0.2.0 ("clay copies"). See the [changelog](../../CHANGELOG.md)
-for release changes. Contributors can read the [writing rules](style.md).
+<!-- /github -->

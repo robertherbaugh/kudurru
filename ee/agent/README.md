@@ -5,7 +5,7 @@ The specification is [dev-docs/device-agent.md](../../dev-docs/device-agent.md),
 sections 5 (protocol) and 11 to 16. The
 [enterprise license notice](../LICENSE.md) governs this directory. How server and
 agent work together, with diagrams, is in
-[docs/architecture/devices.md](../../docs/architecture/devices.md); how to run it is in
+[dev-docs/architecture/devices.md](../../dev-docs/architecture/devices.md); how to run it is in
 [docs/deploy/devices.md](../../docs/deploy/devices.md).
 
 ## Installation from an archive

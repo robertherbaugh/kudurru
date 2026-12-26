@@ -1,6 +1,6 @@
 # Contributing to kudurru
 
-Thank you for helping build kudurru. This file covers the rules that are easy to get wrong; how the code fits together is in the [architecture tour](docs/architecture/README.md), and the design and its decision log are in the [design record](dev-docs/design-record.md).
+Thank you for helping build kudurru. This file covers the rules that are easy to get wrong; how the code fits together is in the [architecture notes](dev-docs/architecture/README.md), and the design and its decision log are in the [design record](dev-docs/design-record.md).
 
 ## Licensing rule (read this first)
 
@@ -83,7 +83,7 @@ failure. On code changes, the required `sinks` CI job uses this flag
 with digest-pinned ClickHouse 25.8 and Loki 3.7.9 and reports the actual
 server versions. If either server is unavailable, the job and `ci-ok` fail.
 
-[Managed devices and the Kudurru Agent](docs/architecture/devices.md) have two sides,
+[Managed devices and the Kudurru Agent](dev-docs/architecture/devices.md) have two sides,
 and a change of the protocol needs both. The specification is
 [dev-docs/device-agent.md](dev-docs/device-agent.md); code cites its sections.
 

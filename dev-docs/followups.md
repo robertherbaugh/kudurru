@@ -61,7 +61,7 @@ projection or the envelope format. Evidence: `TestCompilerSummarizesRefusedViews
 `TestRunServeSQLiteReadPartialViewRefusal`, and the namespaced editor test in
 `dashboard/src/components/RecordViews.test.tsx`.
 This does not change the SQLite takeover behavior, which is now documented in
-[Zones and transfers](../docs/architecture/zones.md#client-group-views-split-horizon).
+[Zones and transfers](architecture/zones.md#client-group-views-split-horizon).
 
 | Item | Source | Target |
 |---|---|---|
@@ -87,7 +87,7 @@ forest; a read-only import or permanent DC forwarder does not satisfy it.
 
 | Item | Source | Target |
 |---|---|---|
-| DHCPv4 deployment acceptance with the target router/relay hardware and systemd/container packaging ([procedure](../docs/deploy/dhcp-cutover.md)). Disconnected stock-dhcpcd lifecycle, relay and multi-subnet tests pass; production LAN acceptance remains operator-specific | D171–D179 | v0.1.0 deployment acceptance |
+| DHCPv4 deployment acceptance with the target router/relay hardware and systemd/container packaging ([procedure](../docs/deploy/dhcp-leases.md#first-cutover-and-acceptance)). Disconnected stock-dhcpcd lifecycle, relay and multi-subnet tests pass; production LAN acceptance remains operator-specific | D171–D179 | v0.1.0 deployment acceptance |
 | DHCPv6 protocol coverage and coordinated IPv6 ownership | D176; explicitly excluded by project owner from this DHCPv4 expansion | beyond this DHCPv4 pass |
 | Previous-hour query-log counts (#122): `63004b9c` fixed live reads. `TestDirtyHourReadsFinerTiers`, `TestSummaryLateWritesIntoPreviousHour` (after a minute flush) and `TestClusterStatsMergeAtHourBoundary` (HH:00:00 and HH:00:30) fail with that read fix reverted. The restart gap is covered by `TestDirtyHourSurvivesRestart` (fails on `ce3ab6e2`) and `TestStoppedSourceHourBoundaryDirtyCursor`. Persisted dirty hours keep summary and client counts aligned with query facts until maintenance rebuilds them. | PR #75; `63004b9c`; #122 | Implemented; see #122 for verification |
 | Lazy-DFA regex engine integrated (F20d, D293). Open: regex-1000 p99 stays adverse and the original relative benchmark gate exits 1; corpus and scale qualification stays in G23 | blocking spike; F20d | v0.2 |
@@ -113,7 +113,7 @@ managed root anchors row below.
 |---|---|---|
 | Login lockouts: shared counters on Kubernetes (D304, D310) and complete SQLite (D305–D309); a follower forwards local login (D363), sign-out and own sessions (D368). Open: OIDC, browser and device logins on followers, and F46's final gates | dev-docs/milestones/m3/auth.md; F46 | v0.2 |
 | A full security section still costs about 7 s of preparation under `-race` on an idle host (12 to 16 s with six busy CPUs) against the 30 s bound. Each preparation still validates once with each of three configurations (Store, serving schema, generic capture; D423), and concurrent readers of a new generation (publisher, acquisition, primary driver) each read and validate their own image. Further cuts need an owner decision: proving that one configuration's acceptance implies another's, or sharing one read between those readers | D420, D422, D423 | after v0.2 |
-| On SQLite the idle timeout of a session does not slide: `IdleExpiresAt` is set at sign-in and nothing moves it, so a person who works in the dashboard is signed out after 30 minutes. D290 keeps issued deadlines when the settings change and says no more. Moving it needs a commit of the session record, at most one a minute, and on a follower a forwarded one. The guide says how it is | `internal/auth/security/issue.go`, `external.go` | owner decision; next change of the sessions |
+| On SQLite the idle timeout of a session does not slide: `IdleExpiresAt` is set at sign-in and nothing moves it, so a person who works in the dashboard is signed out after 30 minutes. The help text of `auth.session.idleTimeout` ("Every request starts the time again") holds only for Kubernetes. D290 keeps issued deadlines when the settings change and says no more. Moving it needs a commit of the session record, at most one a minute, and on a follower a forwarded one. The pages about [access](../docs/architecture/access.md#sessions) and [your account](../docs/guide/dashboard/access.md) say how it is | `internal/auth/security/issue.go`, `external.go` | owner decision; next change of the sessions |
 
 ## Security (dev-docs/milestones/m5/security-v0.1-round.md)
 
@@ -150,6 +150,7 @@ never run is in 16.4 there, and what a person has to try on Windows and macOS is
 | The dialog of Windows Installer does not say why the agent refused, for example a missing removal code; the sentence is in the log only | device-agent.md 18 | before the agent leaves preview |
 | The client-ID rule of the edge reads the path without `pcall`. A DoH3 request without a `:path` field gets SERVFAIL and writes a warning each time. The device rule does it right | `luaClientIDTemplate` in `ee/edge/dnsdist/render.go` | next edge change |
 | Two `Device` documents with one name on a static node give no diagnosis. Two with one credential do (`DuplicateCredential`) | `internal/policy/device.go` | when somebody reports it |
+| After a change of the encryption key the server shows removal codes of the new key only. A laptop that has not been back since then accepts the code of the old key. The guide says to write the codes down first; the server could show both while the previous key is configured | `removalKey` in `ee/devices/devices.go`, docs/deploy/devices-maintenance.md | when somebody reports it |
 | No Grafana panels and no Prometheus alerts for the device metrics | `deploy/grafana`, `deploy/prometheus` | on request |
 | At most 100 browser enrollments wait at once, 5 per address. Somebody with many addresses can use them up; enrollment with a token still works. A flood of new connections, thousands per second, delays laptops that connect at that moment, and an agent closes an idle connection after 4 minutes; one that is connected keeps its place | device-agent.md 7.1, 5.9.2 | when somebody reports it |
 | On Linux the agent tells networks apart by the address and hardware address of the gateway, without the DHCP server that Windows and macOS add. Networks behind one virtual router address (VRRP) count as one | `identity` in `ee/agent/platform/oslinux/links.go` | when somebody reports it |

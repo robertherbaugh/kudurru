@@ -1,26 +1,56 @@
 ---
 title: kudurru
-description: "Set up your network, understand each DNS answer, and make kudurru your own. Short walkthroughs take you from your first sign-in to working DNS and DHCP."
+heading: kudurru documentation
+description: "kudurru is a DNS server for your network. It answers for your own zones, blocks unwanted names and assigns addresses. It runs as one container or on Kubernetes."
 actions:
-  - {label: Start the walkthrough, page: /guide/first-steps, primary: true}
-  - {label: Set up DHCP, page: /guide/dhcp}
-  - {label: Choose a deployment, page: /start}
-links:
-  - {page: /reference/configuration, text: "Every key of `kudurru.yaml`: type, default, scope, environment variable."}
-  - {page: /reference/crds, text: "`DNSZone`, `DNSRecordSet`, `BlockList`, `ClientGroup` and `Policy`, field by field."}
-  - {page: /reference/api, label: REST API reference, text: "The OpenAPI document, the endpoint index with permissions, and an API explorer."}
-  - {page: /reference/cli, text: "Every `kudurru` command and flag."}
-  - {page: /migrate, label: Migration guides, text: "Compare and migrate from Pi-hole, AdGuard Home, Technitium or Blocky."}
-  - {page: /architecture, label: Architecture, text: "How kudurru works inside, with a diagram for every flow: queries, policies, upstreams, the store, deployment shapes."}
+  - {label: First steps, page: /guide/first-steps, primary: true}
+  - {label: Choose a deployment, page: /deploy}
+paths:
+  - title: Do a task
+    text: Short guides for the dashboard and the command line.
+    links:
+      - {label: Add a block list, page: /guide/dashboard/lists}
+      - {label: Allow a blocked site, page: /guide/dashboard/domains}
+      - {label: Give a device a local name, page: /guide/local-dns/create-name}
+      - {label: Set up DHCP, page: /guide/dhcp}
+      - {label: All guides, page: /guide}
+  - title: Install
+    text: Start with one container. Add nodes later.
+    links:
+      - {label: Docker or a Linux package, page: /deploy/docker}
+      - {label: Kubernetes with Helm, page: /deploy/helm}
+      - {label: Three hosts with a virtual IP, page: /deploy/compose-ha}
+      - {label: SQLite cluster, page: /deploy/sqlite-cluster}
+      - {label: All deployments, page: /deploy}
+  - title: Move from another server
+    text: Bring your lists, clients and zones.
+    links:
+      - {label: Pi-hole, page: /migrate/pihole}
+      - {label: AdGuard Home, page: /migrate/adguard-home}
+      - {label: Technitium, page: /migrate/technitium}
+      - {label: Cutover and rollback, page: /migrate/cutover}
+  - title: Operate
+    text: Keep the service safe and find faults.
+    links:
+      - {label: Back up and restore, page: /guide/maintenance}
+      - {label: Upgrade, page: /deploy/upgrade}
+      - {label: Metrics and alerts, page: /deploy/monitoring}
+      - {label: Troubleshooting, page: /guide/troubleshooting}
+  - title: Look up
+    text: Generated from the code of this version.
+    links:
+      - {label: Commands, page: /reference/cli}
+      - {label: Settings, page: /reference/configuration}
+      - {label: Kubernetes objects, page: /reference/crds}
+      - {label: REST API, page: /reference/api}
+  - title: Understand
+    text: The design, the editions and the license.
+    links:
+      - {label: How kudurru works, page: /architecture}
+      - {label: What works where, page: /deploy/capabilities}
+      - {label: Enterprise, page: /enterprise}
+      - {label: Licensing, page: /project/licensing}
 ---
 
-## Version and access
-
-These guides describe **v0.2.0 ("clay copies")**. See the
-[changelog](/project/changelog/) for release details and known limitations.
-Screenshots use demo data; your names and addresses are different.
-
-The published documentation is available without a login.
-kudurru is source-available under the Community License; business and government
-production use needs a commercial agreement. Some features need a license key.
-See [Licensing](/project/licensing/) for eligibility and entitlements.
+These pages describe **v0.2.0**. The [changelog](/project/changelog/) lists the
+changes and the known limitations. Screenshots show demo data.

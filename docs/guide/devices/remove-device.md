@@ -9,7 +9,7 @@
 |---|---|
 | Stop using the agent on a laptop that you have | [Remove the agent](#remove-the-agent) |
 | Cut off a laptop that is lost, stolen or given away | [Revoke the device](#revoke-a-lost-laptop) |
-| Stop a laptop for some time | Click **Disable** on its page, and **Enable** later |
+| Stop a laptop for some time | Click **Disable** on its page, and **Enable** later. In a group with **Answer no names**, the laptop has no names in that time. |
 | Connect a laptop again after a new installation | [Reconnect it](#connect-the-same-laptop-again) |
 
 ## Remove the agent

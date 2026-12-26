@@ -9,7 +9,7 @@ differ, the code is right and this text has a mistake. The wire protocol in
 section 5 is the contract between the server and the agent, and a change of it
 needs a new format number (5.4). The decisions are rows D431 to D448 of the
 [design record](design-record.md#16-decision-log);
-[how it works](../docs/architecture/devices.md) has the diagrams.
+[how it works](architecture/devices.md) has the diagrams.
 
 In this document "the server" is a kudurru node or cluster that the owner
 runs, "the agent" is the program on a laptop or desktop, and "a device" is one
@@ -73,7 +73,7 @@ is enough. The administrator pastes it into the field on the **License** page an
 clicks **Save key**; it works at once, without a file or a restart (8.1). Without
 a key the Devices page says so and links there. A server that takes its key from
 an environment variable or a file keeps doing that
-([license guide](../docs/guide/admin/13-license.md)). Then:
+([license guide](../docs/guide/dashboard/license.md)). Then:
 
 | Step | Where | What the user does | What happens |
 |---|---|---|---|
@@ -1517,8 +1517,9 @@ nodes.
 `devices: [read, write, delete, enroll, approve, own]`. Viewer and zone-admin
 get `devices.own`; auditor `devices.read` and `devices.own`; operator
 `devices.*`; admin everything as today. A viewer does not get `devices.read`:
-the list names people's machines and addresses. `devices.own` does nothing
-until browser enrollment is on; the release notes mention the new grant.
+the list names people's machines and addresses. `devices.own` lists and removes
+the devices of the person; adding one with a code also needs browser enrollment.
+The release notes mention the new grant.
 
 Audit actions: `device.enroll` and `device.enroll-refused` (first per source
 prefix and hour, then counted; actor `device-token:<id>` or the principal),
@@ -2482,7 +2483,7 @@ Still open:
 ## Sources and existing seams
 
 - How it works today, with diagrams:
-  [managed devices](../docs/architecture/devices.md).
+  [managed devices](architecture/devices.md).
 - Agent and server packages: section 6.1 and 11.1.
 - Server: [`internal/deviceproto`](../internal/deviceproto),
   [`internal/devicecred`](../internal/devicecred),
@@ -2511,7 +2512,7 @@ Still open:
   [`internal/cluster/internalapi/credentials.go`](../internal/cluster/internalapi/credentials.go).
 - License: [LICENSING.md](../LICENSING.md),
   [`internal/license`](../internal/license/license.go),
-  [architecture](../docs/architecture/licensing.md),
+  [architecture](architecture/licensing.md),
   [license portal](../license-server/README.md).
 - Member commands and follower classes:
   [joining a cluster](../docs/deploy/sqlite-join.md),

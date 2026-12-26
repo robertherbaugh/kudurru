@@ -1,5 +1,5 @@
 // Command licensegen is the licensor's tool for kudurru license keys
-// (docs/architecture/licensing.md). It is not part of the kudurru binary.
+// (dev-docs/architecture/licensing.md). It is not part of the kudurru binary.
 //
 //	licensegen keygen -kid kudurru-2026-1 -dir .            writes <kid>.pub and <kid>.key
 //	licensegen sign -key <kid>.key -kid <kid> -licensee ... issues a key on stdout

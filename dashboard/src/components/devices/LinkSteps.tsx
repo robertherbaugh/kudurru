@@ -111,7 +111,7 @@ export function LinkSteps({ created, device, reach, renewal }: LinkStepsProps) {
         {system === 'windows' ? (
           <>
             <CopyText key="link" text={created.link} name="Link" label="Copy link" variant="primary" testId="device-link" />
-            <Text as="p">Then click the kudurru icon near the clock and choose “Connect to a server…”. It finds the copied link by itself and asks once.</Text>
+            <Text as="p">Then open “Kudurru Agent” in the Start menu, click its icon near the clock and choose “Connect to a server…”. It finds the copied link by itself and asks once.</Text>
           </>
         ) : (
           <>

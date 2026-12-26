@@ -1,15 +1,15 @@
 # Documentation
 
-The markdown in this folder is published to
-[docs.kudurru.io](https://docs.kudurru.io) by the Hugo site in
-[docs-site/](../docs-site/README.md). It reads the same on GitHub.
+The site [docs.kudurru.io](https://docs.kudurru.io) publishes the pages in this folder.
+You can also read them here. Each row is one tab of the site.
 
-| Folder | What it is |
+| Tab | Start here |
 |---|---|
-| [guide/](guide/README.md) | Short walkthroughs for first use, filtering, laptops, DHCP and local DNS; administrator reference |
-| [deploy/](deploy/README.md) | Deployment guides (Docker, Compose HA, Helm, kustomize, Postgres, DHCP, managed devices) and runbooks |
-| [architecture/](architecture/README.md) | The architecture tour: how kudurru works today, with diagrams |
-| [enterprise.md](enterprise.md) | kudurru Enterprise |
+| Get started | [First steps](guide/first-steps/README.md), [how kudurru decides](guide/concepts.md), [help for people on the network](guide/user-guide.md) |
+| Guides | [Guides by task](guide/README.md), [laptops with the agent](guide/devices/README.md) |
+| Deploy | [Deployment guides](deploy/README.md), [maintenance](guide/maintenance.md), [troubleshooting](guide/troubleshooting.md) |
+| Migrate | [Move from another DNS server](https://docs.kudurru.io/migrate/) |
+| Reference | [Command line](guide/command-line.md), [settings](../docs-site/content/reference/configuration.md), [how it works](architecture/README.md) |
 
-Notes for contributors (the design record, milestone reports, research)
-are in [dev-docs/](../dev-docs/README.md) and are not published.
+To change a page, read the [writing rules](../dev-docs/docs-style.md) first.
+The notes for contributors are in [dev-docs](../dev-docs/README.md). The site does not publish them.

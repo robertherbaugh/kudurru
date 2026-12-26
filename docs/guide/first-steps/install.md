@@ -1,21 +1,43 @@
 # Start a node
 
+Start one kudurru node in Docker. It keeps its data when you replace the container.
+
 **Before you start**
 
-- You need Docker and a fixed address for the host.
-- You need free UDP and TCP port 53, and TCP port 8080.
+- The host has a fixed IPv4 address outside the address pool of your DHCP server.
+- UDP and TCP port 53 and TCP port 8080 are free.
 
-## 1. Prepare the host
+<a id="prepare-the-host"></a>
 
-1. Give the host a fixed IPv4 address, outside the dynamic pool of your DHCP server.
-2. Check that no other DNS server uses port 53.
+## 1. Make port 53 free
 
-If `systemd-resolved` uses port 53, follow the
-[host preparation steps](../admin/02-install-and-sign-in.md#prepare-the-host).
+Find out if a program uses port 53:
+
+```sh
+sudo ss -lntup 'sport = :53'
+```
+
+If the output shows `systemd-resolved`, turn off its listener:
+
+1. Open `/etc/systemd/resolved.conf` in an editor.
+2. Set `DNSStubListener=no` in the section `[Resolve]`.
+3. Give the host a DNS configuration that does not use the listener:
+
+   ```sh
+   sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+   ```
+
+4. Restart the service:
+
+   ```sh
+   sudo systemctl restart systemd-resolved
+   ```
+
+<a id="start-kudurru"></a>
 
 ## 2. Start kudurru
 
-1. Create a directory and the secret files:
+1. Create the encryption key and the first password:
 
    ```sh
    mkdir -p kudurru/secrets && cd kudurru
@@ -35,19 +57,21 @@ If `systemd-resolved` uses port 53, follow the
      ghcr.io/robertherbaugh/kudurru:0.2.0 serve
    ```
 
-3. Keep a safe copy of both secret files.
+3. Copy `secrets/encryption_key` to a safe place.
 
-`dns1` is the name of the node. You can use a different name. To
-[filter laptops away from home](../devices/README.md) too, you open one more port later.
+CAUTION: Do not lose or replace the encryption key. Without it, kudurru cannot read its stored secrets.
 
-The volume `kudurru-data` keeps the configuration and logs between restarts.
-The encryption key protects stored secrets. Keep it with your backups.
+The volume `kudurru-data` keeps the configuration and the logs when you replace the container.
+`dns1` is the name of the node. You can use a different name.
+
+NOTE: To [filter a laptop away from home](../devices/README.md) too, you open one more port later.
 
 ## Check the result
 
-Run `docker ps --filter name=kudurru`. The container appears with a status of `Up`.
-Open `https://<host>:8080/`, with the host address in place of `<host>`.
-The sign-in page opens.
+```sh
+docker exec kudurru kudurru health --ready
+```
 
-NOTE: This container serves DNS. For DHCP, complete the separate
-[host preparation](../dhcp/prepare.md) before you enable the service.
+The command prints `ready`. If it shows an error, read the log with `docker logs kudurru`.
+
+Next, [sign in to the dashboard](sign-in.md).

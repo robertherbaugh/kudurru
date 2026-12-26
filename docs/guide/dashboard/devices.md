@@ -48,7 +48,7 @@ the number of these devices beside **Devices**.
 
 If you disable the account of a person, the devices of this person keep working.
 
-1. Disable the account. See [People and tokens](../admin/09-people-and-tokens.md#when-a-person-leaves).
+1. Disable the [local user](identity.md#local-users) or the [external account](identity.md#external-accounts).
 2. Open **Filtering** > **Devices**.
 3. Enter the user name in **Search devices**. The search includes the owner.
 4. Select the devices that you do not get back and click **Revoke**.
@@ -90,7 +90,7 @@ A laptop connects with a link. The link works for a limited time.
 
 To make a link for many laptops, click **New link** and open **Advanced**.
 Set **Number of devices**, or select **Wait for approval**. See
-[Many laptops with one link](../../deploy/devices.md#many-laptops-with-one-link).
+[Many laptops with one link](../../deploy/devices-fleet.md#many-laptops-with-one-link).
 
 ## Check the result
 
@@ -98,5 +98,8 @@ Do a DNS query on the laptop and reload the page of the device. **Last seen**
 shows the new time within 1 minute. If **Protection** is not **Protected**, run
 `kudurru-agent doctor` on the laptop.
 
-For the settings of a client group, see
-[Pause the agent and use sign-in pages](../devices/pause-and-sign-in.md#change-what-a-person-can-do).
+| Next task | Page |
+|---|---|
+| Set what a person can do on the laptop | [Pause the agent and use sign-in pages](../devices/pause-and-sign-in.md#change-what-a-person-can-do) |
+| Enroll many laptops | [Many laptops](../../deploy/devices-fleet.md) |
+| Use the command line, back up the devices, find a problem | [Maintain devices](../../deploy/devices-maintenance.md) |

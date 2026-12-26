@@ -119,12 +119,13 @@ describe("managed devices have no list price", () => {
       ...(await readdir(join(root, "website", "src"), { recursive: true })).filter((file) => /\.(?:ts|css|html|md)$/.test(file)).map((file) => join("website", "src", file)),
       "docs/enterprise.md",
       "docs/architecture/licensing.md",
-      "docs/guide/admin/13-license.md",
+      "docs/guide/dashboard/license.md",
       "LICENSING.md",
       // The guides and the design of managed devices.
       ...(await readIfThere("docs/guide/devices")).filter((file) => file.endsWith(".md")).map((file) => join("docs/guide/devices", file)),
       ...(await readIfThere("docs/deploy")).filter((file) => file.startsWith("device")).map((file) => join("docs/deploy", file)),
       ...(await readIfThere("docs/architecture")).filter((file) => file.startsWith("device")).map((file) => join("docs/architecture", file)),
+      ...(await readIfThere("dev-docs/architecture")).filter((file) => file.startsWith("device")).map((file) => join("dev-docs/architecture", file)),
       ...(await readIfThere("dev-docs")).filter((file) => file.startsWith("device-agent")).map((file) => join("dev-docs", file)),
     ];
     expect(files.length).toBeGreaterThan(15);

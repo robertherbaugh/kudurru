@@ -24,7 +24,7 @@ Laptops connect to TCP port 8443 of the node. A container must publish the port.
 | `docker run` | Make the container again with one more port. See below. |
 | Docker Compose | Look for the line `# - "8443:8443/tcp"` below `ports:` and remove the `#`. Add the line if it is not there. Then run `docker compose up -d`. |
 | Linux package | Nothing, if no firewall blocks the port |
-| Kubernetes | Set `dns.devices.enabled`. See [Managed devices on Kubernetes](../../deploy/devices.md#kubernetes). |
+| Kubernetes | Set `dns.devices.enabled`. See [Turn on managed devices](../../deploy/devices.md#kubernetes). |
 
 To add the port to a container that you started with `docker run`:
 
@@ -37,7 +37,7 @@ The network has no DNS between the two steps.
 
 NOTE: If Docker says **port is already allocated**, a different program uses port
 8443, often the controller of your Wi-Fi. Use `-p 9443:8443`. Then add `:9443` to
-the address of the server in the next chapters.
+the address of the server in the next steps.
 
 ## 3. Get a license key
 
@@ -46,9 +46,8 @@ free. It covers 100 laptops.
 
 1. Open [kudurru.io/license](https://kudurru.io/license) and ask for a free key.
    The page **Devices** has the same link, **Get a free key**.
-2. Click the link in the e-mail that you get. This confirms your address.
-3. Wait for the second e-mail, which contains the key. A person reads each
-   request, so this can take some time.
+2. Click the link in the email that you get. This confirms your address.
+3. Copy the key from the second email. It usually arrives immediately.
 4. Open **Filtering** > **Devices**.
 5. Click **Enter a license key**.
 6. Paste the key in **License key**.
@@ -59,14 +58,14 @@ free. It covers 100 laptops.
 *Figure 1. Paste the complete key and save it. The node needs no restart.*
 
 The page shows **The license key is saved**. For other ways to add a key, see
-[License and keys](../admin/13-license.md#put-a-key-on-a-node).
+[Install a key](../dashboard/license.md#install-a-key).
 
 ## 4. Keep a copy of two things
 
 A laptop knows your server by its data and by its encryption key. If you lose one
 of them, each laptop needs a new link.
 
-1. Copy the data volume. See [Back up](../admin/11-maintenance.md#back-up).
+1. [Copy the data volume](../maintenance.md#copy-all-data).
 2. Copy the file `secrets/encryption_key` to a safe place.
 
 ## Check the result

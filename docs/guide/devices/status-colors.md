@@ -17,7 +17,8 @@ kudurru-agent status
 
 On Linux and Windows the agent also has an icon near the clock. The icon has the
 same colors. Click it to read the sentence. The icon appears the next time that you
-sign in to the desktop. It also shows a message when the protection ends or returns.
+sign in to the desktop. On Windows, **Kudurru Agent** in the Start menu shows it immediately.
+It also shows a message when the protection ends or returns.
 
 | Color | The sentence starts with | Meaning |
 |---|---|---|
@@ -28,6 +29,7 @@ sign in to the desktop. It also shows a message when the protection ends or retu
 | Yellow | **Another program** | A different program on the laptop handles DNS, for example a VPN. |
 | Red | **Internet names are blocked** | The laptop cannot reach your server, and your administrator does not allow a different DNS. |
 | Red | **No network** | The laptop has no connection. |
+| Gray | **Connecting…** | The agent looks for your server. Names wait for 1.5 seconds at most. |
 | Gray | **Paused until** | A person paused the agent. |
 | Gray | **Sign in** | Open the address and enter the code, to connect the laptop. |
 | Gray | **Waiting for approval by an administrator** | You did your part. An administrator must approve the laptop. |
@@ -54,7 +56,7 @@ works on each system.
 | **Signing in** | It uses the DNS of the network for a sign-in page. |
 | **Paused** | A person at the device paused it. |
 | **Trusted network** | It uses the DNS of a trusted network. |
-| **Silent** | It sent no report for 24 hours. It is possibly closed. |
+| **Silent** | It was protected, but it sent no report for 24 hours. It is possibly closed. |
 | **Waiting for approval** | An administrator must approve it. |
 | **Disabled** | This server refuses it until you enable it again. |
 | **Not seen yet** | It has not used this server. |

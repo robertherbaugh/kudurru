@@ -1,0 +1,208 @@
+# The navigation of docs.kudurru.io: five tabs, and the groups of each tab's
+# sidebar. This file alone decides where a page appears; the URL of a page
+# comes from its source file and does not change when the page moves here.
+#
+#   page:   the site path of a page. A page that is a section with its own
+#           pages (a walkthrough, the CRDs) shows them below it.
+#   label:  a short name for the sidebar (default: the title of the page).
+#   text:   one line for the cards on the tab's first page.
+#
+# The build fails when a page is not listed here, is listed twice or does
+# not exist (layouts/_partials/nav-index.html).
+- tab: Get started
+  page: /start
+  groups:
+    - title: First use
+      pages:
+        - {page: /guide/first-steps, label: First steps}
+        - {page: /guide/concepts, label: How kudurru decides}
+        - {page: /guide/user-guide, label: For people on the network}
+    - title: Pick your setup
+      pages:
+        - {page: /start/home, label: Home or homelab}
+        - {page: /start/network, label: Office network}
+        - {page: /start/kubernetes, label: Kubernetes}
+        - {page: /start/api-cli, label: API and automation}
+
+- tab: Guides
+  page: /guide
+  groups:
+    - title: See what happens
+      text: Read DNS activity, follow one query and find a fault.
+      pages:
+        - {page: /guide/dashboard, label: Find a dashboard page}
+        - {page: /guide/dashboard/activity, label: Dashboard}
+        - {page: /guide/dashboard/query-log, label: Query log}
+        - {page: /guide/dashboard/history, label: Long-term statistics}
+        - {page: /guide/dashboard/tools, label: Tools}
+        - {page: /guide/dashboard/diagnosis, label: Diagnosis}
+    - title: Filter
+      text: Block names, allow a site and answer access requests.
+      pages:
+        - {page: /guide/dashboard/lists, label: Block lists}
+        - {page: /guide/dashboard/domains, label: Allow or deny a domain}
+        - {page: /deploy/blocked-services, label: Services and safe search}
+        - {page: /deploy/blocking-page, label: Block page}
+        - {page: /guide/dashboard/requests, label: Access requests}
+        - {page: /deploy/rpz, label: RPZ feeds}
+        - {page: /deploy/download-policy, label: HTTPS-only downloads}
+    - title: Clients and policies
+      text: Put devices into groups and give each group its rules.
+      pages:
+        - {page: /guide/dashboard/groups, label: Client groups}
+        - {page: /guide/dashboard/clients, label: Clients}
+        - {page: /guide/dashboard/policies, label: Policies}
+        - {page: /deploy/client-identity, label: Client identity}
+    - title: Laptops with the agent
+      text: Filter a laptop on every network, at home and away.
+      pages:
+        - {page: /guide/devices, label: Add a laptop}
+        - {page: /guide/dashboard/devices, label: Devices}
+        - {page: /deploy/devices, label: Turn on devices}
+        - {page: /deploy/devices-fleet, label: Many laptops}
+        - {page: /deploy/devices-maintenance, label: Maintain devices}
+        - {page: /deploy/device-agent, label: The agent}
+    - title: Zones and records
+      text: Give devices local names and publish your own zones.
+      pages:
+        - {page: /guide/local-dns/create-name, label: Create a local name}
+        - {page: /guide/dashboard/zones, label: Zones and records}
+        - {page: /deploy/dynamic-updates, label: Dynamic updates}
+        - {page: /deploy/tsig-keys, label: TSIG keys}
+    - title: Upstreams and DNSSEC
+      text: Select where answers come from and how kudurru checks them.
+      pages:
+        - {page: /guide/dashboard/upstreams, label: Upstreams}
+        - {page: /deploy/dnssec-validation, label: DNSSEC validation}
+        - {page: /deploy/managed-root-anchors, label: Root trust anchors}
+        - {page: /deploy/response-processing, label: Response processing}
+        - {page: /deploy/dns-controls, label: Client and query limits}
+    - title: DHCP
+      text: Assign addresses on a Linux host or on Kubernetes.
+      pages:
+        - {page: /guide/dhcp, label: Set up on Linux}
+        - {page: /guide/dhcp/kubernetes, label: Set up on Kubernetes}
+        - {page: /deploy/dhcp, label: Requirements and limits}
+        - {page: /deploy/dhcp-configuration, label: Scopes and options}
+        - {page: /deploy/dhcp-leases, label: Leases and cutover}
+        - {page: /deploy/dhcp-kubernetes, label: Kubernetes details}
+        - {page: /deploy/dhcp-failover, label: Failover}
+    - title: People and access
+      text: Add users, sign-in providers, roles and API tokens.
+      pages:
+        - {page: /guide/dashboard/access, label: Your account and tokens}
+        - {page: /guide/dashboard/identity, label: Users and sign-in}
+        - {page: /deploy/rolebindings, label: Role bindings}
+        - {page: /deploy/kubernetes-service-account-auth, label: Kubernetes ServiceAccounts}
+        - {page: /guide/dashboard/audit, label: Audit log}
+    - title: Integrations
+      text: Connect your own webhooks, and Cloudflare and UniFi as a preview.
+      pages:
+        - {page: /deploy/integrations, label: Overview}
+        - {page: /deploy/integrations-cloudflare, label: Cloudflare}
+        - {page: /deploy/integrations-unifi, label: UniFi}
+        - {page: /deploy/integrations-webhook, label: Webhooks}
+
+- tab: Deploy
+  page: /deploy
+  groups:
+    - title: Docker and Linux
+      text: Run one container, a package or three hosts with a virtual IP.
+      pages:
+        - {page: /deploy/docker, label: One container or package}
+        - {page: /deploy/compose-ha, label: Three hosts with a VIP}
+    - title: SQLite cluster
+      text: Replicate one primary to its followers.
+      pages:
+        - {page: /deploy/sqlite-cluster, label: Create a cluster}
+        - {page: /deploy/sqlite-join, label: Join and recover members}
+    - title: Kubernetes
+      text: Install with Helm or kustomize.
+      pages:
+        - {page: /deploy/helm, label: Helm}
+        - {page: /deploy/kustomize, label: Kustomize}
+    - title: Configure
+      text: Set keys, ports, storage, the license and branding.
+      pages:
+        - {page: /deploy/capabilities, label: What works where}
+        - {page: /guide/dashboard/settings, label: Settings}
+        - {page: /deploy/ports-and-secrets, label: Ports and secrets}
+        - {page: /guide/dashboard/license, label: License key}
+        - {page: /deploy/sqlite-storage, label: Separate storage}
+        - {page: /deploy/postgres, label: Central database}
+        - {page: /deploy/vrrp-keys, label: VRRP keys}
+        - {page: /deploy/custom-branding, label: Custom branding}
+    - title: Observe
+      text: Collect metrics, traces and query logs.
+      pages:
+        - {page: /guide/dashboard/nodes, label: Nodes}
+        - {page: /deploy/monitoring, label: Metrics and alerts}
+        - {page: /deploy/query-log-sinks, label: Query-log sinks}
+        - {page: /deploy/tracing, label: Tracing}
+    - title: Maintain
+      text: Back up, upgrade and recover.
+      pages:
+        - {page: /guide/maintenance, label: Back up and restore}
+        - {page: /deploy/upgrade, label: Upgrade}
+        - {page: /deploy/iam-upgrade, label: Kubernetes IAM upgrade}
+        - {page: /guide/troubleshooting, label: Troubleshooting}
+        - {page: /deploy/runbooks, label: Runbooks}
+        - {page: /deploy/release-artifacts, label: Release artifacts}
+
+- tab: Migrate
+  page: /migrate
+  groups:
+    - title: From another server
+      text: Compare the features and move your data.
+      pages:
+        - {page: /migrate/pihole, label: Pi-hole}
+        - {page: /migrate/adguard-home, label: AdGuard Home}
+        - {page: /migrate/technitium, label: Technitium}
+        - {page: /migrate/blocky, label: Blocky}
+        - {page: /migrate/coredns, label: CoreDNS}
+    - title: Move
+      text: Import the data, then change the clients.
+      pages:
+        - {page: /guide/dashboard/import, label: Import in the dashboard}
+        - {page: /migrate/offline-config, label: Convert offline}
+        - {page: /migrate/cutover, label: Cutover and rollback}
+
+- tab: Reference
+  page: /reference
+  groups:
+    - title: Look up
+      text: Commands, settings, objects and the REST API.
+      pages:
+        - {page: /guide/command-line, label: Use the command line}
+        - {page: /reference/cli, label: CLI commands}
+        - {page: /reference/agent-cli, label: Agent commands}
+        - {page: /reference/configuration, label: Settings}
+        - {page: /reference/crds, label: Kubernetes objects}
+        - {page: /reference/api, label: REST API}
+        - {page: /deploy/api-contracts, label: API contracts}
+    - title: How it works
+      text: The design of kudurru, with diagrams.
+      pages:
+        - {page: /architecture, label: Overview}
+        - {page: /architecture/query-path, label: The path of a query}
+        - {page: /architecture/policies-and-blocking, label: Policies and blocking}
+        - {page: /architecture/block-lists, label: Block lists}
+        - {page: /architecture/upstreams-and-cache, label: Upstreams and cache}
+        - {page: /architecture/zones, label: Zones and transfers}
+        - {page: /architecture/configuration-and-store, label: Configuration and store}
+        - {page: /architecture/deployment, label: Deployment shapes}
+        - {page: /architecture/access, label: Access}
+        - {page: /architecture/observability, label: Observability}
+        - {page: /architecture/devices, label: Devices}
+        - {page: /architecture/dhcp, label: DHCP}
+        - {page: /architecture/integrations, label: Integrations}
+        - {page: /architecture/licensing, label: License keys}
+    - title: Project and licensing
+      text: Releases, security, editions and legal text.
+      pages:
+        - {page: /project/changelog, label: Changelog}
+        - {page: /project/security, label: Security}
+        - {page: /enterprise, label: Enterprise}
+        - {page: /project/licensing, label: Licensing}
+        - {page: /project, label: License texts}
+        - {page: /project/contributing, label: Contributing}

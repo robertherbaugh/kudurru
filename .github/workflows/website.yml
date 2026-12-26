@@ -18,8 +18,9 @@ on:
       - docs/architecture/licensing.md
       - docs/architecture/device*
       - docs/deploy/device*
-      - docs/guide/admin/13-license.md
+      - docs/guide/dashboard/license.md
       - docs/guide/devices/**
+      - dev-docs/architecture/device*
       - dev-docs/device-agent*
       - VERSION
       - LICENSE
@@ -36,8 +37,9 @@ on:
       - docs/architecture/licensing.md
       - docs/architecture/device*
       - docs/deploy/device*
-      - docs/guide/admin/13-license.md
+      - docs/guide/dashboard/license.md
       - docs/guide/devices/**
+      - dev-docs/architecture/device*
       - dev-docs/device-agent*
       - VERSION
       - LICENSE

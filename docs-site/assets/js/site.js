@@ -103,7 +103,13 @@
       loading = fetch(meta.content)
         .then((r) => (r.ok ? r.json() : []))
         .then((items) => {
-          index = items.map((i) => ({ ...i, lt: i.t.toLowerCase(), lc: i.c.toLowerCase() }));
+          index = items.map((i) => ({
+            ...i,
+            // "Back up" also matches "backup".
+            lt: `${i.t} ${i.l} ${i.t.replace(/[\s-]/g, '')}`.toLowerCase(),
+            lh: (i.h ?? []).map((h) => h.n.toLowerCase()),
+            lc: i.c.toLowerCase(),
+          }));
         })
         .catch(() => { index = []; });
     }
@@ -117,23 +123,38 @@
     return (start > 0 ? '…' : '') + item.c.slice(start, start + 160).replace(/\s+/g, ' ') + '…';
   };
 
+  // Every term must occur in the page. The title counts most, then a heading
+  // (the result links to the best one), then the text. Guides come before
+  // the references and the background pages, except for an exact name such as a setting key.
   const search = (q) => {
-    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const query = q.toLowerCase().trim();
+    const terms = query.split(/\s+/).filter(Boolean);
     if (!terms.length || !index) return [];
     const hits = [];
     for (const item of index) {
+      if (!terms.every((t) => item.lt.includes(t) || item.lh.some((h) => h.includes(t)) || item.lc.includes(t))) continue;
       let score = 0;
-      let all = true;
-      for (const t of terms) {
-        const inTitle = item.lt.includes(t);
-        const inBody = item.lc.includes(t);
-        if (!inTitle && !inBody) { all = false; break; }
-        score += (inTitle ? 10 : 0) + (inBody ? 1 : 0);
-      }
-      if (all) hits.push({ item, score });
+      if (item.t.toLowerCase() === query || item.l.toLowerCase() === query) score += 60;
+      else if (item.lt.includes(query)) score += 30;
+      for (const t of terms) if (item.lt.includes(t)) score += 12;
+      let best = -1;
+      let heading = 0;
+      item.lh.forEach((h, i) => {
+        const found = terms.filter((t) => h.includes(t)).length;
+        const points = found * 4 + (h === query ? (query.includes('.') ? 60 : 16) : h.includes(query) ? 10 : 0);
+        if (points > heading) { heading = points; best = i; }
+      });
+      score += heading + Math.min(item.lc.split(terms[0]).length - 1, 8) / 2;
+      if (/\/(reference|project|architecture)\//.test(item.u)) score -= 8;
+      hits.push({ item, score, heading: best >= 0 && !item.lt.includes(query) ? item.h[best] : null });
     }
     hits.sort((a, b) => b.score - a.score || a.item.t.localeCompare(b.item.t));
-    return hits.slice(0, 12).map((h) => ({ ...h.item, snippet: snippet(h.item, terms) }));
+    return hits.slice(0, 10).map(({ item, heading }) => ({
+      ...item,
+      u: heading ? `${item.u}#${heading.i}` : item.u,
+      heading: heading && heading.n,
+      snippet: snippet(item, terms),
+    }));
   };
 
   const render = (hits, q) => {
@@ -150,7 +171,7 @@
       const a = document.createElement('a');
       a.href = h.u;
       const title = document.createElement('strong');
-      title.textContent = h.t;
+      title.textContent = h.heading ? `${h.t}: ${h.heading}` : h.t;
       a.append(title);
       if (h.s) {
         const section = document.createElement('span');

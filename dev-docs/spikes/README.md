@@ -20,5 +20,5 @@ the sandbox could not run (a) dnsdist console under YAML, (b) PROXYv2 +
 chashed with a real dnsdist, (f) kind + MetalLB or (h) two-VM keepalived.
 kind + MetalLB subsequently moved to CI. Deployment checks for the edge
 and VIP are in the [release checklist](../release-checklist.md#3-checks-before-ga-ci-and-the-owners-hardware);
-v0.1.0's behavior and limitations are in the [architecture tour](../../docs/architecture/README.md)
+v0.1.0's behavior and limitations are in the [architecture tour](../architecture/README.md)
 and [changelog](../../CHANGELOG.md).

@@ -48,7 +48,7 @@ the pause**.
 A pause ends by itself. Your administrator sees each pause on the page of the
 device, under **Times without protection**.
 
-If a rule is the reason, an administrator can [allow the site](../filtering/allow-site.md).
+If a rule is the reason, an administrator can [allow the site](../dashboard/domains.md#fix-a-blocked-site).
 
 ## Change what a person can do
 
@@ -76,6 +76,7 @@ CAUTION: Select **Answer no names** only after the laptop works
 the laptop has no Internet names in each other network.
 
 The laptop gets a change when it asks your server for the next name.
+[Settings of a client group](../../deploy/devices-fleet.md#settings-of-a-client-group) lists all settings for laptops.
 
 ## Check the result
 
