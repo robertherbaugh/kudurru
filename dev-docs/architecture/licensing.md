@@ -37,7 +37,7 @@ flowchart LR
     D --> RQ["unblock requests"]
     D --> PL["policy limit:<br/>API writes"]
     D --> EDGE["edge and VIP supervisors<br/>(ee/edge)"]
-    D --> INT["external-dns webhook<br/>(ee/integration)"]
+    D --> INT["external-dns webhook,<br/>DNSEndpoint source<br/>(ee/integration)"]
     D --> BR["custom branding<br/>Enterprise plan + branding feature"]
     D --> LIM["node limit:<br/>API writes"]
 ```
@@ -99,6 +99,7 @@ periods never extend the contractual subscription.
 | Unblock requests | the block page has no form and refuses the post; `/unblockrequests` answers 402 | on |
 | `kudurru edge run` and `kudurru vip run` (`ee/edge`) | refuse a first start with no key; a key that has expired since (past the grace period) still starts them, with a warning | start |
 | external-dns webhook (`ee/integration`) | not started, a warning is logged | started |
+| DNSEndpoint source, `externalDNS.crd.enabled` (`ee/integration`) | inactive, a warning is logged; the node starts and answers DNS, and derived records are kept; starts again when a key is loaded (a key in an environment variable, as in the Helm chart, needs a restart) | reads `DNSEndpoint` objects and keeps their records current |
 | Custom branding (`ee/branding`) | built-in name, artwork and accent; saved overrides remain | Enterprise plan with `branding` only; Personal, Business and Trial keys never enable it |
 
 ## Enterprise custom branding (v0.2)

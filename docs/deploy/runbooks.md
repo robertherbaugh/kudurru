@@ -319,4 +319,4 @@ If a kind is too large, the old records stay. Turn off this kind in `spec.extern
 An expired key works for 30 more days. After that, the [limits without a key](../guide/dashboard/license.md) apply.
 dnsdist and keepalived continue with an expired key, also after a restart. They refuse to start only without a valid key that includes the edge.
 
-CAUTION: With `externalDNS.crd.enabled`, a kudurru pod does not start after these 30 days. Set it to `false`, or renew the key.
+With `externalDNS.crd.enabled`, kudurru does not read changes of `DNSEndpoint` objects after these 30 days. The records that exist stay.

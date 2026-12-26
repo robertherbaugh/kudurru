@@ -218,7 +218,8 @@ See [Separate storage](sqlite-storage.md) before you change this on an existing 
 | Webhook for external-dns | `externalDNS.webhook.enabled` | [Webhooks](integrations-webhook.md) |
 | <a id="monitoring"></a>Metrics and alerts | `serviceMonitor.enabled`, `prometheusRule.enabled` | [Metrics and alerts](monitoring.md#helm) |
 
-CAUTION: With `externalDNS.crd.enabled: true` in `config.node`, a pod does not start without a valid license key that includes integrations. Add the key first.
+`externalDNS.crd.enabled: true` in `config.node` needs a license key that includes integrations. Without a valid key, the pods answer DNS, but they do not read `DNSEndpoint` objects.
+The chart gives the key to the pods in an environment variable. Restart the pods after you change the key.
 
 CAUTION: Some providers let users change their `preferred_username`, which kudurru uses as the name by default.
 A user can then take the name and the roles of a different person. Give roles to groups, or set `claimMappings.username.claim: sub`.

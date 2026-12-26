@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"github.com/robertherbaugh/kudurru/api/v1alpha1"
+	"github.com/robertherbaugh/kudurru/internal/license"
 	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/kube"
 )
@@ -408,9 +411,85 @@ func TestCRDActualWatchOwnershipAndRefusals(t *testing.T) {
 			t.Fatal("deleted source retained records")
 		}
 	})
+	t.Run("license-loaded-later", func(t *testing.T) {
+		var checks atomic.Int32
+		var licensed atomic.Bool
+		var logs crdLog
+		// The same process: only the answer of Admit changes.
+		late, err := NewCRDController(st.RESTConfig(), CRDOptions{Store: st, Validator: v, Namespace: "apps", Logger: slog.New(slog.NewTextHandler(&logs, nil)), Admit: func(ctx context.Context) error {
+			checks.Add(1)
+			if !licensed.Load() {
+				return fmt.Errorf("%w: test", license.ErrFeature)
+			}
+			return ctx.Err()
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if late.licenseRetry != crdRelist {
+			t.Fatal("license checks do not wait for the relist interval", late.licenseRetry)
+		}
+		late.licenseRetry = 20 * time.Millisecond
+		created := initial.DeepCopy()
+		created.SetUID("")
+		created.SetResourceVersion("")
+		created.SetCreationTimestamp(metav1.Time{})
+		created.SetManagedFields(nil)
+		if _, err := resource.Create(t.Context(), created, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- late.Run(ctx) }()
+		defer func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}()
+		await := func(what string, ok func() bool) {
+			t.Helper()
+			for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("timed out:", what, logs.String())
+				}
+			}
+		}
+		await("repeated license checks", func() bool { return checks.Load() >= 5 })
+		if len(rows()) != 0 {
+			t.Fatal("unlicensed source wrote records")
+		}
+		if got := logs.String(); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "inactive until a valid license key") {
+			t.Fatal("the refusal was not logged exactly once:", got)
+		}
+		licensed.Store(true)
+		await("records after the license", func() bool { return len(rows()) == 1 })
+		await("the resumed message", func() bool { return strings.Contains(logs.String(), "active again") })
+		if got := logs.String(); strings.Count(got, "level=WARN") != 1 || strings.Count(got, "level=INFO") != 1 {
+			t.Fatal("unexpected log lines:", got)
+		}
+	})
 	if sourceWrites.Load() != 0 {
 		t.Fatal("controller mutated source")
 	}
+}
+
+// crdLog is a log buffer that Run writes while the test reads.
+type crdLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *crdLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *crdLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }
 
 type crdInterceptStore struct {

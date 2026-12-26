@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/robertherbaugh/kudurru/api/v1alpha1"
+	"github.com/robertherbaugh/kudurru/internal/license"
 	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/validator"
 	zonemodel "github.com/robertherbaugh/kudurru/internal/zone"
@@ -36,6 +37,7 @@ const (
 	crdVersion    = "externaldns.kudurru.io/source-version"
 	crdManager    = "external-dns-crd-"
 	crdTimeout    = 30 * time.Second
+	crdRelist     = 10 * time.Second
 	crdMaxObjects = 1024
 	crdMaxBytes   = 16 << 20
 )
@@ -59,6 +61,9 @@ type CRDOptions struct {
 type CRDController struct {
 	opts   CRDOptions
 	client dynamic.Interface
+	// licenseRetry is the wait between checks while Admit refuses for want of
+	// a license.
+	licenseRetry time.Duration
 }
 
 // NewCRDController requires the actual kube driver's guarded RESTConfig.
@@ -78,7 +83,7 @@ func NewCRDController(cfg *rest.Config, opts CRDOptions) (*CRDController, error)
 	if err != nil {
 		return nil, err
 	}
-	return &CRDController{opts: opts, client: client}, nil
+	return &CRDController{opts: opts, client: client, licenseRetry: crdRelist}, nil
 }
 
 type crdTransport struct{ http.RoundTripper }
@@ -101,7 +106,10 @@ func (c *CRDController) sources() dynamic.ResourceInterface {
 
 // Run uses a complete initial list, watch invalidations and periodic relists.
 // Events only wake a fresh bounded reconciliation; their payload grants no write.
+// Without a license it changes nothing, keeps the derived records and checks
+// again until a key is loaded (D449).
 func (c *CRDController) Run(ctx context.Context) error {
+	unlicensed := false
 	for ctx.Err() == nil {
 		rctx, cancel := context.WithTimeout(ctx, crdTimeout)
 		rv, err := c.reconcile(rctx)
@@ -110,16 +118,29 @@ func (c *CRDController) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			c.opts.Logger.Warn("DNSEndpoint reconciliation refused", "error", err)
+			wait := time.Second
+			if errors.Is(err, license.ErrFeature) {
+				// Log the change of state, not every check.
+				if !unlicensed {
+					c.opts.Logger.Warn("DNSEndpoint source is inactive until a valid license key is loaded; existing derived records are kept", "error", err)
+				}
+				unlicensed, wait = true, c.licenseRetry
+			} else {
+				c.opts.Logger.Warn("DNSEndpoint reconciliation refused", "error", err)
+			}
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-time.After(time.Second):
+			case <-time.After(wait):
 			}
 			continue
 		}
-		wctx, stop := context.WithTimeout(ctx, 10*time.Second)
-		seconds := int64(10)
+		if unlicensed {
+			unlicensed = false
+			c.opts.Logger.Info("DNSEndpoint source is active again")
+		}
+		wctx, stop := context.WithTimeout(ctx, crdRelist)
+		seconds := int64(crdRelist / time.Second)
 		w, err := c.sources().Watch(wctx, metav1.ListOptions{ResourceVersion: rv, TimeoutSeconds: &seconds})
 		if err == nil {
 			select {
