@@ -89,6 +89,8 @@ func (c *call) enrollWith(ctx context.Context, from string) error {
 func (c *call) readLink(ctx context.Context, from string) (string, deviceproto.Bundle, error) {
 	text, err := "", error(nil)
 	switch {
+	case c.opts.msi:
+		text = from // the property is the link itself; nobody is there to paste one
 	case from == "":
 		if c.Clipboard == nil {
 			return "", deviceproto.Bundle{}, fail(ExitFailed, "this system has no clipboard that this command can read; use \"%s enroll -\"", Name)

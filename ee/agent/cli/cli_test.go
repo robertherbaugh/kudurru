@@ -716,6 +716,12 @@ func TestSetup(t *testing.T) {
 			t.Fatalf("options = %+v", o)
 		}
 		calls("install")
+		// Its property is the link itself: an action that reads a console would wait forever.
+		d.env.Stdin = strings.NewReader(link)
+		for _, from := range []string{"-", "@" + filepath.Join(t.TempDir(), "link")} {
+			d.want(ExitFailed, []string{"install", "--msi", "--link", from}, "not a kudurru enrollment link")
+			calls()
+		}
 
 		// The service leaves its server and stops, and only then its files go.
 		d.env.GOOS, d.handle = "linux", nil
