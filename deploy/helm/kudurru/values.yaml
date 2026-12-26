@@ -96,6 +96,35 @@ service:
     name: ""
     publishNotReadyAddresses: true
 
+# Managed devices (dev-docs/device-agent.md 7): laptops with the Kudurru
+# Agent, which reach kudurru from every network.
+dns:
+  devices:
+    # -- Publish the devices listener: DNS over HTTPS and the agent API for
+    # enrolled devices, nothing else. It may face the Internet. Sets
+    # devices.enabled in the settings ConfigMap (config.settings.devices.*
+    # still win; put devices.endpoints and devices.defaultGroup there) and
+    # listeners.devices.address in the node file. The certificate is derived
+    # from the encryption key and pinned by the agent; no Secret is needed.
+    # The port joins the dns Service(s). With a separate edge (edge.mode
+    # deployment or daemonset), which this listener does not go through, it
+    # gets the Service <fullname>-devices in front of the kudurru pods.
+    enabled: false
+    # -- Port of the container and the Service. With hostNetwork it must be
+    # free on every node: network controllers often use 8443 as well.
+    port: 8443
+    # -- Also serve DNS over HTTP/3, on the UDP port of the same number.
+    http3: false
+    # The Service <fullname>-devices, rendered with a separate edge only.
+    service:
+      type: LoadBalancer
+      loadBalancerIP: ""
+      loadBalancerClass: ""
+      # -- Local preserves the addresses of the devices (the limit of failed
+      # attempts counts per address).
+      externalTrafficPolicy: Local
+      annotations: {}
+
 # -- kubernetes.io/tls Secret (tls.crt, tls.key) for the DoT/DoH/DoQ/DoH3
 # listeners of the kudurru pods, mounted at /etc/kudurru/tls.
 tls:
@@ -125,6 +154,31 @@ ingress:
         httpOnly: true
         secure: true
         sameSite: lax
+
+# -- A second, separate Ingress for the Kudurru Agent. It routes only the path
+# prefix /kudurru-agent/v1/ to the API Service, never the dashboard or the
+# API, so it may be public where ingress is not. Needed when devices reach
+# kudurru through a proxy or the edge instead of the devices listener; name it
+# as api of the entry in config.settings.devices.endpoints. TLS ends at the
+# ingress controller with a certificate that laptops trust. Set
+# config.node.listeners.api.trustedProxies to the address range of the
+# controller, or all devices share its limit of failed attempts; with
+# networkPolicy.apiFrom, admit the controller there.
+agentIngress:
+  enabled: false
+  # -- Ingress (standard Kubernetes) or IngressRoute (Traefik CRDs required).
+  kind: Ingress
+  className: ""
+  # -- Not the host of ingress on the same controller: that one also routes
+  # the dashboard.
+  host: ""
+  annotations: {}
+  # -- Standard Ingress TLS entries; IngressRoute uses traefik.tls below.
+  tls: []
+  traefik:
+    entryPoints: [websecure]
+    # -- IngressRoute TLS settings, e.g. {secretName: agent-tls}.
+    tls: {}
 
 # dnsdist edge tier (§3.6, §5.4), supervised by `kudurru edge run`.
 edge:
@@ -172,6 +226,12 @@ edge:
     - fc00::/7
   # -- kubernetes.io/tls Secret for DoT/DoH/DoQ/DoH3 terminated on dnsdist.
   tlsSecretName: ""
+  # -- Managed devices on the edge's DoH and DoH3 (kudurru edge run
+  # --devices): "off", "allow" (a query with a device credential is verified,
+  # everybody else is served as before) or "only" (a query without one is
+  # refused). Not with edge.mode sidecar, which has no PROXYv2 secret to carry
+  # the credential; dns.devices.enabled needs no edge.
+  devices: "off"
   securityContext:
     runAsNonRoot: true
     runAsUser: 953
@@ -383,7 +443,13 @@ config:
   # -- Cluster-scoped keys (upstreams, cache, blocking, querylog, ratelimit):
   # the Kudurru singleton. Rendered into the <fullname>-settings ConfigMap,
   # mounted at /etc/kudurru/settings and read through KUDURRU_SETTINGS_FILE
-  # with hot reload (D106): changing them does not roll the pods.
+  # with hot reload (D106): changing them does not roll the pods. The file is
+  # read-only in the pods, so cluster settings that the dashboard cannot save
+  # there, such as devices.endpoints, are set here. Example for managed devices
+  # (dns.devices):
+  #   devices:
+  #     endpoints:
+  #       - {id: home, dns: "https://192.0.2.53:8443/dns-query", scope: lan}
   settings:
     upstreams:
       groups:

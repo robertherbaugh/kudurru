@@ -329,6 +329,87 @@ var chartCases = []chartCase{
 			t.Errorf("disabled API affinity must omit its configuration: %v", dig(svc, "spec"))
 		}
 	}},
+	{name: "agent-ingress", values: "agentIngress: {enabled: true, className: nginx, host: agent.example.com, annotations: {example.com/custom: kept}, tls: [{secretName: agent-tls, hosts: [agent.example.com]}]}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		// The dashboard's own Ingress stays off; the agent one routes its prefix.
+		r.wantNoObject(t, "Ingress", "kudurru")
+		ing := r.object(t, "Ingress", "kudurru-agent")
+		if dig(ing, "spec", "rules", 0, "host") != "agent.example.com" || dig(ing, "spec", "ingressClassName") != "nginx" || dig(ing, "spec", "tls", 0, "secretName") != "agent-tls" || dig(ing, "metadata", "annotations", "example.com/custom") != "kept" {
+			t.Errorf("agent Ingress = %v", ing)
+		}
+		if r.config(t).Listeners.Devices.Address != "0.0.0.0:8443" || strings.Contains(r.settingsFile(t), "devices") {
+			t.Errorf("the agent Ingress alone turns nothing on")
+		}
+	}},
+	{name: "agent-ingress-and-dashboard", values: "edge: {enabled: true, tlsSecretName: dns-tls, devices: allow}\nservice: {doh: {enabled: true}}\ningress: {enabled: true, className: internal, host: dns.example.com}\nagentIngress: {enabled: true, className: public, host: dns.example.com}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		r.wantObject(t, "Ingress", "kudurru")
+		r.wantObject(t, "Ingress", "kudurru-agent")
+		if args := r.edgeArgs(t); !slices.Contains(args, "--devices=allow") {
+			t.Errorf("edge args lack --devices=allow: %v", args)
+		}
+	}},
+	{name: "agent-ingressroute", values: "service: {api: {port: 8090}}\nagentIngress: {enabled: true, kind: IngressRoute, className: traefik, host: agent.example.com, traefik: {entryPoints: [websecure, dmz-websecure], tls: {secretName: agent-tls}}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		route := r.object(t, "IngressRoute", "kudurru-agent")
+		if route["apiVersion"] != "traefik.io/v1alpha1" || dig(route, "metadata", "annotations", "kubernetes.io/ingress.class") != "traefik" || len(list(dig(route, "spec", "entryPoints"))) != 2 || dig(route, "spec", "tls", "secretName") != "agent-tls" {
+			t.Errorf("agent IngressRoute = %v", route)
+		}
+		if dig(route, "spec", "routes", 0, "services", 0, "port") != 8090 {
+			t.Errorf("agent IngressRoute backend = %v", dig(route, "spec", "routes", 0))
+		}
+	}},
+	{name: "devices", values: "dns: {devices: {enabled: true, http3: true}}\nservice: {dns: {splitProtocols: true}}\nnetworkPolicy: {enabled: true}\nconfig: {settings: {devices: {defaultGroup: default/laptops, endpoints: [{id: home, dns: 'https://192.0.2.53:8443/dns-query', scope: lan}]}}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		if l := r.config(t).Listeners.Devices; l.Address != "0.0.0.0:8443" || !l.HTTP3 {
+			t.Errorf("devices listener = %+v", l)
+		}
+		s := r.settings(t)
+		if !s.Devices.Enabled || s.Devices.DefaultGroup != "default/laptops" || len(s.Devices.Endpoints) != 1 {
+			t.Errorf("devices settings = %+v", s.Devices)
+		}
+		for name, port := range map[string][2]string{"kudurru-dns-tcp": {"devices", "TCP"}, "kudurru-dns-udp": {"devices-http3", "UDP"}} {
+			r.wantServicePort(t, name, port[0], port[1], 8443)
+		}
+		r.wantNoObject(t, "Service", "kudurru-devices")
+		r.wantPortOpen(t, "kudurru", 8443, "TCP", "UDP")
+	}},
+	{name: "devices-off", values: "networkPolicy: {enabled: true}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		if strings.Contains(r.settingsFile(t), "devices") {
+			t.Errorf("settings name devices while dns.devices is off:\n%s", r.settingsFile(t))
+		}
+		if ports := r.openPorts(t, "kudurru"); slices.Contains(ports, "8443/TCP") {
+			t.Errorf("the NetworkPolicy opens the devices port while dns.devices is off: %v", ports)
+		}
+	}},
+	{name: "devices-edge", values: "dns: {devices: {enabled: true, port: 9443, service: {loadBalancerIP: 192.0.2.60, annotations: {metallb.io/address-pool: lan}}}}\nedge: {enabled: true}\nnetworkPolicy: {enabled: true}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		// The edge does not serve this listener: a Service of its own selects
+		// the kudurru pods.
+		for _, p := range list(dig(r.object(t, "Service", "kudurru-dns"), "spec", "ports")) {
+			if mapOf(p)["port"] == 9443 {
+				t.Errorf("the dns Service sends devices to the edge: %v", p)
+			}
+		}
+		svc := r.object(t, "Service", "kudurru-devices")
+		if dig(svc, "spec", "selector", "app.kubernetes.io/component") != "dns" || dig(svc, "spec", "loadBalancerIP") != "192.0.2.60" || dig(svc, "spec", "externalTrafficPolicy") != "Local" || dig(svc, "metadata", "annotations", "metallb.io/address-pool") != "lan" {
+			t.Errorf("devices Service = %v", svc)
+		}
+		r.wantServicePort(t, "kudurru-devices", "devices", "TCP", 9443)
+		r.wantPortOpen(t, "kudurru", 9443, "TCP")
+		if ports := r.openPorts(t, "kudurru-edge"); slices.Contains(ports, "9443/TCP") {
+			t.Errorf("the edge's NetworkPolicy opens the devices port: %v", ports)
+		}
+	}},
+	{name: "devices-sidecar", values: "dns: {devices: {enabled: true}}\nedge: {enabled: true, mode: sidecar, devices: off}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		r.wantServicePort(t, "kudurru-dns", "devices", "TCP", 8443)
+	}},
+	{name: "devices-standalone-low-port", values: "mode: standalone\nlisten: {port: 1053}\ndns: {devices: {enabled: true, port: 443}}", wantKind: "StatefulSet", check: func(t *testing.T, r *rendered) {
+		if dig(r.pod(t), "spec", "securityContext", "sysctls", 0, "name") != "net.ipv4.ip_unprivileged_port_start" {
+			t.Errorf("uid 65532 binding :443 needs the ip_unprivileged_port_start sysctl")
+		}
+	}},
+	{name: "edge-devices-only", values: "edge: {enabled: true, mode: daemonset, tlsSecretName: dns-tls, devices: only}\nservice: {doh3: {enabled: true}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		c := r.container(t, mapOf(dig(r.wantEdge(t, "DaemonSet"), "spec", "template")), "dnsdist")
+		if !slices.Contains(list(c["args"]), any("--devices=only")) {
+			t.Errorf("edge args lack --devices=only: %v", c["args"])
+		}
+	}},
 	{name: "monitoring", values: "serviceMonitor: {enabled: true}\npodMonitor: {enabled: true}\nprometheusRule: {enabled: true}\ngrafanaDashboard: {enabled: true}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
 		r.wantObject(t, "ServiceMonitor", "kudurru")
 		r.wantObject(t, "PodMonitor", "kudurru")
@@ -612,6 +693,20 @@ var failCases = []struct{ name, values, want string }{
 	{"traefik-without-entrypoints", "ingress: {enabled: true, kind: IngressRoute, host: dns.example.com, traefik: {entryPoints: []}}", "entryPoints"},
 	{"traefik-invalid-host-rule", "ingress: {enabled: true, kind: IngressRoute, host: 'dns.example.com` || Path(`/admin'}", "ingress.host"},
 	{"traefik-invalid-cookie", "ingress: {enabled: true, kind: IngressRoute, host: dns.example.com, traefik: {sticky: {cookie: {sameSite: invalid}}}}", "sameSite"},
+	{"values-of-an-older-chart", "agentIngress: null", "--reset-then-reuse-values"},
+	{"agent-ingress-without-host", "agentIngress: {enabled: true}", "agentIngress.host"},
+	{"bad-agent-ingress-kind", "agentIngress: {kind: Gateway}", "agentIngress.kind"},
+	{"agent-ingressroute-wrong-tls-shape", "agentIngress: {enabled: true, kind: IngressRoute, host: agent.example.com, tls: [{secretName: agent-tls}]}", "agentIngress.traefik.tls"},
+	{"agent-ingressroute-without-entrypoints", "agentIngress: {enabled: true, kind: IngressRoute, host: agent.example.com, traefik: {entryPoints: []}}", "agentIngress.traefik.entryPoints"},
+	{"agent-ingressroute-invalid-host-rule", "agentIngress: {enabled: true, kind: IngressRoute, host: 'agent.example.com`) || Host(`dns.example.com'}", "agentIngress.host"},
+	{"agent-ingress-on-the-dashboard-host", "ingress: {enabled: true, host: dns.example.com}\nagentIngress: {enabled: true, host: dns.example.com}", "publishes the whole dashboard"},
+	{"devices-port-of-the-api", "dns: {devices: {enabled: true, port: 8080}}", "already used by the API"},
+	{"devices-port-of-doh", "tls: {secretName: dns-tls}\ndns: {devices: {enabled: true, port: 443}}\nservice: {doh: {enabled: true}}", "already used by service.doh"},
+	{"devices-port-of-doh3", "tls: {secretName: dns-tls}\ndns: {devices: {enabled: true, port: 443, http3: true}}\nservice: {doh3: {enabled: true}}", "already used by service.doh3"},
+	{"bad-devices-port", "dns: {devices: {enabled: true, port: 70000}}", "dns.devices.port must be"},
+	{"bad-edge-devices", "edge: {enabled: true, devices: yes-please}", "edge.devices must be off, allow or only"},
+	{"edge-devices-sidecar", "edge: {enabled: true, mode: sidecar, tlsSecretName: dns-tls, devices: allow}\nservice: {doh: {enabled: true}}", "no PROXYv2 secret"},
+	{"edge-devices-without-doh", "edge: {enabled: true, devices: allow}", "service.doh or service.doh3"},
 	{"bad-api-affinity", "service: {api: {sessionAffinity: Cookie}}", "sessionAffinity"},
 	{"api-affinity-timeout-zero", "service: {api: {sessionAffinity: ClientIP, sessionAffinityConfig: {clientIP: {timeoutSeconds: 0}}}}", "timeoutSeconds"},
 	{"api-affinity-timeout-long", "service: {api: {sessionAffinity: ClientIP, sessionAffinityConfig: {clientIP: {timeoutSeconds: 86401}}}}", "timeoutSeconds"},

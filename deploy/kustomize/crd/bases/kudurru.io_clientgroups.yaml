@@ -83,6 +83,124 @@ spec:
                       == 1'
                 maxItems: 1000
                 type: array
+              devices:
+                description: |-
+                  Devices are the settings of the kudurru agent on managed devices that
+                  belong to this group. Absent means every default. They reach the devices
+                  that are already enrolled without a license.
+                properties:
+                  failMode:
+                    description: |-
+                      FailMode is what the device does while the server cannot be reached: open
+                      (the default) uses the DNS of the network it is in, with a visible warning;
+                      closed answers no names.
+                    enum:
+                    - open
+                    - closed
+                    type: string
+                  internalDomains:
+                    description: |-
+                      InternalDomains are names below these suffixes that the device asks the DNS
+                      of its VPN or of its current network, for example corp.example. List only
+                      names that are useless without the VPN or the office network: in a foreign
+                      network its DNS server sees them.
+                    items:
+                      maxLength: 254
+                      pattern: ^([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.)*[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.?$
+                      type: string
+                    maxItems: 100
+                    type: array
+                  maxPause:
+                    description: |-
+                      MaxPause is the longest pause a user of the device may ask for: 0 to 24h, 1h
+                      by default. 0 forbids it.
+                    maxLength: 32
+                    type: string
+                    x-kubernetes-validations:
+                    - message: maxPause must be between 0s and 24h
+                      rule: duration(self) >= duration('0s') && duration(self) <=
+                        duration('24h')
+                  notice:
+                    description: |-
+                      Notice is a text of at most 500 characters that the agent shows with what
+                      this server records.
+                    maxLength: 500
+                    type: string
+                  portalBypass:
+                    description: |-
+                      PortalBypass is how long the sign-in page of a public Wi-Fi may use the
+                      network's DNS while failMode is closed: 0 to 30m, 5m by default. 0 forbids
+                      it. Without effect while failMode is open.
+                    maxLength: 32
+                    type: string
+                    x-kubernetes-validations:
+                    - message: portalBypass must be between 0s and 30m
+                      rule: duration(self) >= duration('0s') && duration(self) <=
+                        duration('30m')
+                  privateZones:
+                    description: |-
+                      PrivateZones decides about zones with queryAccess allowOnlyPrivate: follow
+                      (the default) refuses a device that asks from a public address, allow answers
+                      it. Explicit access lists and deny always apply.
+                    enum:
+                    - follow
+                    - allow
+                    type: string
+                  protected:
+                    description: |-
+                      Protected asks for the removal code before the agent can be stopped, paused
+                      or removed. It guards against curiosity, not against an administrator of the
+                      device.
+                    type: boolean
+                  strict:
+                    description: |-
+                      Strict makes the agent block other plain DNS and DNS over TLS that leaves
+                      the device.
+                    type: boolean
+                  trustedNetworks:
+                    description: |-
+                      TrustedNetworks are networks whose own DNS is used, such as an office that is
+                      already filtered.
+                    items:
+                      description: |-
+                        DeviceTrustedNetwork proves itself with a TLS handshake: the host of url,
+                        resolved by the network the device is in, must present the key spki. It is never
+                        matched by a Wi-Fi name or an address, which anyone can copy.
+                      properties:
+                        name:
+                          description: Name is shown to the user of the device.
+                          maxLength: 64
+                          minLength: 1
+                          type: string
+                        spki:
+                          description: |-
+                            SPKI is the pin of the host's key: sha256/ and the base64 SHA-256 of its
+                            SubjectPublicKeyInfo.
+                          pattern: ^sha256/[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$
+                          type: string
+                        url:
+                          description: |-
+                            URL is an https URL of a host that answers only inside this network. If it
+                            can be reached from the Internet, any network can pass for this one.
+                          maxLength: 2048
+                          pattern: ^https://[^/?#@\s]+(/[^?#\s]*)?$
+                          type: string
+                      required:
+                      - name
+                      - spki
+                      - url
+                      type: object
+                    maxItems: 20
+                    type: array
+                  updateChannel:
+                    description: UpdateChannel is stored for a later version and has
+                      no effect yet.
+                    enum:
+                    - stable
+                    - beta
+                    - manual
+                    type: string
+                type: object
               rateLimitExempt:
                 description: |-
                   RateLimitExempt skips UDP per-prefix rate limiting for clients selected
