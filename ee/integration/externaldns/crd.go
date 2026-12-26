@@ -114,17 +114,22 @@ func (c *CRDController) Run(ctx context.Context) error {
 		rctx, cancel := context.WithTimeout(ctx, crdTimeout)
 		rv, err := c.reconcile(rctx)
 		cancel()
+		if err != nil && ctx.Err() != nil {
+			return nil
+		}
+		// Log a change of the license state, not every check. Admit is the first
+		// check of a pass, so any other error means that the license is valid.
+		lapsed := errors.Is(err, license.ErrFeature)
+		if lapsed && !unlicensed {
+			c.opts.Logger.Warn("DNSEndpoint source is inactive until a valid license key is loaded; existing derived records are kept", "error", err)
+		} else if !lapsed && unlicensed {
+			c.opts.Logger.Info("DNSEndpoint source is active again")
+		}
+		unlicensed = lapsed
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
 			wait := time.Second
-			if errors.Is(err, license.ErrFeature) {
-				// Log the change of state, not every check.
-				if !unlicensed {
-					c.opts.Logger.Warn("DNSEndpoint source is inactive until a valid license key is loaded; existing derived records are kept", "error", err)
-				}
-				unlicensed, wait = true, c.licenseRetry
+			if lapsed {
+				wait = c.licenseRetry
 			} else {
 				c.opts.Logger.Warn("DNSEndpoint reconciliation refused", "error", err)
 			}
@@ -134,10 +139,6 @@ func (c *CRDController) Run(ctx context.Context) error {
 			case <-time.After(wait):
 			}
 			continue
-		}
-		if unlicensed {
-			unlicensed = false
-			c.opts.Logger.Info("DNSEndpoint source is active again")
 		}
 		wctx, stop := context.WithTimeout(ctx, crdRelist)
 		seconds := int64(crdRelist / time.Second)
