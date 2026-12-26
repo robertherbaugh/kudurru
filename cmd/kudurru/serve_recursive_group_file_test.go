@@ -13,8 +13,8 @@ import (
 
 // TestRunServeRecursiveGroupFromFileFirstBoot boots a first-boot SQLite node
 // whose upstream groups are the documented file configuration
-// (docs/guide/dashboard/upstreams.md, "You can also set the mode in
-// the configuration file"). The recursive default group names no strategy;
+// (docs/guide/dashboard/upstreams.md, "The same configuration in the
+// file of the node"). The recursive default group names no strategy;
 // seeding the cluster settings with strategy "" failed the Kudurru CRD's enum
 // and runServe returned "initialize runtime owners" before any listener came
 // up. Nothing is resolved, so the test needs no network.

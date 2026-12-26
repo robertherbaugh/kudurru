@@ -211,7 +211,7 @@ key" form sends a personal request and a business request (with the selected
 Commercial Core or Enterprise edition) to the license server, and opens a mail
 to hello@kudurru.io for a business request the server cannot take
 (`website/README.md`, "The Request a key form"; D181), and the
-administrator guide has a chapter on it (`docs/guide/admin/13-license.md`).
+administrator guide has a chapter on it (`docs/guide/dashboard/license.md`).
 
 ## Test builds
 
