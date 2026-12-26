@@ -9,7 +9,10 @@ This is not an ASD-STE100 validator: it does not know the approved
 dictionary. It finds what a program can find: long sentences, long
 paragraphs, long pages, contractions, words that the documentation does not
 use, British spelling, internal decision numbers, broken links and anchors,
-missing images and figure numbers out of order. Standard library only.
+missing images and figure numbers out of order. Without arguments, it also
+checks the redirects, and the links of the pages that the site does not
+publish (dev-docs/ and the Markdown files in the repository root). Standard
+library only.
 """
 import argparse
 import re
@@ -19,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # The hand-written pages of docs.kudurru.io (docs-site/hugo.yaml).
 PAGES = [ROOT / "docs", ROOT / "docs-site" / "content"]
+# Not published: only their links are checked.
+LINKS_ONLY = [ROOT, ROOT / "dev-docs"]
 GENERATED = [ROOT / "docs-site/content/reference" / n for n in ("crds", "cli.md", "configuration.md", "api/endpoints.md")]
 
 PROCEDURE_LIMIT = 20  # words in a sentence of a numbered step
@@ -119,6 +124,7 @@ class Linter:
         self.anchor_cache = {}
 
     def err(self, path, line, msg):
+        path = path if path.is_relative_to(ROOT) else ROOT / path.name  # a test's own file
         self.errors.append(f"{path.relative_to(ROOT)}:{line}: {msg}")
 
     def note(self, path, line, msg):
@@ -252,18 +258,36 @@ class Linter:
                 if frag and dest.suffix == ".md" and frag not in self.anchors(dest):
                     self.err(path, n, f"anchor not found: {target}")
 
-    def check_redirects(self):
-        """Each removed page has a target that exists, and is really removed."""
-        path = ROOT / "docs-site/static/_redirects"
+    @staticmethod
+    def source_of(address: str):
+        """The Markdown file of a site address (the mounts of docs-site/hugo.yaml)."""
+        for root in PAGES:
+            base = root / address.strip("/")
+            for p in (base.with_name(base.name + ".md"), base / "README.md", base / "_index.md"):
+                if p.is_file():
+                    return p
+        return None
+
+    def check_redirects(self, path=ROOT / "docs-site/static/_redirects"):
+        """Each redirect starts at an address that is not a page, and goes to a
+        page and a heading that exist. It cannot know that a removed page has
+        no redirect: add the line when you remove or rename a page."""
         listed = set(re.findall(r"page: (/[\w/-]+)", (ROOT / "docs-site/data/nav.yaml").read_text(encoding="utf-8")))
         seen = set()
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip() or line.startswith("#"):
                 continue
             source, target = line.split()[:2]
-            source, target = source.rstrip("/"), target.partition("#")[0].rstrip("/")
+            target, _, frag = target.partition("#")
+            source, target = source.rstrip("/"), target.rstrip("/")
             if target not in listed:
                 self.err(path, n, f"redirect target is not in nav.yaml: {target}/")
+            elif frag:
+                page = self.source_of(target)
+                if page is None:
+                    self.err(path, n, f"cannot find the file of {target}/ to check #{frag}")
+                elif frag not in self.anchors(page):
+                    self.err(path, n, f"anchor not found: {target}/#{frag}")
             if source in listed or source in seen:
                 self.err(path, n, f"{source}/ is a page or is listed twice")
             seen.add(source)
@@ -281,6 +305,8 @@ class Linter:
             self.check_links(f)
         if not args:
             self.check_redirects()
+            for f in sorted(LINKS_ONLY[0].glob("*.md")) + sorted(LINKS_ONLY[1].rglob("*.md")):
+                self.check_links(f)
         for line in self.errors:
             print(line)
         if self.review:

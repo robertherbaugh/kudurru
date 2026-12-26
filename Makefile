@@ -432,6 +432,7 @@ docs-gen:
 docs-lint:
 	python3 hack/docs-lint.py
 	python3 hack/docs-commands.py
+	python3 -B -m unittest discover -s hack -p test_docs_checks.py
 
 ## docs-assets: the decompressed Scalar and Mermaid bundles
 ## (internal/api/scalar, docs-site/vendor/mermaid), and the list of repository

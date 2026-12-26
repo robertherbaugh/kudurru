@@ -57,7 +57,7 @@ upgrade, or failure-recovery acceptance.
 - The browser failures cover eight allowlist/domain scenarios, three
   migration/import scenarios, and one unblock-request scenario. Several
   requests return `503 current_command_unavailable`. The production gate in
-  [serving_routes.go](../../../cmd/kudurru/serving_routes.go) deliberately
+  `cmd/kudurru/serving_routes.go` deliberately
   refuses these writes until they have complete current command admission.
 - `VERSION` is `0.2.0`. At baseline, historical planning text and the PR
   description still named `0.1.0` or older base commits; those statements are

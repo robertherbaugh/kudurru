@@ -10,7 +10,9 @@ what exists, and this program compares the pages with them:
 - each `kudurru` command, in a code block or in the text: the subcommand,
   its flags, and the number of arguments;
 - `make` targets, and `--set` keys and YAML blocks of the Helm chart;
-- YAML blocks of kudurru.yaml (settings) and of kudurru objects (CRD fields);
+- YAML blocks of kudurru.yaml (settings, and the fields of their list and map
+  items) and of kudurru objects (CRD fields). A block with an unknown
+  top-level key is an error; FRAGMENTS and OTHER_PROGRAMS list the exceptions;
 - KUDURRU_* environment variables, `/api/v1` routes, and paths of files in
   the repository;
 - the shell syntax of each `sh` block (`bash -n`).
@@ -29,6 +31,10 @@ PAGES = [ROOT / "docs", ROOT / "docs-site" / "content"]
 
 FENCE_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})([\w-]*)[^\n]*\n(.*?)^[ \t]*\2[ \t]*$", re.S | re.M)
 SHELL = {"sh", "bash", "shell", "console"}
+# A block that shows only a part of kudurru.yaml, and the section it belongs to.
+FRAGMENTS = {"failoverServers": "dhcp"}
+# Top-level keys, or keys of a `spec:` part, of files that are not kudurru's.
+OTHER_PROGRAMS = {"services", "scrape_configs", "spec.containers"}
 SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")", "|&"}
 
 
@@ -80,9 +86,46 @@ def load_cli():
     return commands, aliases
 
 
+def split_flow(text, separator):
+    """Splits at a separator that is outside quotes, brackets and braces."""
+    out, depth, quote, current = [], 0, None, ""
+    for c in text:
+        if quote:
+            quote = None if c == quote else quote
+        elif c in "\"'":
+            quote = c
+        elif c in "[{(":
+            depth += 1
+        elif c in "]})":
+            depth -= 1
+        elif c == separator and depth == 0:
+            out.append(current)
+            current = ""
+            continue
+        current += c
+    return out + [current]
+
+
+def flow_paths(path, value):
+    """The (path, value) pairs inside a flow value: {a: 1, b: [{c: 2}]}."""
+    value, out = value.strip(), []
+    if value.startswith("{") and value.endswith("}"):
+        for part in split_flow(value[1:-1], ","):
+            m = re.match(r"""^\s*("[^"]*"|'[^']*'|[^\s:"']+)\s*:(?:\s+(.*)|$)""", part, re.S)
+            if m:
+                key = f"{path}.{m.group(1).strip(chr(34) + chr(39)).replace('.', '·')}".lstrip(".")
+                out.append((key, (m.group(2) or "").strip()))
+                out += flow_paths(key, m.group(2) or "")
+    elif value.startswith("[") and value.endswith("]"):
+        for part in split_flow(value[1:-1], ","):
+            out += flow_paths(path + "[]", part)
+    return out
+
+
 def yaml_paths(text):
-    """Key paths of a block-style YAML document; list items add '[]'. Returns
-    (path, value) pairs. Enough for the examples in the documentation."""
+    """Key paths of a YAML document; list items add '[]', and a dot inside a
+    key is '·'. Returns (path, value) pairs. Enough for the examples in the
+    documentation."""
     out, stack, literal = [], [], None
     for raw in text.splitlines():
         if not raw.strip() or raw.strip().startswith("#"):
@@ -105,33 +148,62 @@ def yaml_paths(text):
             body = rest.strip()
             if not body:
                 break
+        if body.startswith(("{", "[")):
+            path = ".".join(s[1] for s in stack if s[0] < indent).replace(".[]", "[]")
+            out += flow_paths(path, re.sub(r"\s+#.*$", "", body))
+            continue
         m = re.match(r"""^("[^"]+"|'[^']+'|[^\s:{\[#"'][^:#]*?)\s*:(?:\s+(.*))?$""", body)
         if not m:
             continue
         stack = [s for s in stack if s[0] < indent]
-        key, value = m.group(1).strip("\"'"), (m.group(2) or "").strip()
+        key, value = m.group(1).strip("\"'").replace(".", "·"), (m.group(2) or "").strip()
         stack.append((indent, key, False))
         value = re.sub(r"\s+#.*$", "", value)
         path = ".".join(s[1] for s in stack).replace(".[]", "[]")
         out.append((path, value))
         if re.match(r"^[|>][+-]?\d*$", value):
             literal = indent
-        inline = re.match(r"^\{(.*)\}$", value)
-        if inline:
-            for k in re.findall(r"(?:^|[,{]\s*)([A-Za-z][\w.-]*)\s*:", inline.group(1)):
-                out.append((f"{path}.{k}", ""))
+        out += flow_paths(path, value)
     return out
 
 
+def item_type(text):
+    """The type in the notation of the settings reference (nested() in
+    internal/config/shape.go): a dict of fields, ("each", type) for the items
+    of a list or the values of a map, "open" when the reference lists no
+    fields, or "scalar"."""
+    text = text.strip()
+    if text.startswith("{"):
+        fields = {}
+        for part in split_flow(text[1:text.rindex("}")], ";"):
+            name, _, kind = part.partition(":")
+            fields[name.replace("(required)", "").strip()] = item_type(kind)
+        return fields
+    m = re.match(r"^(?:list of|map of \S+ to) (.*)$", text, re.S)
+    if m:
+        return ("each", item_type(m.group(1)))
+    return "open" if re.match(r"^(object|list|map)\b", text) else "scalar"
+
+
+def has_field(kind, rest):
+    """Whether the keys `rest` exist in a value of this type."""
+    if not rest or kind == "open":
+        return True
+    if isinstance(kind, dict):
+        return rest[0] in kind and has_field(kind[rest[0]], rest[1:])
+    return kind != "scalar" and has_field(kind[1], rest[1:])
+
+
 def load_settings():
+    """The type of each setting, and the type of its list items or map values."""
     kinds, text = {}, (REF / "configuration.md").read_text(encoding="utf-8")
     for key, kind in re.findall(r'<a id="[^"]+"></a>`([^`]+)` \| `([^`]+)`', text):
         kinds[key] = kind
     members = {}
     for line in text.splitlines():
-        m = re.match(r'\| <a id="[^"]+"></a>`([^`]+)`', line)
+        m = re.match(r'\| <a id="[^"]+"></a>`([^`]+)`.*?<br>Allowed: (?:keys: [^;]*; )?(?:items|values): (.*?)\.<br>', line)
         if m:
-            members[m.group(1)] = set(re.findall(r"`([A-Za-z][\w.\[\]-]*)`", line))
+            members[m.group(1)] = ("each", item_type(m.group(2)))
     return kinds, members
 
 
@@ -164,7 +236,7 @@ def git(*args):
 
 class Checker:
     def __init__(self):
-        self.errors, self.count = [], 0
+        self.errors, self.count, self.others = [], 0, 0
         self.commands, self.aliases = load_cli()
         self.settings, self.members = load_settings()
         self.values, self.values_text = load_values()
@@ -342,15 +414,33 @@ class Checker:
         return False
 
     def setting_known(self, key):
-        plain = key.replace("[]", "")
-        if plain in self.settings or any(k.startswith(plain + ".") for k in self.settings):
+        if key in self.settings or any(k.startswith(key + ".") for k in self.settings):
             return True
-        parts = plain.split(".")
+        parts = key.replace("[]", ".[]").split(".")
         for n in range(len(parts) - 1, 0, -1):
             parent = ".".join(parts[:n])
             if parent in self.settings:
-                return self.settings[parent] in ("list", "map", "object")
+                if self.settings[parent] not in ("list", "map", "object"):
+                    return False
+                return has_field(self.members.get(parent, "open"), parts[n:])
         return False
+
+    def object_unknown(self, kind, paths):
+        """The spec fields in paths that this kind does not have."""
+        fields, out = self.crds[kind], []
+        for p in paths:
+            if not p.startswith("spec.") or p in fields:
+                continue
+            q, open_map = p, False
+            while "." in q:
+                q = q.rpartition(".")[0]
+                t = fields.get(q) or fields.get(re.sub(r"\[\]$", "", q)) or ""
+                if t.startswith("map") or (t == "object" and not any(f.startswith(q + ".") for f in fields)):
+                    open_map = True
+                    break
+            if not open_map:
+                out.append(p)
+        return out
 
     def yaml_block(self, page, line, text):
         documents, current = [], []
@@ -369,32 +459,30 @@ class Checker:
             api = next((v for p, v in doc if p == "apiVersion"), "")
             if kind and "kudurru.io" in api:
                 self.count += 1
-                fields = self.crds.get(kind)
-                if fields is None:
+                if kind not in self.crds:
                     self.err(page, line, f"no kind {kind}")
                     continue
-                for p, _ in doc:
-                    if not p.startswith("spec."):
-                        continue
-                    if p in fields:
-                        continue
-                    q, open_map = p, False
-                    while "." in q:
-                        q = q.rpartition(".")[0]
-                        t = fields.get(q) or fields.get(re.sub(r"\[\]$", "", q)) or ""
-                        if t.startswith("map") or (t == "object" and not any(f.startswith(q + ".") for f in fields)):
-                            open_map = True
-                            break
-                    if not open_map:
-                        self.err(page, line, f"{kind} has no field {p}")
+                for p in self.object_unknown(kind, [p for p, _ in doc]):
+                    self.err(page, line, f"{kind} has no field {p}")
                 continue
-            if kind or api or "services" in top:
+            if kind or api or OTHER_PROGRAMS & {p.replace("[]", "") for p, _ in doc}:
+                self.others += 1
                 continue
+            if top == {"spec"}:  # a part of an object: some kind has all the fields
+                self.count += 1
+                unknown = min((self.object_unknown(k, [p for p, _ in doc]) for k in self.crds), key=len)
+                if unknown:
+                    self.err(page, line, f"no kind has all these fields; unknown: {', '.join(unknown[:4])}")
+                continue
+            if len(top) == 1 and top <= FRAGMENTS.keys():
+                doc = [(f"{FRAGMENTS[next(iter(top))]}.{p}", v) for p, v in doc]
+                top = {p.split(".")[0] for p, _ in doc}
             sections = {k.split(".")[0] for k in self.settings}
             value_top = {k.split(".")[0] for k in self.values}
-            if not top <= (sections | value_top):
-                continue
             self.count += 1
+            if top - sections - value_top:
+                self.err(page, line, f"no setting or Helm value {', '.join(sorted(top - sections - value_top))}")
+                continue
             as_settings = [p for p, _ in doc if not self.setting_known(p)]
             as_values = [p for p, _ in doc if not self.value_known(p)]
             if as_settings and as_values:
@@ -484,7 +572,8 @@ def main():
         checker.page(p)
     for e in checker.errors:
         print(e)
-    print(f"{len(todo)} pages, {checker.count} commands, blocks and routes checked, {len(checker.errors)} errors")
+    print(f"{len(todo)} pages, {checker.count} commands, blocks and routes checked, "
+          f"{checker.others} YAML documents of other programs not checked, {len(checker.errors)} errors")
     return 1 if checker.errors else 0
 
 

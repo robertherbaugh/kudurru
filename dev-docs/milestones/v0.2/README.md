@@ -79,7 +79,7 @@ per-node SOA timers,
 durable last-good copies, expiry coverage, inbound NOTIFY with authenticated
 peer fan-out, and API/CLI/dashboard diagnostics.
 See [the current architecture](../../architecture/zones.md#secondary-copies) and
-[operator guide](../../../docs/guide/admin/07-zones-and-upstreams.md#create-a-secondary-zone).
+[operator guide](../../../docs/guide/dashboard/zones.md#create-a-secondary-zone).
 The regression suites cover serial wrap, failed/corrupt transfers, restart,
 configuration identity changes, bounded scheduling, CNAME zone boundaries,
 real BIND transfers and the browser create/edit/expiry workflow.
