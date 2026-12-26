@@ -15,6 +15,7 @@ import { StatTiles } from '../components/StatTiles';
 import { TopList } from '../components/TopList';
 import { UnblockNotice } from '../components/UnblockBadge';
 import { Page, PageHeader, Panel } from '../components/layout/Page';
+import { clientLabel } from '../lib/devices';
 import { useNavigate } from '../lib/router';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -53,7 +54,7 @@ export function clientSeriesFor(ct: ClientTimeseries | undefined): { x: number[]
   const clients = ct?.clients ?? [];
   const series: StackSeries[] = clients.map((c, i) => ({
     key: c.key,
-    label: c.key === 'other' ? 'Other clients' : (c.name ?? c.key),
+    label: c.key === 'other' ? 'Other clients' : (c.name ?? clientLabel(c.key)),
     color: c.key === 'other' ? 'var(--q-other)' : `var(--color-data-categorical-${CLIENT_COLORS[i % CLIENT_COLORS.length]})`,
     values: pts.map((p) => p.counts[i] ?? 0),
   }));

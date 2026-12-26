@@ -13,6 +13,7 @@ import { ApiError } from '../../api/client';
 import type { ClusterInfo, Me } from '../../api/types';
 import { iamOutcomeUnknown } from '../../lib/iam';
 import { providerErrors as providerErrorsFor } from './IdentityProviders';
+import { mockDevices, setDeviceState } from '../../mocks/devices';
 import { mockDB } from '../../mocks/handlers';
 import { mockIAM } from '../../mocks/iam';
 import AccessPage from '../../pages/AccessPage';
@@ -130,6 +131,18 @@ describe('local users', () => {
     expect(calls('PATCH', '/iam/users/viewer').map((c) => c.body)).toEqual([{ uid: 'mock-user-viewer', resourceVersion: '1', groups: ['operators'] }]);
     const table = await screen.findByRole('table', { name: 'Local users' });
     expect(await within(table).findByText('operators')).toBeInTheDocument();
+  });
+
+  it('says that the devices of a disabled person keep working', async () => {
+    setDeviceState(mockDB(), 'fleet');
+    const [first, second] = mockDevices().devices;
+    first!.owner = 'viewer';
+    second!.owner = 'viewer-two';
+    identity();
+    await press('Disable viewer');
+    const note = await within(await dialog()).findByTestId('owner-devices');
+    expect(note).toHaveTextContent('1 device of this account keeps working');
+    expect(within(note).getByRole('link', { name: 'Show them' })).toHaveAttribute('href', '/devices?q=viewer');
   });
 
   it('disables and enables an account and states the permanent revocation record and its limit', async () => {

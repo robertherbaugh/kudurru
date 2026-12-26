@@ -88,6 +88,8 @@ export const qk = {
   cluster: ['cluster'] as const,
   dhcp: (...rest: unknown[]) => ['dhcp', ...rest] as const,
   license: ['license'] as const,
+  /** GET /devices and the routes below it. */
+  devices: (...rest: unknown[]) => ['devices', ...rest] as const,
   audit: (...rest: unknown[]) => ['audit', ...rest] as const,
   unblock: (...rest: unknown[]) => ['unblockrequests', ...rest] as const,
   /** Allowlist, Denylist and /domains pages. */
@@ -143,7 +145,7 @@ export function useCan(): (resource: string, verb: string, on?: ObjectScope) => 
 }
 
 // internal/api/static.go refuses these verbs on a static host.
-const STATIC_VERBS = ['write', 'delete', 'decide', 'import', 'sync', 'act', 'release'];
+const STATIC_VERBS = ['write', 'delete', 'decide', 'import', 'sync', 'act', 'release', 'enroll', 'approve'];
 
 /**
  * Why useCan refuses resource.verb, for a disabled control's tooltip:

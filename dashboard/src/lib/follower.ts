@@ -120,9 +120,9 @@ export const NO_READ_BACK: ReadonlySet<string> = new Set(['login', 'logout', 'br
 /** The operationIds a follower of this release runs itself
  * (`x-kudurru-follower: local`); see DOCUMENT_FORWARDED. */
 export const DOCUMENT_LOCAL: readonly string[] = [
-  'activateCluster', 'changeSettingsOwnership', 'deleteDHCPReservation', 'dnsQuery', 'exportSettingsSectionYAML', 'flushCache',
-  'importDHCPLeases', 'issueClusterJoinToken', 'promoteCluster', 'purgeQuerylog', 'putDHCPReservation', 'putDHCPScopeConfig',
-  'putDHCPSetup', 'verifyRollupEvidence',
+  'activateCluster', 'changeSettingsOwnership', 'checkDeviceSetup', 'deleteDHCPReservation', 'dnsQuery', 'exportSettingsSectionYAML',
+  'flushCache', 'importDHCPLeases', 'issueClusterJoinToken', 'lookupDeviceActivation', 'promoteCluster', 'purgeQuerylog',
+  'putDHCPReservation', 'putDHCPScopeConfig', 'putDHCPSetup', 'putLicense', 'verifyRollupEvidence',
 ];
 
 /**
@@ -171,6 +171,9 @@ export const PERMISSION_OPERATIONS: Readonly<Record<string, readonly string[]>> 
   'clientgroups.write': ['apply', 'createClientgroups', 'createObject', 'putClientgroups', 'putClusterObject', 'putObject'],
   'cluster.join': ['activateCluster', 'issueClusterJoinToken', 'removeClusterMember'],
   'cluster.promote': ['promoteCluster'],
+  'devices.approve': ['approveDevice'],
+  'devices.delete': ['revokeDevice'],
+  'devices.enroll': ['createDeviceProfile', 'createDeviceToken', 'deleteDeviceToken'],
   'dhcp.delete': ['batchDeleteDhcpscopes', 'deleteClusterObject', 'deleteDHCPReservation', 'deleteObject'],
   'dhcp.write': ['apply', 'createObject', 'putClusterObject', 'putDHCPReservation', 'putDHCPScopeConfig', 'putDHCPSetup', 'putObject'],
   'dhcpleases.import': ['importDHCPLeases'],

@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { LicenseBanner } from '../components/LicenseBanner';
+import { setDeviceState } from '../mocks/devices';
 import { communityLicense } from '../mocks/fixtures';
 import { mockDB } from '../mocks/handlers';
 import { server } from '../test/setup';
@@ -34,8 +35,9 @@ describe('LicensePage', () => {
     expect(screen.getByText('Homelab Hank')).toBeInTheDocument();
     expect(screen.getByText('lic_mock0000001')).toBeInTheDocument();
     expect(screen.getByTestId('license-nodes')).toHaveTextContent('2 of 3');
+    expect(screen.getByTestId('license-devices')).toHaveTextContent('0 of 100');
     expect(screen.getByText('no limit')).toBeInTheDocument();
-    for (const f of ['rbac', 'oidc', 'audit', 'longterm', 'requests', 'edge', 'integrations']) {
+    for (const f of ['rbac', 'oidc', 'audit', 'longterm', 'requests', 'devices', 'edge', 'integrations']) {
       expect(screen.getByTestId(`feature-${f}`)).toHaveTextContent('Included');
     }
     expect(screen.getByTestId('feature-branding')).toHaveTextContent('Needs a key');
@@ -51,7 +53,7 @@ describe('LicensePage', () => {
     expect(screen.getByTestId('license-nodes')).toHaveTextContent('2 of 1');
     expect(screen.getByTestId('license-nodes')).toHaveTextContent('over the limit');
     expect(screen.getByText('1 (the default policy)')).toBeInTheDocument();
-    for (const f of ['rbac', 'oidc', 'audit', 'longterm', 'requests', 'edge', 'integrations']) {
+    for (const f of ['rbac', 'oidc', 'audit', 'longterm', 'requests', 'devices', 'edge', 'integrations']) {
       expect(screen.getByTestId(`feature-${f}`)).toHaveTextContent('Needs a key');
     }
   });
@@ -60,6 +62,122 @@ describe('LicensePage', () => {
     server.use(http.get(`${API}/license`, () => HttpResponse.json({ error: { key: 'forbidden', message: 'forbidden' } }, { status: 403 })));
     renderWithApp(<LicensePage />, { route: '/license' });
     expect(await screen.findByText('Not permitted')).toBeInTheDocument();
+  });
+});
+
+/** The panel with the field for the key. */
+async function keyField() {
+  const field = await screen.findByRole('textbox', { name: 'License key' });
+  return { field, save: screen.getByRole('button', { name: 'Save key' }) };
+}
+
+describe('the license key field', () => {
+  it('stores a pasted key and unlocks the features at once', async () => {
+    mockDB().license = communityLicense();
+    const sent: unknown[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PUT') void request.clone().json().then((b) => sent.push(b));
+    });
+    renderWithApp(<LicensePage />, { route: '/license' });
+    expect(await screen.findByTestId('feature-devices')).toHaveTextContent('Needs a key');
+    const { field, save } = await keyField();
+    fireEvent.change(field, { target: { value: '  eyJhbGciOiJFZERTQSJ9.sample.key\n' } });
+    fireEvent.click(save);
+    expect(await screen.findByText('The license key is saved')).toBeInTheDocument();
+    expect(sent).toEqual([{ key: 'eyJhbGciOiJFZERTQSJ9.sample.key' }]);
+    expect(field).toHaveValue('');
+    await waitFor(() => expect(screen.getByTestId('feature-devices')).toHaveTextContent('Included'));
+    expect(screen.getByText('Example Household')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('eyJhbGciOiJFZERTQSJ9');
+    // Whoever came here from the Devices page to add a laptop finds the way back.
+    expect(screen.getByRole('link', { name: 'Add a device' })).toHaveAttribute('href', '/devices?add=1');
+  });
+
+  it('is the first thing on the page without a valid key, and the last one with it', async () => {
+    const panels = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    mockDB().license = communityLicense();
+    const first = renderWithApp(<LicensePage />, { route: '/license' });
+    await screen.findByTestId('license-nodes');
+    expect(panels()[0]).toBe('License key');
+    first.unmount();
+    mockDB().license = { ...mockDB().license, state: 'active' };
+    renderWithApp(<LicensePage />, { route: '/license' });
+    await screen.findByTestId('license-nodes');
+    await waitFor(() => expect(panels().at(-1)).toBe('License key'));
+  });
+
+  it('is ready to type in when a locked page led here', async () => {
+    mockDB().license = communityLicense();
+    renderWithApp(<LicensePage />, { route: '/license?key=1' });
+    const { field } = await keyField();
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it('asks for a key before it sends anything', async () => {
+    mockDB().license = communityLicense();
+    const seen = watch('/license');
+    renderWithApp(<LicensePage />, { route: '/license' });
+    const { save } = await keyField();
+    await screen.findByTestId('license-nodes');
+    const before = seen.count();
+    fireEvent.click(save);
+    expect(await screen.findByText('Paste the license key first.')).toBeInTheDocument();
+    expect(seen.count()).toBe(before);
+  });
+
+  it.each([
+    ['a key that is not one', 'half a key', /The key was not accepted\. License key is not a valid signed token\. Copy the whole key/],
+    ['a key from the environment', 'locked', /KUDURRU_LICENSE_KEY environment variable.*Change the key there/],
+    ['a node that cannot store one', 'elsewhere', /cannot store a license key.*KUDURRU_LICENSE_KEY_FILE/],
+  ])('says under the field what is wrong with %s, and keeps the text', async (_name, key, message) => {
+    mockDB().license = communityLicense();
+    renderWithApp(<LicensePage />, { route: '/license' });
+    const { field, save } = await keyField();
+    fireEvent.change(field, { target: { value: key } });
+    fireEvent.click(save);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(field).toHaveValue(key);
+    expect(screen.queryByText('The license key is saved')).toBeNull();
+    fireEvent.change(field, { target: { value: `${key}x` } });
+    await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+  });
+
+  it('tells the operator of a cluster to save the key on every node', async () => {
+    mockDB().license = { ...communityLicense() };
+    expect(mockDB().nodes.length).toBeGreaterThan(1);
+    renderWithApp(<LicensePage />, { route: '/license' });
+    expect(await screen.findByText(/Each node of this cluster keeps its own key/)).toBeInTheDocument();
+  });
+
+  it('says nothing about other nodes on a single one', async () => {
+    mockDB().license = communityLicense();
+    mockDB().nodes = mockDB().nodes.slice(0, 1);
+    renderWithApp(<LicensePage />, { route: '/license' });
+    expect(await screen.findByText(/It works at once, without a restart/)).toBeInTheDocument();
+    expect(screen.queryByText(/Each node of this cluster/)).toBeNull();
+  });
+
+  it('is off on Kubernetes, with the way that works there', async () => {
+    mockDB().license = communityLicense();
+    server.use(
+      http.get(`${API}/cluster`, () =>
+        HttpResponse.json({ clusterID: 'c', driver: 'kube', epoch: 1, leader: 'kudurru-0', nodes: 2, readOnly: false, node: 'kudurru-0', role: 'standalone', primary: '', primaryRequired: false, forwardedOperations: [], localOperations: [], took_ms: 1 }),
+      ),
+    );
+    renderWithApp(<LicensePage />, { route: '/license' });
+    const { field, save } = await keyField();
+    await waitFor(() => expect(field).toBeInteractionDisabled());
+    expect(field).toHaveAccessibleDescription(expect.stringContaining('On Kubernetes the key comes from a Secret'));
+    expect(save).toBeInteractionDisabled();
+  });
+
+  it('is off without settings.write', async () => {
+    mockDB().license = communityLicense();
+    renderWithApp(<LicensePage />, { route: '/license', user: 'auditor' });
+    const { field, save } = await keyField();
+    await waitFor(() => expect(field).toBeInteractionDisabled());
+    expect(save).toBeInteractionDisabled();
+    expect(field).toHaveAccessibleDescription(expect.stringContaining('Needs settings.write'));
   });
 });
 
@@ -89,6 +207,15 @@ describe('LicenseBanner', () => {
     expect(b).toHaveTextContent('does not trust');
   });
 
+  it('warns about more devices than the license covers', async () => {
+    setDeviceState(mockDB(), 'fleet');
+    mockDB().license = { ...mockDB().license, devices: 2 };
+    renderWithApp(<LicenseBanner />);
+    const b = await screen.findByTestId('license-banner');
+    expect(b).toHaveTextContent('More devices than the license allows');
+    expect(b).toHaveTextContent('Enrolled devices keep working');
+  });
+
   it('lets the expiry reminder be closed for the session, but not an error', async () => {
     mockDB().license = { ...mockDB().license, expiresAt: new Date(Date.now() + 9 * 86_400_000).toISOString() };
     renderWithApp(<LicenseBanner />);
@@ -106,8 +233,17 @@ describe('pages behind a key', () => {
     renderWithApp(<LongTermPage />, { route: '/history' });
     expect(await screen.findByTestId('locked-longterm')).toHaveTextContent('Long-term statistics needs a license key');
     expect(screen.getByRole('heading', { level: 1, name: 'Long-term' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View license' })).toHaveAttribute('href', '/license');
+    expect(screen.getByRole('link', { name: /Get a free key/ })).toHaveAttribute('href', 'https://kudurru.io/license');
+    expect(screen.getByRole('link', { name: 'Enter a license key' })).toHaveAttribute('href', '/license?key=1');
     expect(seen.count()).toBe(0);
+  });
+
+  it('offers no free key to a server whose own key lacks the feature', async () => {
+    mockDB().license = { ...mockDB().license, plan: 'business', features: ['rbac'] };
+    renderWithApp(<LongTermPage />, { route: '/history' });
+    await screen.findByTestId('locked-longterm');
+    expect(screen.getByRole('link', { name: 'View license' })).toHaveAttribute('href', '/license');
+    expect(screen.queryByRole('link', { name: /Get a free key/ })).toBeNull();
   });
 
   it('Requests asks for a key and requests nothing', async () => {

@@ -53,6 +53,7 @@ import { getPath } from '../lib/settings';
 import { entryError, sourceName } from '../lib/lists';
 import { derivePolicyState } from '../lib/policies';
 import { rng } from './rand';
+import { devicesHandlers, resetDevices, seats } from './devices';
 import { dhcpHandlers, resetDHCP } from './dhcp';
 import { integrationHandlers, resetIntegrations } from './integrations';
 import { inventoryHandlers, resetInventory } from './inventory';
@@ -89,6 +90,7 @@ function ownSessions(username: string): SessionRecordInfo[] {
 export function resetDB(now?: number): MockDB {
   db = addBrandingFixture(createDB(now));
   resetDHCP();
+  resetDevices();
   resetIntegrations();
   resetInventory();
   resetIAM();
@@ -139,6 +141,7 @@ export const RESOURCE_VERBS: Record<string, string[]> = {
   policies: ['read', 'write', 'delete'],
   clientgroups: ['read', 'write', 'delete'],
   clients: ['read', 'write'],
+  devices: ['read', 'write', 'delete', 'enroll', 'approve', 'own'],
   inventory: ['read'],
   querylog: ['read', 'export', 'purge', 'raw'],
   stats: ['read'],
@@ -165,7 +168,7 @@ export const RESOURCE_VERBS: Record<string, string[]> = {
 /** The viewer role of permissions.yaml plus querylog.read (the mock "viewer"). */
 const VIEWER = [
   'zones.read', 'records.read', 'stats.read', 'cache.read', 'blocklists.read', 'policies.read', 'clientgroups.read',
-  'clients.read', 'blocking.read', 'settings.read', 'tokens.own', 'querylog.read', 'cluster.read', 'dhcp.read',
+  'clients.read', 'blocking.read', 'settings.read', 'tokens.own', 'querylog.read', 'cluster.read', 'dhcp.read', 'devices.own',
 ];
 
 /** The permission matrix GET /auth/me returns for a set of roles. */
@@ -185,6 +188,11 @@ export function permissions(roles: string[]): Record<string, string[]> {
     out.unblockrequests = ['read'];
     out.dhcpleases = ['read', 'export'];
     out.inventory = ['read'];
+    out.devices = ['read', 'own'];
+  }
+  // The operator manages devices and client groups, but may not change settings.
+  if (roles.includes('operator')) {
+    for (const r of ['devices', 'clientgroups', 'policies', 'blocklists', 'clients']) out[r] = [...(RESOURCE_VERBS[r] ?? [])];
   }
   return out;
 }
@@ -199,6 +207,12 @@ function me(): Me {
     permissions: permissions(u.roles),
     ...(u.mustChangePassword ? { mustChangePassword: true } : {}),
   };
+}
+
+/** GET /license: the counts follow the nodes and the devices of the mock. */
+function licenseBody() {
+  const { inUse } = seats(db);
+  return { ...db.license, nodesInUse: db.nodes.length, overLimit: db.nodes.length > db.license.nodes, devicesInUse: inUse, devicesOverLimit: inUse > db.license.devices };
 }
 
 type Guard = Response | null;
@@ -563,8 +577,9 @@ function topFrom(dim: TopDim, blocked: boolean, n: number, scale: number): TopIt
         key = r.domain;
         break;
       case 'clients':
-        key = r.client.ip;
-        name = r.client.name;
+        // A device counts under its name (dev-docs/device-agent.md 9.2).
+        key = r.client.name?.startsWith('device:') ? r.client.name : r.client.ip;
+        name = key === r.client.name ? undefined : r.client.name;
         group = r.client.group;
         break;
       case 'upstreams':
@@ -769,6 +784,7 @@ let tailTimer = 0;
 
 export const handlers = [
   ...dhcpHandlers(guard),
+  ...devicesHandlers(guard, () => db),
   ...inventoryHandlers(guard),
   ...integrationHandlers(guard, (resource, verb) => !!db.session && (permissions(db.session.user.roles)[resource] ?? []).includes(verb)),
   ...iamHandlers(guard, () => db),
@@ -1312,7 +1328,7 @@ export const handlers = [
     const queries = filterQueries(url);
     // The top-clients ranking of the window; clients without queries are absent.
     const items: ClientItem[] = CLIENTS.flatMap((c) => {
-      const rows = queries.filter((q) => q.client.ip === c.ip);
+      const rows = queries.filter((q) => q.client.ip === c.ip && !q.client.name?.startsWith('device:'));
       if (!rows.length) return [];
       return [
         {
@@ -1324,7 +1340,15 @@ export const handlers = [
           ...(rows[0] ? { last_seen: rows[0].ts } : {}),
         },
       ];
-    }).sort((a, b) => b.count - a.count);
+    });
+    // A device is one client under its name, whatever address it asked from.
+    const names = new Set(queries.map((q) => q.client.name ?? '').filter((n) => n.startsWith('device:')));
+    for (const name of names) {
+      const rows = queries.filter((q) => q.client.name === name);
+      const blocked = rows.filter((q) => q.status_class === 'blocked').length;
+      items.push({ key: name, ...(rows[0]?.client.group ? { group: rows[0].client.group } : {}), count: rows.length * 20, blocked: blocked * 20, ...(rows[0] ? { last_seen: rows[0].ts } : {}) });
+    }
+    items.sort((a, b) => b.count - a.count);
     return ok({ ...scopeInfo(url), items });
   }),
 
@@ -1741,9 +1765,22 @@ export const handlers = [
   http.get(`${B}/version`, () => ok({ version: 'v0.1.0-rc.1', commit: '3e52e5a', date: '2026-10-10T18:00:00Z', go: 'go1.27.2', platform: 'linux/amd64', node: 'kudurru-0', api: 'v1' })),
 
   // license and audit (IAM: mocks/iam.ts) ------------------------------------
-  http.get(`${B}/license`, ({ request }) =>
-    guard(request, 'settings', 'read') ?? ok({ ...db.license, nodesInUse: db.nodes.length, overLimit: db.nodes.length > db.license.nodes }),
-  ),
+  http.get(`${B}/license`, ({ request }) => guard(request, 'settings', 'read') ?? ok(licenseBody())),
+  // The key itself is not checked: "locked" and "elsewhere" stand for the two refusals, anything that does not start like a signed key for a bad one.
+  http.put(`${B}/license`, async ({ request }) => {
+    const g = guard(request, 'settings', 'write');
+    if (g) return g;
+    const { key } = (await request.json()) as { key: string };
+    if (key === 'locked') {
+      return fail(409, 'license_source_locked', 'this node reads its license key from the KUDURRU_LICENSE_KEY environment variable, which wins over a key stored here', 'change the key there, or remove it there and start the node again');
+    }
+    if (key === 'elsewhere') {
+      return fail(501, 'not_implemented', 'this node cannot store a license key', 'set KUDURRU_LICENSE_KEY or KUDURRU_LICENSE_KEY_FILE on every node; the Helm chart reads it from the Secret that license.existingSecret names');
+    }
+    if (!key.startsWith('ey')) return fail(400, 'invalid', 'key: license key is not a valid signed token');
+    db.license = { ...createDB().license, licensee: 'Example Household' };
+    return ok(licenseBody());
+  }),
   http.get(`${B}/audit/verify`, ({ request }) =>
     guard(request, 'audit', 'read') ?? needsLicense('audit', 'the audit trail') ?? ok({ verified: true, checkedAt: new Date(db.now).toISOString() }),
   ),

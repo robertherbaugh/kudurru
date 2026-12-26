@@ -385,7 +385,7 @@ export function cidrMatch(cidr: string, addr: string): number {
 // ---------------------------------------------------------------------------
 // Client identification and policy selection (internal/policy doc.go)
 
-export type MatchTier = 'ip' | 'cidr' | 'clientID' | 'catchAll' | 'default' | 'none';
+export type MatchTier = 'ip' | 'cidr' | 'clientID' | 'catchAll' | 'device' | 'default' | 'none';
 
 export interface Membership {
   /** "namespace/name", sorted. */
@@ -443,6 +443,7 @@ export const TIER_TEXT: Record<MatchTier, string> = {
   cidr: 'the longest matching CIDR',
   clientID: 'its client ID',
   catchAll: 'a catch-all range (0.0.0.0/0 or ::/0)',
+  device: 'its key, as a managed device; its page sets the group',
   default: 'nothing more specific (the default group matches everyone)',
   none: 'nothing: no group exists',
 };
