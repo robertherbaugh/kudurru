@@ -3,7 +3,7 @@
 These reports record hardening and release preparation before v0.1.0.
 Their measurements and acceptance items describe the reviewed commits,
 not the status of every later release or deployment. For the release's
-behavior and limitations, read the [architecture tour](../../../docs/architecture/README.md)
+behavior and limitations, read the [architecture tour](../../architecture/README.md)
 and [changelog](../../../CHANGELOG.md).
 
 Four work packages, merged with two integration fixes (the superseded lameduck client dropped; the chart now runs `kudurru lameduck` in preStop and sets `KUDURRU_SETTINGS_FILE`). Decisions D106 to D118 in [design-record.md](../../design-record.md) record what changed.

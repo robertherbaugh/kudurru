@@ -19,7 +19,7 @@ Stop the old server before you let the relay forward client traffic to kudurru.
 6. Allow the relay traffic through any temporary cutover rules.
 
 Keep client traffic blocked until the import completes.
-Use a nonoverlapping pool or wait for old leases to expire if you cannot import them.
+Use a pool without the old addresses, or wait for old leases to expire if you cannot import them.
 The [lease import reference](../../../deploy/dhcp-leases.md#lease-import-and-export) lists supported formats.
 
 ## Test a client

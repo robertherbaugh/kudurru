@@ -6,6 +6,19 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation: the site has five tabs with grouped sidebars, merged pages
+  redirect to their new address, and search finds headings and settings. The
+  pages are about two thirds shorter. The engineering architecture notes moved
+  to `dev-docs/architecture/`. `make docs-lint`, also in CI, checks the writing
+  rules and each documented command, setting, field and API route.
+- Documentation: the encryption key rotation steps were wrong and could leave
+  a node that answers SERVFAIL. They now reseal the stored TSIG keys before
+  you remove the old key.
+- The Cloudflare and UniFi integrations are marked as a preview in v0.2.0. They
+  were not tested with the real services.
+
 ### Fixed
 
 - Preserve pending query-log rollup repairs across restarts so late previous-hour
@@ -1249,7 +1262,7 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   `docs/deploy/dynamic-updates.md` lists every update-policy shape SQLite
   refuses at write; the enrolled-cluster page matches the follower contract;
   the stored TSIG key and dynamic-update guides use `kudurru tsigkeys`; the
-  Enterprise page keeps the Cloudflare and UniFi integrations on the roadmap.
+  Enterprise page lists the Cloudflare and UniFi integrations as a preview.
 - Contributor tooling: the live dnsdist edge suites use the upstream dnsdist
   2.1.4 image by registry digest; the benchmark README lists every hosted
   benchmark run and how the final paired run on the mixed runner pool counts.

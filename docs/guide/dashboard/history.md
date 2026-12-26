@@ -1,30 +1,35 @@
-# Compare DNS activity over time
+# Compare activity over time
 
-**Before you start**
+The **Long-term** page shows statistics for weeks, months or a year. Use it to
+compare two periods or to find a peak.
 
-- You need the `viewer` role or a higher role.
-- You need a license key for statistics older than 24 hours.
-- The nodes need collected statistics for the period you select.
+**Before you start:** You need the `viewer` role or a higher role, and a
+[license key](license.md). Without a key, kudurru collects the
+statistics but shows only the last 24 hours, on the [Dashboard](activity.md).
 
-## Choose a period
+## Select a period
 
 1. Open **Overview** > **Long-term**.
-2. Select the node scope.
+2. Select **All nodes** or one node in **Node scope**.
 3. Select **7 days**, **30 days**, **90 days** or **1 year**.
-4. Read the query count, blocked count, blocked share and cache count.
-5. Read the time chart for peaks or gaps.
+4. For a different period, set **From** and **To**.
+5. Read the totals and the chart.
+6. Click a bar to open the query log for that time.
 
 ![The Long-term page with a selected period, totals, a time chart and top domain tables.](../images/long-term.png)
 
-*Figure 1. The chart groups queries into time buckets.*
+*Figure 1. Each bar contains the queries of one time interval.*
 
-Use **From** and **To** for a custom period.
-**Data table** shows the chart values as text.
-The top domain and client tables show approximate counts.
-Use [Query log](query-log.md) when you need individual retained queries.
+Below the chart, tables show the top domains, clients, upstreams, lists and local zones.
+The label **approximate** marks numbers that are estimates.
+
+## What limits the data
+
+- kudurru keeps totals for each minute for 35 days, for each hour for 400 days, and for each day without a limit.
+- kudurru deletes the queries themselves after 30 days by default. A bar for an older time opens an empty query log.
+- [Settings of the query log](query-log.md#record-less) can hide clients and names in the tables.
 
 ## Check the result
 
-Switch to another period and confirm that the range and totals update.
-If the page asks for a key, [check License](license.md).
-An empty range can mean the nodes have no statistics for that period.
+Select a different period. The totals and the chart change.
+An empty chart means that the nodes have no statistics for that period.

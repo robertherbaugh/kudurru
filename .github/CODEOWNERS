@@ -25,8 +25,9 @@
 *COPYING*                                @robertherbaugh
 *COPYRIGHT*                              @robertherbaugh
 /CONTRIBUTING.md                         @robertherbaugh
-/docs/guide/admin/13-license.md          @robertherbaugh
+/docs/guide/dashboard/license.md         @robertherbaugh
 /docs/architecture/licensing.md          @robertherbaugh
+/dev-docs/architecture/licensing.md      @robertherbaugh
 
 # License verification, enterprise code and entitlement enforcement.
 /internal/license/                       @robertherbaugh

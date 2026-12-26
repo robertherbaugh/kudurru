@@ -19,7 +19,7 @@
 | Load balancing at the edge | [dnsdist](https://dnsdist.org) | An optional kudurru supervisor renders, validates and runs dnsdist; authenticated PROXYv2 preserves client IPs on the backend hop |
 | Virtual IPs on bare metal | [keepalived](https://www.keepalived.org) | A kudurru supervisor renders and runs keepalived (VRRPv3, authenticated, `nopreempt`) so the VIP follows dnsdist health |
 
-kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC sign-in and role-based access control** (viewer, auditor, operator, zone-admin and admin, with zone-scoped permissions), and **an integration framework with an external-dns webhook provider**. OIDC, scoped roles and integrations need a license key; eligible personal users can request one for free. v0.2.0, in development and not yet released, adds the Cloudflare split-horizon sink and the UniFi inventory source ([integrations](docs/deploy/integrations.md)). See [access](docs/architecture/access.md), [licensing](LICENSING.md) and the [roadmap](#roadmap).
+kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC sign-in and role-based access control** (viewer, auditor, operator, zone-admin and admin, with zone-scoped permissions), and **an integration framework with an external-dns webhook provider**. OIDC, scoped roles and integrations need a license key; eligible personal users can request one for free. v0.2.0, in development and not yet released, adds the Cloudflare split-horizon sink and the UniFi inventory source as a preview, not yet tested with the real services ([integrations](docs/deploy/integrations.md)). See [access](docs/architecture/access.md), [licensing](LICENSING.md) and the [roadmap](#roadmap).
 
 > **v0.1.0 — “stone” · 18 October 2026.** Read the [release notes](https://github.com/robertherbaugh/kudurru/releases/tag/v0.1.0) and [changelog](CHANGELOG.md) for the first release's scope and known limitations. The [architecture tour](docs/architecture/README.md#built-and-not-built) distinguishes implemented features from future plans.
 
@@ -29,7 +29,7 @@ kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC
 
 ![The kudurru dashboard showing statistics across two nodes, DNS queries over the last 24 hours and queries per client.](docs/guide/images/dashboard.png)
 
-*Demo data from the [administrator guide](docs/guide/admin/03-watch-the-network.md#read-the-dashboard).
+*Demo data from the [dashboard guide](docs/guide/dashboard/activity.md).
 The query log explains each answer; node scope selects one node or all nodes.*
 
 ## How it fits together
@@ -80,7 +80,7 @@ dig @127.0.0.1 example.com
 
 Open `https://<host>:8080/` and sign in as `admin` with the password in
 `secrets/admin_password`. The first start creates a self-signed certificate.
-Keep a safe copy of the encryption key. See [Install and first sign-in](docs/guide/admin/02-install-and-sign-in.md)
+Keep a safe copy of the encryption key. See [First steps](docs/guide/first-steps/README.md)
 for host preparation and the first dashboard.
 
 Kubernetes, starting with one replica and no license key:
@@ -106,7 +106,7 @@ and [`deploy/compose/`](deploy/compose/).
 | Release | Name | Headline |
 |---|---|---|
 | v0.1.0 | stone | Resolver with DoT/DoH/DoQ/DoH3, opt-in validating recursion, opt-in DHCPv4 on Linux with dashboard setup, on SQLite (with three-node quorum failover) or Kubernetes (DHCPScope and DHCPLease objects), primary and forward zones with AXFR/IXFR out, IP/CIDR client groups, blocked services and safe search, dashboard and CLI, optional central PostgreSQL for logs and statistics, OIDC + RBAC, CRDs + Helm, compose HA with dnsdist + keepalived |
-| v0.2.0 | clay copies | secondary/stub zones, RFC 2136, [Active Directory DNS replacement preview (unfinished; Windows qualification deferred)](dev-docs/active-directory-dns.md), DNSSEC validation of forwarded answers, RPZ feed import, Cloudflare split-horizon sink, UniFi inventory source, follower-mode HA, IAM and Integration CRDs, dnstap and tracing. In development: see the [acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-154a779a-november-13-2026) |
+| v0.2.0 | clay copies | secondary/stub zones, RFC 2136, [Active Directory DNS replacement preview (unfinished; Windows qualification deferred)](dev-docs/active-directory-dns.md), DNSSEC validation of forwarded answers, RPZ feed import, Cloudflare split-horizon sink and UniFi inventory source (preview, not yet tested with the real services), follower-mode HA, IAM and Integration CRDs, dnstap and tracing. In development: see the [acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-154a779a-november-13-2026) |
 | v1.0 | temple | DNSSEC signing, catalog zones, RPZ publishing, raft store, ACME, Pi-hole API façade, API freeze |
 
 v0.1.0 includes opt-in DHCPv4 for Linux. In Kubernetes, scopes are
@@ -131,7 +131,7 @@ The [v0.2 implementation plan](dev-docs/milestones/v0.2/README.md) reconciles th
 ## Documentation
 
 - [kudurru.io](https://kudurru.io): the project website ([source](website/README.md)); the documentation site is [docs.kudurru.io](https://docs.kudurru.io).
-- [Learn kudurru](docs/guide/README.md): short walkthroughs with screenshots for first use, filtering, DHCP and local DNS, plus the administrator reference.
+- [Guides](docs/guide/README.md): one short page for each task, with screenshots, from the first sign-in to policies, zones and DHCP.
 - [Architecture tour](docs/architecture/README.md): how kudurru works, with diagrams for every flow (also at [docs.kudurru.io/architecture](https://docs.kudurru.io/architecture/)).
 - [Design record](dev-docs/design-record.md): the v0.1 design, the decision log and the glossary.
 - [Open questions](dev-docs/open-questions.md): the project owner's decisions and the remaining spikes.

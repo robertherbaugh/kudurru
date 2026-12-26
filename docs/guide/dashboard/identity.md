@@ -1,165 +1,167 @@
-# Manage users, service accounts, roles and sign-in providers
+# Manage users, programs and sign-in
+
+Give people and programs an account and connect a single sign-on provider.
+An account has no access before a [role binding](../../deploy/rolebindings.md) gives it a role.
 
 **Before you start**
 
-- You need the `admin` role to inspect and change identity configuration.
-- You need a license key for additional roles and single sign-on.
-- The changes on this tab need a node with SQLite storage. In a cluster of
-  SQLite nodes, use the dashboard of the primary.
+- You need the role Admin.
+- Roles for other people and single sign-on need a [license key](license.md).
+- In an SQLite cluster, use the dashboard of the primary.
 
-## Inspect identity configuration
-
-1. Open **System** > **Access**.
-2. Select **Identity**.
-3. Read **Local users** for local accounts.
-4. Read **External accounts** for accounts from single sign-on.
-5. Read **Service accounts** for program accounts and token counts.
-6. Read **Role bindings** for subjects, roles and scopes.
-7. Read **Identity providers** for configured sign-in providers.
+Open **System** > **Access** and click the tab **Identity**.
 
 ![The Identity tab with the Identity management message, local users, external accounts, service accounts and role bindings.](../images/access-identity.png)
 
-*Figure 1. The Identity tab lists every kind of identity object, with its actions on each row.*
+*Figure 1. The tab Identity.*
 
-Every change on this tab is one request bound to the exact version of the
-object that you reviewed (its UID and resourceVersion). The dashboard never
-sends a change twice:
-
-- **Refused**: the object changed, was deleted or belongs to another manager
-  since you read it. Close the dialog, let the list reload and decide again.
-- **Outcome unknown**: the server could not say whether the change was made.
-  Close the dialog and read the list before you act again. For accounts and
-  identity providers the server answers the same way when the cluster reached
-  its limit of revocation records (see below); then nothing changed.
-
-The lists name who manages each entry, and the rows follow it:
-
-- A local account or a service account of another manager (the configuration
-  file, `objects.d`, the bootstrap or the system) shows its change actions
-  disabled with the reason. A service account's **Tokens…** stays available.
-- A role binding of another manager shows its actions disabled with the
-  reason. A role binding of `kudurru.yaml` (`rbac.bindings`) shows no actions.
-- An identity provider of `kudurru.yaml` shows its actions disabled with the
-  reason. An IdentityProvider object of another manager keeps its actions on
-  the row: its dialog says **Managed elsewhere** when it opens, or the server
-  refuses the change, and nothing is changed.
-
-Change these where they are declared, and the built-in `admin` with
-`kudurru admin` on the host.
+On Kubernetes, you cannot make these changes in the dashboard. [Manage identity on Kubernetes](#manage-identity-on-kubernetes) shows what to use.
 
 ## Local users
 
-- **New user** creates an account with a username, an optional display name
-  and a first password. The user must change it at the first sign-in. A new
-  account has no role: create a role binding with the user, or one of its
-  local groups, as the subject.
-- **Edit…** changes the display name and the list of local groups. Changing
-  the groups signs the account out and deletes its API tokens.
-- **Disable…** stops the account from signing in, ends its sessions and
-  deletes its API tokens in the same commit. **Enable…** lets it sign in
-  again; nothing that was ended comes back.
-- **Reset password…** sets a new password that the user must change at the
-  next sign-in, signs the account out and revokes its personal tokens. It does
-  not remove the authenticator; use **Recover authenticator…**
-  ([remove the authenticator of a different person](../admin/09-people-and-tokens.md#remove-the-authenticator-of-a-different-person)).
-- **Delete…** deletes the account, its sessions and its tokens. A later
-  account with the same name inherits nothing.
+A local user signs in with a password that kudurru keeps.
+
+1. Click **New user**.
+2. Enter a **Username** and a **First password**.
+3. Click **Create user**.
+4. [Give the user a role](../../deploy/rolebindings.md#give-a-role).
+5. Send the password to the user through a private channel. The user must change it at the first sign-in.
+
+| Action | Effect on sessions and API tokens |
+|---|---|
+| **Edit…** the display name | None |
+| **Edit…** the local groups | kudurru ends the sessions and deletes the tokens. |
+| **Disable…** | kudurru ends the sessions and deletes the tokens. **Enable…** does not bring them back. |
+| **Reset password…** | kudurru ends the sessions and revokes the tokens. The authenticator stays. |
+| **Delete…** | kudurru deletes the account, its sessions and its tokens. A later account with the same name gets none of them. |
+
+The first administrator, `admin`, is different. Change its password with [`kudurru admin`](../maintenance.md#recover-a-lost-admin-password) on the host.
+
+<a id="remove-an-authenticator"></a>
+<a id="remove-the-authenticator-of-a-different-person"></a>
+
+### Remove an authenticator
+
+Use this procedure when a person lost their authenticator.
+
+1. Find the person in **Local users**.
+2. Click **Recover authenticator…** in the column **Actions**. In a narrow window, scroll the table to the right.
+3. Make sure that the dialog shows the correct account.
+4. Click **Recover authenticator**.
+
+kudurru ends the browser sessions. The person signs in with the password only and can set up a new authenticator.
 
 ## Service accounts
 
-- **New service account** creates an account for a program in a namespace,
-  with a description. It has no password and no token yet.
-- **Edit…** changes the description or disables the account. Disabling it
-  deletes all of its tokens; enabling it again restores none.
-- **New token…** issues an API token for the account, with a description, a
-  lifetime and an optional role limit. It needs `serviceaccounts.write` and
-  `tokens.write`. The token never outlives the API token you are signed in
-  with, and stays within `auth.tokens.maxLifetime`.
-- **Tokens…** lists the account's tokens (description, role limit, expiry and
-  last use; never the secret) and revokes one after you confirm it. It needs
-  `tokens.read`, and revoking needs `tokens.delete`. A revoked token is refused
-  from the next request on and cannot be restored.
-- **Delete…** deletes the account and all of its tokens.
+A service account is for a program. It has no password and uses API tokens.
 
-CAUTION: The dialog shows the new token once. Copy it into the program's
-secret store before you click **Done**: kudurru keeps only its hash, and the
-dashboard forgets it when the dialog closes.
+1. Click **New service account** and enter a name, a namespace and a description.
+2. [Give the account a role](../../deploy/rolebindings.md#give-a-role).
+3. Click **New token…** in its row.
+4. Enter a description and select the time and, if necessary, a role limit.
+5. Copy the token into the secret store of the program before you click **Done**.
 
-## Identity providers
+CAUTION: The dialog shows the token one time. kudurru cannot show it again.
 
-**New identity provider** and **Edit…** take the provider ID, the display
-name, the issuer URL and the client ID. The CLI client ID, the redirect URL
-and the scopes are optional. The form also asks where the client secret is.
-Name an environment variable or a file on every node that
-`credentials.allowedEnvironment` or `credentials.allowedFiles` allows. You
-never type the secret itself.
+If you signed in with an API token, the new token does not live longer than yours.
+Click **Tokens…** to list and revoke the tokens. If you disable the account, kudurru deletes all of them.
 
-**Edit…** keeps the fields that
-the form does not show (claim mappings and rules, provisioning, allowed
-domains, audiences) as they are stored. Changing or deleting a provider ends
-every session and token that came from it. A provider of `kudurru.yaml` is
-changed in that file.
+<a id="single-sign-on"></a>
 
-## Role bindings
+## Sign-in providers
 
-A role binding connects a user, group or service account to a role.
-A zone scope limits a `zone-admin` binding to one zone.
-A zone-group scope covers every zone labeled `kudurru.io/zonegroup: <group>` and its records.
-Removing the label from a zone takes the access away at once.
-Only an administrator with cluster-wide `zones.write` can move a zone into or out of a group.
+kudurru accepts OpenID Connect providers, for example Google, Microsoft Entra ID, Keycloak, Authentik and Dex.
 
-1. Click **New role binding** in **Role bindings**.
-2. Enter a name and a namespace, and pick the role.
-3. Pick the scope: **Everything**, **One zone** or **A zone group**.
-4. Pick the zone, or type the group. The form lists the groups your zones use.
-5. Pick the subject kind and type its name. **Add subject** adds another
-   (up to 256); **Remove subject** takes one out. Click **Create**.
+1. Register kudurru at the provider as a confidential client. Use this redirect URL and replace `corp` with your provider ID:
 
-A name that already exists is refused, and so is a subject listed twice.
-**Edit…** changes the role, the scope or the subjects of a binding that was
-created through the API, every subject in its stored order. Change a binding
-with a scope kind the form does not offer with
-`kudurru iam rolebindings replace`. An edit keeps the binding's labels and
-annotations.
-**Delete…** removes it, and its subjects lose what it granted at once.
+   ```text
+   https://dns.example.net:8080/api/v1/auth/oidc/corp/callback
+   ```
 
-People with a zone or zone-group binding see the actions of their zones
-enabled on the zone pages, and the actions of other zones disabled.
-A sign-in provider alone does not grant access; a matching role binding is also required.
+2. Put the client secret in a file that each node can read.
+3. Add the provider and its origins to `kudurru.yaml`:
 
-## Limits
+   ```yaml
+   auth:
+     providerResources:
+       allowedOrigins: ["https://login.example.com"]
+     identityProviders:
+       - id: corp
+         displayName: Company account
+         issuer: https://login.example.com
+         clientID: kudurru
+         clientSecretFile: /run/secrets/oidc_client_secret
+         redirectURL: https://dns.example.net:8080/api/v1/auth/oidc/corp/callback
+   ```
 
-Some changes keep a small permanent revocation record for the account or
-provider. These changes are a disable, a group change, a password reset, a
-provider change and every delete. Together with the
-active sessions, these records share a limit of about 4,000 entries per
-cluster, and nothing removes them. At the limit, deletes, disables and new
-sign-ins answer `503` and change nothing. Prefer disabling a long-lived
-account to creating and deleting one per job.
+4. Restart the node.
+5. [Give a group of the provider a role](../../deploy/rolebindings.md#give-a-role).
 
-## Where the actions are disabled
+The list `allowedOrigins` must contain each origin that the provider uses for its issuer, its keys and its tokens.
+If one is missing, kudurru cannot connect to the provider and the button does not show.
+A provider with a private certificate also needs `auth.providerResources.caFiles`.
 
-- **On an enrolled follower**: every change runs only on the primary. Open the
-  dashboard of the primary; the tooltip names it.
-- **In static mode**: identity is read-only on the node.
-- **On a node with Kubernetes storage**: the server offers none of these
-  changes. Manage people in your identity provider, service accounts,
-  identity providers and role bindings with `kubectl` or your GitOps tool, and
-  the built-in admin with `kudurru admin`. **External accounts** keeps its
-  actions.
-- **Without the permission**: the tooltip names it, for example
-  `users.write`.
+You can also click **New identity provider**. For that, permit the secret file in `credentials.allowedFiles`, or the variable in `credentials.allowedEnvironment`.
+If you change or delete a provider, kudurru ends all sessions and tokens that came from it.
 
-## Change access at its source
+To permit single sign-on only, set `auth.localLogin` to `disabled`. The value `admins-only` permits the first administrator.
+You cannot lock yourself out, because `kudurru admin` on the host always works.
 
-Use the [role binding procedure](../admin/09-people-and-tokens.md#give-a-role-to-a-person)
-for configuration examples and Kubernetes resources.
-Use the [single sign-on reference](../admin/09-people-and-tokens.md#single-sign-on)
-for provider fields. Changes to file-based `rbac.bindings` need a node restart.
-Keep a working administrator session while you validate new access.
+## External accounts
+
+**External accounts** lists the people who signed in through a provider. Only a node with SQLite storage has this list.
+
+| Action | Effect |
+|---|---|
+| **Disable account** | The person cannot sign in. kudurru ends the sessions and revokes the personal tokens. |
+| **Enable account** | The person can sign in again. Old sessions and tokens stay invalid. |
+| **Log out everywhere** | kudurru ends the sessions and revokes the personal tokens. The account stays active. |
+
+The session at the provider itself continues.
+
+## Use the command line
+
+Each change needs the identifiers from a `list` or `get` command. Thus you change exactly the object that you read.
+
+```sh
+kudurru iam users create alice --display-name "Alice"
+kudurru iam users list
+kudurru iam users update alice --uid UID --resource-version VERSION --group operators
+kudurru iam users reset-password alice --uid UID --resource-version VERSION
+kudurru iam serviceaccounts get apps backup-robot -o yaml
+kudurru iam serviceaccounts create-token apps backup-robot --uid UID --expires-in 720h
+kudurru iam external-users list
+kudurru iam external-users logout ACCOUNT --uid UID --revision REVISION
+```
+
+`--group` replaces the full list of groups.
+The [command reference](../../../docs-site/content/reference/cli.md#kudurru-iam) has all commands for users, service accounts, providers and external accounts.
+
+<a id="manage-identity-on-kubernetes"></a>
+
+## Manage identity on Kubernetes
+
+| Object | What to use |
+|---|---|
+| People | Your sign-in provider and role bindings. Set the provider in the Helm value `auth.oidc.providers`. |
+| Service accounts, providers and role bindings | Objects of `kudurru.io/v1alpha1`, with `kubectl` or your GitOps tool |
+| The first administrator | `kudurru admin` in a pod |
+| Programs in the cluster | [Kubernetes ServiceAccount tokens](../../deploy/kubernetes-service-account-auth.md) |
+
+## Limits and refusals
+
+| What you see | Meaning |
+|---|---|
+| The dialog says that the object changed | Somebody changed it after you read it. Close the dialog and look at the new state. |
+| **Outcome unknown** | The answer did not arrive. Read the list before you do the change again. |
+| An action is gray | A file or another manager owns the object, your role does not permit the change, or the node is a follower. The tooltip gives the reason. |
+| `503` on each delete, disable and sign-in | The cluster has reached its limit of approximately 4,000 sessions and revocation records. |
+
+kudurru never removes a revocation record. Each delete, disable, group change, password reset and provider change can add one.
+Do not create and delete one account for each job. Use one account again.
+
+kudurru refuses sign-in for 5 minutes after 5 failures from one address, and for 15 minutes after 10 failures for one user name.
 
 ## Check the result
 
-Sign in with the affected account in another browser session.
-Confirm that the intended pages and actions are available.
-Read its roles on **You & tokens** before you remove old access.
+Sign in with the account in a private browser window. **You & tokens** shows its roles.

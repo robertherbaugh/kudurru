@@ -394,6 +394,9 @@ production-license-check-typecheck:
 ##   docs-gen:   regenerate the references under docs-site/content/reference
 ##               (settings, CRDs, CLI); TestReferenceDrift (hack/docsgen) and
 ##               TestCLIReferenceDrift (cmd/kudurru) fail when they are stale
+##   docs-lint:  the writing rules (dev-docs/docs-style.md), and every command,
+##               setting, Helm value, object field and API route that a page
+##               names, against the generated references
 ##   docs-site:  build the site into docs-site/public with --panicOnWarning, so
 ##               an unresolved link in any page (docs/ included) fails
 ##   docs-serve: live preview on http://localhost:1313/
@@ -409,7 +412,7 @@ HUGO_FLAGS              ?= --minify --gc --cleanDestinationDir --panicOnWarning
 # page; Hugo reads it decompressed from this ignored directory.
 DOCS_GENERATED          := docs-site/.generated
 
-.PHONY: docs-gen docs-assets docs-site docs-serve docs-check-links hugo
+.PHONY: docs-gen docs-lint docs-assets docs-site docs-serve docs-check-links hugo
 
 hugo: $(HUGO)
 
@@ -425,6 +428,10 @@ $(HUGO_DIR)/hugo:
 docs-gen:
 	go run ./hack/docsgen -root .
 	go test -count=1 ./cmd/kudurru -run '^TestCLIReferenceDrift$$' -update-cli-reference
+
+docs-lint:
+	python3 hack/docs-lint.py
+	python3 hack/docs-commands.py
 
 ## docs-assets: the decompressed Scalar and Mermaid bundles
 ## (internal/api/scalar, docs-site/vendor/mermaid), and the list of repository

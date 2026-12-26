@@ -1,15 +1,11 @@
 # Enterprise
 
-kudurru Enterprise is for organizations that run DNS on their own
-infrastructure and need commercial production rights with enterprise
-features. Deploy with Kubernetes and CRDs, or with Docker and Compose.
+kudurru Enterprise is for organizations that run DNS on their own infrastructure.
+It gives commercial production rights together with the enterprise features.
 
-Commercial Core is also available for organizations that need production
-rights for the core DNS server and dashboard without enterprise modules.
+Commercial Core gives production rights for the core DNS server and dashboard without enterprise modules.
 For licensing and deployment discussions, contact
 [hello@kudurru.io](mailto:hello@kudurru.io?subject=kudurru%20Enterprise).
-The [website enterprise page](https://kudurru.io/enterprise/) gives the
-short overview.
 
 ## Features
 
@@ -21,47 +17,42 @@ deployments.
 
 | Capability | What it provides | Details |
 |---|---|---|
-| Core DNS and dashboard | Authoritative zones, forwarding, recursion with DNSSEC validation, encrypted DNS transports, blocking, the query log and short-term statistics | [Architecture overview](architecture/README.md) |
-| Multiple nodes and policies | The agreed node allowance, plus policies beyond the default for client groups and schedules | [Groups, clients and policies](guide/admin/05-groups-clients-policies.md) |
-| Identity and access | OIDC single sign-on, role bindings, zone-scoped roles and Kubernetes RBAC | [People, roles and tokens](guide/admin/09-people-and-tokens.md) |
-| Audit trail | Stored events, review of changes and audit export | [Audit](architecture/observability.md#audit) |
-| Long-term statistics | Query statistics for periods older than 24 hours, using rollups without retaining every query | [Long-term statistics](guide/admin/03-watch-the-network.md#read-the-long-term-statistics) |
-| Unblock requests | A request-access form on the block page and an administrator review workflow | [Access requests](guide/admin/06-access-requests.md) |
-| Edge and virtual IP | kudurru supervisors for dnsdist load balancing and keepalived VIP failover, with backend health and VIP visibility | [Compose HA](deploy/compose-ha.md) |
-| Integrations | The external-dns webhook provider for DNSRecordSet objects | [Configuration and stores](architecture/configuration-and-store.md) |
+| Core DNS and dashboard | Authoritative zones, forwarding, recursion with DNSSEC validation, encrypted DNS transports, blocking, the query log and short-term statistics | [How it works](architecture/README.md) |
+| Multiple nodes and policies | The agreed node allowance, plus policies beyond the default for client groups and schedules | [Policies](guide/dashboard/policies.md) |
+| Identity and access | OIDC single sign-on, role bindings, zone-scoped roles and Kubernetes RBAC | [Users and sign-in](guide/dashboard/identity.md) |
+| Audit trail | Stored events, review of changes and audit export | [Audit log](guide/dashboard/audit.md) |
+| Long-term statistics | Query statistics for periods older than 24 hours, using rollups without retaining every query | [Long-term statistics](guide/dashboard/history.md) |
+| Unblock requests | A request-access form on the block page and an administrator review workflow | [Access requests](guide/dashboard/requests.md) |
+| Edge and virtual IP | kudurru supervisors for dnsdist load balancing and keepalived VIP failover, with backend health and VIP visibility | [Three hosts with a virtual IP](deploy/compose-ha.md) |
+| Integrations | The external-dns webhook provider for DNSRecordSet objects | [Webhooks](deploy/integrations-webhook.md#receive-records-from-external-dns) |
 
-The Cloudflare split-horizon and UniFi inventory integrations stay on the
-roadmap. This version runs a first, partial form of them only on a licensed
-SQLite node, as background integrations (Cloudflare record publication,
-UniFi client inventory and webhook providers). They do not run on
-Kubernetes, and parts such as their management UI are not done.
-[Background integrations](deploy/integrations.md) states what this version
-covers and what it leaves out.
+## Preview: Cloudflare and UniFi
+
+The Cloudflare and UniFi integrations are a **preview** in v0.2.0.
+They were not tested with a real Cloudflare account or a real UniFi controller, so do not use them in production.
+[Background integrations](deploy/integrations.md) shows what they do on each store.
+
+<a id="planned-active-directory-dns"></a>
 
 ## Preview: Active Directory DNS
 
 AD DNS replacement remains **preview**, with implementation and Windows
-qualification deferred to future work. It targets an existing single-domain
-forest, including multiple domain controllers and AD sites. The goal is to
-make kudurru the authoritative source for the migrated zones so Windows DNS
-can remain stopped on every domain controller. AD DS continues to provide
-authentication, directory services, Group Policy, and directory replication.
+qualification deferred to future work. The current release does not provide complete or production-qualified AD DNS
+replacement. No supported Windows matrix is claimed.
+
+The target is an existing single-domain forest, including multiple domain controllers and AD sites.
+The goal is that kudurru is the authoritative source for the migrated zones, and that Windows DNS can remain stopped on every domain controller.
+AD DS continues to provide authentication, directory services, Group Policy and directory replication.
 
 The planned scope includes:
 
-- Discovery and import of domain, forest locator (`_msdcs`), and reverse
-  zones, with previews and comparisons before authority transfers.
-- Ongoing DC discovery and LDAP, Kerberos, global catalog, and site-specific
-  records, maintained through secure registrations from DCs and members.
-- Secure Windows client and DHCP registrations, record ownership rules,
-  aging, and scavenging.
-- Durable updates, replication, failover, diagnostics, backup/restore, and
-  a controlled cutover and rollback path.
+- Discovery and import of domain, forest locator (`_msdcs`) and reverse zones, with previews and comparisons before authority transfers.
+- LDAP, Kerberos, global catalog and site-specific records, from secure registrations of domain controllers and members.
+- Secure Windows client and DHCP registrations, record ownership rules, aging and scavenging.
+- Durable updates, replication, failover, diagnostics, backup and restore, and a controlled cutover and rollback path.
 
 Completion requires Windows qualification with all DC DNS services stopped
 and no DNS forwarding or update proxy back to them for the migrated zones.
-The current release does not provide complete or production-qualified AD DNS
-replacement. No supported Windows matrix is claimed.
 
 ## Pricing
 
@@ -123,7 +114,7 @@ that can actively serve or manage DNS is a node. DNS clients are not nodes.
   explicitly covered by the Order Form. Extra running nodes are not included
   by default.
 
-The commercial agreement also permits up to 24 hours of overlap solely for
+The commercial agreement also permits up to 24 hours of overlap. This is solely for
 replacement of a failed node or an ordinary rolling upgrade, without
 increasing steady-state capacity. See
 [counting nodes](../COMMERCIAL_LICENSE_AGREEMENT.md#4-licensing-plans-keys-and-node-limits)
@@ -161,12 +152,9 @@ contact a license server. DNS queries continue to be answered regardless
 of key state; a missing or expired key can limit management features.
 Technical grace periods do not extend the commercial subscription term.
 
-Use the [Helm guide](deploy/helm.md) for Kubernetes,
-[Docker guide](deploy/docker.md) for a single container, or
-[Compose HA guide](deploy/compose-ha.md) for the edge and VIP deployment.
-The [license administration guide](guide/admin/13-license.md) explains key
-installation and renewal. [Licensing architecture](architecture/licensing.md)
-describes verification and expiry behavior.
+Install kudurru with [Helm](deploy/helm.md), as [one container or package](deploy/docker.md), or on
+[three hosts with a virtual IP](deploy/compose-ha.md). Then add the [license key](guide/dashboard/license.md).
+[License keys](architecture/licensing.md) explains the verification and the expiry.
 
 ## Discuss your deployment
 

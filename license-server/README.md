@@ -8,7 +8,7 @@ license does not grant rights to operate this service. The development and
 deployment instructions below are for authorized maintainers.
 
 The licensor's service that issues kudurru license keys: the Ed25519
-signed tokens of `internal/license` (`docs/architecture/licensing.md`).
+signed tokens of `internal/license` (`dev-docs/architecture/licensing.md`).
 People sign in with OpenID Connect. Customers see and download their keys
 and ask for a free personal key; license admins issue, renew, change and
 withdraw licenses, approve personal keys, answer business requests and

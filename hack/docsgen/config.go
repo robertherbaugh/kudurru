@@ -24,13 +24,9 @@ const configIntro = `Every settings key of ` + "`kudurru.yaml`" + `, generated f
    can only be set in a file. A key set from the environment is read-only in
    the UI, and a variable that names no key stops the server at start.
 
-In Kubernetes, cluster sections default to GitOps ownership. Explicit adoption
-of the complete upstreams section enables UI/API writes to a separate shared
-ConfigMap; other file keys are never merged into that owned section. Generate
-Helm values, apply matching configuration and release ownership to return to
-GitOps. See [settings ownership](../../../docs/architecture/configuration-and-store.md#settings).
-Docker retains its writable settings-file behavior; explicit ownership is
-stored in its settingsOwnership metadata.
+On Kubernetes, the Helm values own the cluster keys. The dashboard can take over
+the upstreams section only. See
+[settings ownership](../../../docs/architecture/configuration-and-store.md#settings).
 
 **Scope.** ` + "`node`" + ` keys belong to one host. ` + "`cluster`" + ` keys are shared by every
 node of a deployment.

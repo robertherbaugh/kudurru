@@ -1,147 +1,103 @@
 # DNSSEC validation
 
-Forwarded DNSSEC validation is opt-in. Enable `dnssec.enabled` in the
-configuration file, Settings → Expert → DNSSEC, or with:
+DNSSEC signatures show that nobody changed a DNS answer on the way. kudurru can check them.
+This page explains how to turn on the check, and how to handle a zone with wrong signatures.
+
+| Group mode | Default | Setting |
+|---|---|---|
+| **Recursive** | On | `upstreams.recursion.dnssec` |
+| **Forward** | Off | `dnssec.enabled` |
+
+The two modes have separate trust anchors and exceptions. You need the `admin` role to change them, but no license key.
+
+## Turn on validation for forwarded answers
+
+The upstream must send DNSSEC data over UDP and TCP. Then turn on **System** > **Settings** > **Expert** > **DNSSEC** > **Validate DNSSEC**, or use the command:
 
 ```sh
 kudurru settings set dnssec.enabled=true
 ```
 
-A forward zone's `spec.forward.dnssecValidation` overrides that default;
-omit it to inherit the global setting. Validation uses the same captured
-upstream route as the answer. Private forwarding routes do not send proof
-queries to a public resolver as a fallback. Core DNSSEC validation does not
-require a license key.
+A forward zone can have its own value in **DNSSEC validation**. See [Create a forward zone](../guide/dashboard/zones.md#create-a-forward-zone).
 
-The validator checks DNSKEY/DS chains, signatures, aliases, wildcards and
-authenticated negative answers. Bogus or incomplete proofs return SERVFAIL
-with an extended DNS error. Authenticated unsigned delegations return normal
-answers with an insecure validation state. Queries setting CD bypass checking
-and use a separate cache context. An upstream's AD bit is never trusted.
-Client DO controls whether proof records are returned, not whether validation
-runs. AD is set only for an unmodified, locally secure answer with live proofs,
-CD clear, and client DO or AD interest. The query log records the local result
-even when the client's DO bit is clear.
+**Check the result**
 
-## Trust anchors and rollover
+```sh
+dig @192.168.1.2 example.com A +dnssec
+```
 
-`dnssec.useBuiltinAnchors: true` trusts the IANA root DS anchors shipped with
-the binary. This version includes key tags 20326 and 38696, from IANA's
-signed root-anchor publication verified on October 14, 2026. Software upgrades
-and explicit operator changes maintain the anchors of forwarded validation:
-no RFC 5011 trust-anchor update worker runs for `dnssec.*`, and forwarded
-validation never promotes a fetched DNSKEY to a trust anchor. Recursive
-groups on SQLite can opt into automatic RFC 5011 root-key updates instead;
-see [Managed root anchors (RFC 5011)](managed-root-anchors.md).
+The flags of the answer contain `ad`. The [query log](../guide/dashboard/query-log.md) also shows the DNSSEC state.
 
-`dnssec.trustAnchors` adds complete DS or DNSKEY records in DNS presentation
-format. With `useBuiltinAnchors: false`, the supplied records replace the
-built-in set; an empty trust set is rejected even when global validation is
-off, because individual forward zones may enable it. Anchors are public key
-material and are visible in settings. At most 64 explicit anchors are allowed.
+## What clients get
 
-For a private-zone rollover:
+| Upstream answer | Answer to the client |
+|---|---|
+| Correct signature | The data. A client that asks for DNSSEC gets the AD bit. |
+| Zone without signatures | The data, without the AD bit |
+| Wrong, expired or missing signature | SERVFAIL with an extended DNS error |
+| Client sets the CD bit | The data without a check, without the AD bit |
 
-1. Obtain the new DS/DNSKEY through an authenticated channel independent of
-   the resolver being validated. Confirm its zone, algorithm and digest.
-2. Save the existing settings. Add the new anchor alongside the old one
-   before the signer starts relying on it, preserving the public root anchors
-   if this node resolves public names.
-3. Query representative positive, negative and alias answers through every
-   node. Inspect DNSSEC state and EDE in the query log, and AD with `dig +dnssec`.
-4. After the signer's rollover and its propagation interval, remove the
-   retired anchor. Trust changes replace the validation/cache context
-   immediately; outstanding queries keep their captured plan but cannot
-   populate the replacement cache generation.
+kudurru never trusts the AD bit of an upstream. If kudurru changes an answer, for example with a [rewrite](response-processing.md), it removes the AD bit.
 
-To roll back, restore the last authenticated trust set and repeat the checks.
-Do not restore a key known to be compromised. A newly required anchor must
-remain installed for domains that have already completed their rollover.
+## Trust anchors
+
+A trust anchor is the key at which a check starts. By default, kudurru uses the root anchors of IANA with the key tags 20326 and 38696.
+A software upgrade brings new root anchors. Recursive groups on SQLite can also [update the root anchors themselves](managed-root-anchors.md).
+
+For a private signed zone, add a DS or DNSKEY record to `dnssec.trustAnchors`. The limit is 64 records.
+If you set `dnssec.useBuiltinAnchors` to `false`, only your records apply, and you must have one at least.
+
+CAUTION: Keep the built-in anchors if the node also resolves public names. Without them, validation of public names fails.
+
+To change the key of a private zone:
+
+1. Get the new record on a trusted path, not from the resolver that you configure. Check the zone, algorithm and digest.
+2. Add the new anchor. Keep the old one.
+3. Change the key on the server that signs the zone.
+4. Query some names through every node, and check the DNSSEC state in the query log.
+5. Wait until the old key is out of all caches, then remove the old anchor.
+
+If the check fails, put back the last correct anchors. Do not put back a key that is not secret any more.
 
 ## Temporary exceptions
 
-Use a negative trust anchor only for a known broken signed domain while its
-owner repairs it. An exception covers a domain and its descendants; aliases
-leaving that scope still need validation. Every entry needs a reason and an
-absolute RFC3339 expiry no more than seven days away. At most 128 entries are
-allowed, with no duplicate canonical domains.
+Use an exception, a negative trust anchor, when the owner of a domain made an error and repairs it.
+The exception applies to the domain and all names below it. An alias to a different domain still needs a correct signature.
 
 ```yaml
 dnssec:
   enabled: true
-  useBuiltinAnchors: true
   negativeTrustAnchors:
     - domain: broken.example.
-      reason: "Signer rollover incident; repair tracked by the zone owner"
+      reason: "Expired signatures; the owner repairs the zone"
       expiresAt: "2026-10-15T12:00:00Z"
 ```
 
-Choose an expiry appropriate to the current incident; the example date is
-not extended automatically. The dashboard displays and edits the instant in
-UTC. Expired entries can remain in configuration but no longer bypass
-validation. Cache hits, reload and restart respect the same absolute expiry.
-Exceptions never establish secure status or AD. Remove the exception after
-repair and verify the domain validates normally.
+- Each exception needs a reason and an end time in UTC, 7 days away at most.
+- You can have 128 exceptions, with one for each domain.
+- After the end time, kudurru checks the domain again. A restart or restore does not extend the time.
+- Answers under an exception never have the AD bit.
+
+Remove the exception after the repair, then query the domain again.
 
 ### Recursive exceptions
 
-Recursive groups use `upstreams.recursion.dnssec` (enabled by default), their
-own trust anchors, and their own exception list. The `dnssec.*` settings
-above apply to forwarding and do not bypass native recursive validation.
-For a recursive incident, configure the separate list:
+The settings in `dnssec` do not apply to recursive groups. Use the separate list with the same rules:
 
 ```yaml
 upstreams:
   recursion:
     negativeTrustAnchors:
       - domain: broken.example.
-        reason: "Signer repair tracked by the zone owner"
+        reason: "Expired signatures; the owner repairs the zone"
         expiresAt: "2026-10-31T12:00:00Z"
 ```
 
-Replace the example date with the actual incident deadline, at most seven
-days away. The timestamp is absolute, not a duration. The same domain,
-reason and count limits apply as for forwarded exceptions. A recursive NTA
-covers descendants, including trust-chain failures, but an alias leaving
-that scope still needs normal validation. Responses are insecure and never
-set AD. DO controls returned proofs; CD retains its explicit validation
-bypass in a separate cache partition. Remove the exception after repair.
+## If validation fails
 
-Expiry is enforced on native caches, raw response-cache hits and detached
-fills, including stale serving. Conservatively, all recursive response
-reuse is bounded by the next recursive NTA expiry, even for unrelated names.
-Reload, restart, settings restore and response-cache dump/load never renew
-the deadline. Expired entries may remain in settings, but are inactive.
-These exceptions do not implement aggressive NSEC caching or automatic
-trust-anchor rollover.
+1. Read the extended DNS error in the answer or in the query log. [Read DNSSEC failures](../guide/dashboard/upstreams.md#read-dnssec-failures) explains it.
+2. Check the clock of the node. Signatures have a start time and an end time.
+3. Check that the upstream sends DNSSEC data over UDP and TCP.
+4. For a recursive group, check that the firewall permits UDP and TCP port 53 to the internet.
 
-## Cookies on recursive authority requests
-
-Recursive groups automatically use DNS Cookies when asking authoritative
-servers. No configuration or shared secret is needed. Incoming client cookies
-are not forwarded. A server that does not implement cookies remains usable;
-the resolver waits five minutes before probing again with a fresh cookie.
-An established cookie peer must return the correct echo. Malformed, missing or
-incorrect cookies can cause that authority's answer to be refused and another
-eligible authority to be tried under the existing work limit.
-
-BADCOOKIE recovery has one UDP retry followed by one TCP fallback. Ensure
-outbound UDP and TCP DNS are both allowed, as for other recursive traffic.
-Cookie negotiation neither bypasses DNSSEC/NTA checks nor sets AD. State stays
-in memory, is bounded and expires; restart starts fresh. See
-[authority DNS Cookies](../architecture/upstreams-and-cache.md#authority-dns-cookies)
-for exact lifetime and transport rules. Cookie contents are not logged.
-
-## Cache and failures
-
-The shared response cache stores raw answers with their route, validation
-context and proof deadlines. Client policy processing runs outside that
-cache. Stale serving and minimum TTL settings cannot extend authenticated
-data past its proof deadline. Validation bypasses, trust changes and NTA
-expiry cannot reuse a secure/bypass entry from an incompatible context.
-
-If validation fails, inspect the EDE and the DNSSEC state, verify the node's
-clock, and check that its configured upstream can return DNSSEC material over
-UDP and TCP. Increasing a cache TTL or trusting upstream AD does not repair a
-bad signature. Proof queries, signature checks and NSEC3 work are bounded;
-responses exceeding those limits fail closed.
+A longer cache time does not repair a wrong signature. The cache never extends a signature.

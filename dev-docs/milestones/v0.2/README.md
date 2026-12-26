@@ -6,7 +6,7 @@ features are implemented or that the release scope has been reduced.
 
 The product scope is in [architecture §13.2](../../design-record.md#132-v020--clay-copies-12-weeks).
 Detailed contracts are spread across architecture §§4–11, the decision log,
-and [follow-ups](../../followups.md). The [architecture tour](../../../docs/architecture/README.md)
+and [follow-ups](../../followups.md). The [architecture tour](../../architecture/README.md)
 is a better starting point for current behavior than the original design
 record, although both need reconciliation with recent code.
 
@@ -78,7 +78,7 @@ with raw immutable zone data, TCP/TLS AXFR and IXFR with TSIG, independent
 per-node SOA timers,
 durable last-good copies, expiry coverage, inbound NOTIFY with authenticated
 peer fan-out, and API/CLI/dashboard diagnostics.
-See [the current architecture](../../../docs/architecture/zones.md#secondary-copies) and
+See [the current architecture](../../architecture/zones.md#secondary-copies) and
 [operator guide](../../../docs/guide/admin/07-zones-and-upstreams.md#create-a-secondary-zone).
 The regression suites cover serial wrap, failed/corrupt transfers, restart,
 configuration identity changes, bounded scheduling, CNAME zone boundaries,

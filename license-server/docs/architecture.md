@@ -3,7 +3,7 @@
 The license portal issues kudurru license keys and hands them to the people
 they belong to. It never talks to a kudurru node, and no node ever talks to
 it: a node checks a key's signature offline against the public keys built
-into its binary (`docs/architecture/licensing.md`, D163). Operating detail
+into its binary (`dev-docs/architecture/licensing.md`, D163). Operating detail
 is in [../README.md](../README.md); this page shows the flows.
 
 Code: `server/` (Bun), `ui/` (React, Astryx), `shared/` (what both use),

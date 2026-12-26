@@ -1,47 +1,42 @@
 # Read your first queries
 
-**Before you start**
-
-- You need the `admin`, `operator` or `auditor` role to read **Query log**.
-- You need a client that uses kudurru for DNS.
+See what a client asks and why kudurru gives an answer.
 
 ## 1. Find your client
 
-1. Open **Query log**.
-2. Enter the client address in the **Client** filter.
-3. Run `nslookup example.com` on that client.
-4. Find `example.com` in the table.
+1. Open **Overview** > **Query log**.
+2. Enter the address of the client in **Client**.
+3. Open a website on the client.
 
 ![The Query log page with domain, client and status filters above the rows of DNS queries.](../images/query-log.png)
 
-*Figure 1. Filter the log to find your test query.*
+*Figure 1. The query log with its filters.*
 
-If your router forwards DNS, the log can show the router address instead
-of each client. Give clients the node address directly to see them separately.
+If all queries come from the address of your router, the router forwards DNS.
+Set the DNS server on the clients through DHCP, as in [Connect a client](connect.md#3-connect-the-network).
 
-## 2. Explain an answer
+## 2. Read the reason
 
-1. Click the query row to open its details.
-2. Read the status and the answer.
-3. Read the upstream, zone or matched list that explains the result.
+Click a row to open its details.
 
 ![An expanded query row with the matched list, rule and details of a blocked answer.](../images/query-detail.png)
 
-*Figure 2. The details explain why kudurru answered.*
+*Figure 2. The details of a blocked query.*
 
-| Result | Meaning |
+| Status | Meaning |
 |---|---|
-| Forwarded | An upstream DNS server answered |
-| Cached | kudurru reused an answer |
-| Authoritative | A local zone answered |
-| Blocked | A list or policy refused the name |
+| Forwarded | An upstream gave the answer. |
+| Cached | kudurru had the answer in its cache. |
+| Authoritative | One of your zones gave the answer. |
+| Blocked | A block list or a policy blocked the name. |
 
 ## Check the result
 
-You can find a query from your client and explain its result.
-Next, [add a block list](../filtering/add-list.md),
-[allow a blocked site](../filtering/allow-site.md), or
-[create a local name](../local-dns/create-name.md).
+You can find a query of your client and tell why kudurru gave the answer.
+Your node is ready for use. Continue with one of these tasks:
 
-For charts, time ranges and node selection, see
-[Watch the network](../admin/03-watch-the-network.md).
+- [Add a block list](../dashboard/lists.md)
+- [Allow a blocked site](../dashboard/domains.md)
+- [Give a device a local name](../local-dns/create-name.md)
+- [Give a group of clients its own rules](../dashboard/policies.md)
+- [Back up the node](../maintenance.md)

@@ -52,7 +52,7 @@ listeners:
   internal: { address: "127.0.0.1:$internal" }
 upstreams:
   groups:
-    # The documented form (docs/guide/admin/07-zones-and-upstreams.md).
+    # The documented form (docs/guide/dashboard/upstreams.md).
     default: { mode: recursive, timeout: 4s }
 log:
   level: info
