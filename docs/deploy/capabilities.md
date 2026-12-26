@@ -70,7 +70,8 @@ The status of the object shows the functions that do not work on Kubernetes:
 |---|---|
 | `NamespaceNotAllowed` | Create the object in the namespace of the release. |
 | `UnsupportedOnKubernetes` | Run webhooks on a SQLite node. |
-| `RecordPublicationUnsupportedOnKubernetes`, `UniFiPushUnsupportedOnKubernetes` | Turn off the writes to UniFi. Inventory and groups continue to work. |
+| `RecordPublicationUnsupportedOnKubernetes` | Remove `spec.unifi.inventory`. Client names and groups continue to work. |
+| `UniFiPushUnsupportedOnKubernetes` | In `spec.unifi.push`, turn off `dhcpDNSServers`, `mirrorRecords.enabled` and `clientActions`. Client names and groups continue to work. |
 
 ## Refusal keys
 
