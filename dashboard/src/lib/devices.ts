@@ -250,7 +250,7 @@ export function seatsLock(s: DeviceSeats | undefined): SeatsLock | null {
 
 /** The sentences of a refused enrollment (license.md 5 of the design). */
 export const LOCKS = {
-  none: { title: 'Adding devices needs a license key', description: 'For personal use at home the key is free and covers 100 devices. Ask for it on kudurru.io, and it comes by email after a review.' },
+  none: { title: 'Adding devices needs a license key', description: 'For personal use at home the key is free and covers 100 devices. Ask for it on kudurru.io, and it comes by email.' },
   expired: { title: 'The license key has expired', description: 'Enrolled devices keep working. Renew the key to add devices.' },
   invalid: { title: 'The license key is invalid', description: 'Enrolled devices keep working. Fix the key to add devices.' },
   notIncluded: {
