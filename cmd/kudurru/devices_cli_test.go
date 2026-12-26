@@ -91,7 +91,7 @@ func TestDevicesOutput(t *testing.T) {
 	if err := printEnrollment(&b, "Enrollment link x:", "kudurru-agent://enroll#x", api.DeviceCommands{Linux: "l", MacOS: "m", Windows: "w", MSI: "i"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"run one of these commands there", "have never run on a real computer", "\nLinux:\n  l\n", "macOS (preview):\n  m\n", "Windows (preview), PowerShell as administrator:\n  w\n"} {
+	for _, want := range []string{"run one of these commands there", "have not been tried on a laptop yet", "\nLinux:\n  l\n", "macOS (preview):\n  m\n", "Windows (preview), PowerShell as administrator:\n  w\n"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("%q is missing in\n%s", want, &b)
 		}

@@ -409,11 +409,8 @@ What a release holds, all made by the workflows:
 
 - [ ] The [open questions](open-questions.md) 23 to 25 have an answer: device terms, publisher,
       order of the portal, the website and the release.
-- [ ] `agent.yml` has run on GitHub once and is green: `agent-linux`, `agent-lint`,
-      `agent-msi`, `agent-windows` (windows-2025) and `agent-macos` (macos-15). No workflow of
-      the agent has run on GitHub so far. The last two are the first time that the agent
-      starts on Windows or macOS at all; expect findings, and go through the two lists
-      below with their logs.
+- [ ] `agent.yml` is green for the commit: `agent-linux`, `agent-lint`, `agent-msi`,
+      `agent-windows` (windows-2025) and `agent-macos` (macos-15).
 - [ ] `ci.yml` job `devices-e2e`, the `packages` workflow with `hack/agent-package-smoke.sh`,
       and the fuzz shards with the new targets are green.
 - [ ] After that, make `agent-ok` a required check
@@ -441,35 +438,27 @@ its identity to Azure, and Azure signs for "Kudurru Security, LLC".
 - [ ] macOS has neither a signature nor an installer. That needs an Apple developer account of the
       company and is part of the product, not of the preview (device-agent.md 14.2).
 
-**What to look at in the first run on Windows.** Most of it is in `ee/agent/systemtest`; the
-rest needs a person.
+**What a person has to try on Windows.** `agent-windows` proves the rest on Windows Server
+2025 (device-agent.md 16.4).
 
-- [ ] Steering: the rule in the name resolution policy is accepted and read without a restart;
-      the volatile key is honored, and gone after "Restart". In a closed group the permanent
-      key stays.
-- [ ] Group Policy: the rule in the place of the policy counts after a refresh, and
-      `gpupdate /force` does not remove it for longer than the repair takes.
+- [ ] Windows 10 (22H2) and Windows 11, and one of them on ARM: installation, `enroll`,
+      upgrade, removal.
+- [ ] A restart, and "Shut down" with fast startup: the volatile key is gone after the
+      restart. In a closed group the permanent key stays.
+- [ ] A computer in a domain: its rules count beside the agent, and `gpupdate /force` does
+      not remove the agent's rule for longer than the repair takes.
 - [ ] VPNs with a full tunnel, with "block outside DNS", and with rules of their own.
-- [ ] Windows Filtering Platform: permits and strict blocks; a copy of the program under another
-      account is blocked; the filters go with the process.
-- [ ] Service: start, stop, shutdown, recovery after a crash, watchdog; port 53 taken by a user
-      before the start and while the service runs.
-- [ ] State and program folders with real owners and access lists, junctions, DPAPI; the two
-      pipes with a normal user and an administrator.
 - [ ] `enroll --clipboard`, the status icon, sleep and wake, more than one session.
-- [ ] Installer: installation, repair, change, upgrade, a failed upgrade, removal with and
-      without a code, Windows Server, arm64. The link and the code are neither in a `/l*v` log
-      nor in the event log, also when the action fails.
 - [ ] ICE validation with the Windows SDK; the ADMX in the Group Policy editor and in Intune;
       SmartScreen and one virus scanner.
 
-**And on macOS (preview).**
+**And on macOS (preview).** `agent-macos` proves the rest on macOS 15.
 
-- [ ] `networksetup` with the names and languages of a real Mac, on macOS 15 and later; Wi-Fi,
-      Ethernet and USB; another network location; DNS servers empty before and after.
-- [ ] launchd: start, crash, watchdog, removal while it runs; port 53 beside mDNSResponder and
-      Internet Sharing; the notice about background items.
-- [ ] Sleep and wake; a VPN and iCloud Private Relay beside the agent; `pbpaste` behind `sudo`.
+- [ ] `networksetup` with the names and languages of a Mac that people use; Wi-Fi, Ethernet
+      and USB; another network location; an Intel Mac and the newest macOS.
+- [ ] Port 53 beside Internet Sharing; the notice about background items.
+- [ ] A restart, sleep and wake; a VPN and iCloud Private Relay beside the agent; `pbpaste`
+      behind `sudo`.
 
 **Real machines, before a platform leaves preview** (device-agent.md 16.3). This holds for Linux as
 well: containers and virtual machines have proven it, no laptop has.

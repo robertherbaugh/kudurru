@@ -25,7 +25,7 @@ kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC
 
 > **v0.2.0 — “clay copies” · in development, not released.** The [feature package acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-7663c957-november-14-2026) states, for each of the 11 packages, what is implemented and what is still open.
 
-> **Managed devices and the Kudurru Agent · in development, not released.** A laptop with the agent keeps the DNS and the policy of your server on every network, at home, in a hotel or on a phone hotspot. Linux is tested in containers and virtual machines; Windows and macOS are previews that have not run on a real machine yet. Adding devices needs a license key, and a free personal key covers 100. See [how it works](docs/architecture/devices.md) and the [deployment guide](docs/deploy/devices.md).
+> **Managed devices and the Kudurru Agent · in development, not released.** A laptop with the agent keeps the DNS and the policy of your server on every network, at home, in a hotel or on a phone hotspot. It is tested in containers and virtual machines, not on laptops yet; Windows and macOS are previews. Adding devices needs a license key, and a free personal key covers 100. See [how it works](docs/architecture/devices.md) and the [deployment guide](docs/deploy/devices.md).
 
 ## Dashboard
 

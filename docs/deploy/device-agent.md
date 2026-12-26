@@ -10,8 +10,8 @@ breaks. How to set up the server, enroll laptops and run a fleet is in
 | System | State |
 |---|---|
 | Linux with systemd, amd64 and arm64 | Available today. Tested on virtual machines with Debian 13 and Fedora 44, amd64. Not tried yet: arm64, and SELinux in enforcing mode, which Fedora has by default |
-| Windows 10 (22H2) and Windows 11, x64 and ARM | **Preview.** Built and tested as code; it has never run on a real Windows |
-| macOS 15 and later | **Preview**, command line only. Built and tested as code; it has never run on a real Mac |
+| Windows 10 (22H2) and Windows 11, x64 and ARM | **Preview.** Tested on a virtual machine with Windows Server 2025, x64. Not tried yet: Windows 10 and 11, a laptop, ARM, and a restart of Windows |
+| macOS 15 and later | **Preview**, command line only. Tested on a virtual machine with macOS 15. Not tried yet: a Mac that people use, and a restart |
 
 A preview can leave the computer without DNS until you run `kudurru-agent restore`
 or `uninstall`. Use a computer that you can do without.
@@ -71,8 +71,8 @@ not supported.
 
 ### Windows installer (preview)
 
-*The installer is built on Linux and its tables are checked there. It has never been
-run on Windows.*
+*The installer is built on Linux. Tests install, repair, upgrade and remove it on a
+virtual machine with Windows Server 2025, x64. Not tried yet: Windows 10 and 11, and ARM.*
 
 Open the `.msi` file, or as administrator:
 
@@ -102,7 +102,7 @@ The settings for Intune and Group Policy are in
 
 ### macOS (preview)
 
-*Never run on a Mac.*
+*Tested on a virtual machine only.*
 
 ```sh
 tar xzf kudurru-agent_*_darwin_arm64.tar.gz

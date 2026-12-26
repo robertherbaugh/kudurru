@@ -191,8 +191,8 @@ describe('add a device', () => {
     expect(screen.getAllByRole('radio').map((r) => r.closest('label')?.textContent || r.getAttribute('aria-label') || r.textContent)[0]).toBe('Linux');
     expect(screen.getByTestId('device-command')).toHaveTextContent('sudo kudurru-agent enroll -');
     expect(dialog).toHaveTextContent('The file checksums.txt on the download page');
-    // Nobody has run the other two on a real computer: that is said before the download.
-    const warning = 'A preview that has never run on a real computer';
+    // Nobody has tried the other two on a laptop: that is said before the download.
+    const warning = 'A preview that has not been tried on a laptop yet';
     expect(dialog).not.toHaveTextContent(warning);
     fireEvent.click(screen.getByRole('radio', { name: 'macOS (preview)' }));
     expect(dialog).toHaveTextContent(warning);

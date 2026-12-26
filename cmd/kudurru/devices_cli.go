@@ -351,8 +351,8 @@ func printEnrollment(w io.Writer, title, link string, commands api.DeviceCommand
   %s
 
 Install kudurru-agent on the laptop, then run one of these commands there. The
-versions for macOS and Windows are previews: they have never run on a real computer,
-so do not use them on one that you need every day.
+versions for macOS and Windows are previews: they have not been tried on a laptop yet,
+so do not use them on a computer that you need every day.
 
 Linux:
   %s

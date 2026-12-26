@@ -140,15 +140,14 @@ managed root anchors row below.
 
 What the specification defers on purpose is in its section 17, open design in 18, and
 the questions for the owner are in [open-questions.md](open-questions.md). What has
-never run is in 16.4 there, and the first runs on Windows and macOS are in the
+never run is in 16.4 there, and what a person has to try on Windows and macOS is in the
 [release checklist](release-checklist.md#the-kudurru-agent).
 
 | Item | Source | Target |
 |---|---|---|
 | An enrolled SQLite cluster counts as one node: `GET /license` reports `nodesInUse` 1 whatever the number of members, because `cluster.Authority.Peers` returns this node only. The node limit, also for new devices, therefore holds only for Kubernetes and static twins. Older than the devices; a change tells existing installations something new, so it is the owner's decision | `internal/cluster/membership.go`, gate DG7 | with the next change of the license |
 | `agent-ok` is no required check. After the first green runs add it to `.github/rulesets/protect-releases.json` and to `CHECKS` in `hack/release-protection-check.py` | `.github/workflows/agent.yml` | before the agent leaves preview |
-| Error 1722 of Windows Installer names a command line. Microsoft says that `HideTarget` keeps it out of the log, not whether that covers this message, which also goes to the event log. `TestWindowsInstaller` looks in both. If it finds the link or the removal code, the actions need `Return="ignore"` and a second action without secrets that reports the result | `ee/agent/packaging/windows/agent.wxs`, DG4 | first run on Windows |
-| The dialog of Windows Installer does not say why the agent refused, for example a missing removal code; the sentence is in the log only | device-agent.md 18 | after the first run on Windows |
+| The dialog of Windows Installer does not say why the agent refused, for example a missing removal code; the sentence is in the log only | device-agent.md 18 | before the agent leaves preview |
 | The client-ID rule of the edge reads the path without `pcall`. A DoH3 request without a `:path` field gets SERVFAIL and writes a warning each time. The device rule does it right | `luaClientIDTemplate` in `ee/edge/dnsdist/render.go` | next edge change |
 | Two `Device` documents with one name on a static node give no diagnosis. Two with one credential do (`DuplicateCredential`) | `internal/policy/device.go` | when somebody reports it |
 | No Grafana panels and no Prometheus alerts for the device metrics | `deploy/grafana`, `deploy/prometheus` | on request |

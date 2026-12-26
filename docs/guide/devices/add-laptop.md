@@ -51,7 +51,7 @@ sudo apt-get install ./kudurru-agent_<version>_amd64.deb
 On Fedora, use `sudo dnf install ./kudurru-agent-<version>-1.x86_64.rpm`.
 
 CAUTION: Do not use the preview for Windows or macOS on a computer that you need
-every day. It has never run on a real computer. Read [the notes on the
+every day. It has not been tried on a laptop yet. Read [the notes on the
 previews](../../deploy/device-agent.md#install) first.
 
 The installation does not change the DNS of the laptop. That starts with the next step.

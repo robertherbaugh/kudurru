@@ -82,7 +82,7 @@ export function LinkSteps({ created, device, reach, renewal }: LinkStepsProps) {
         {system === 'linux' ? null : (
           <Banner
             status="warning"
-            title="A preview that has never run on a real computer"
+            title="A preview that has not been tried on a laptop yet"
             description="Do not use it on a computer that you need every day. A defect in the agent can leave the computer without DNS until you remove the agent."
             endContent={
               <Link href={AGENT_DOCS_URL} isExternalLink>

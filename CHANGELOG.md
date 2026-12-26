@@ -15,7 +15,7 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   credential of its own, so it keeps its policy behind any router, is one client
   in the query log, and can be disabled or revoked at once, on an open connection
   too. Off by default ([guide](docs/deploy/devices.md),
-  [how it works](docs/architecture/devices.md), D431 to D442).
+  [how it works](docs/architecture/devices.md), D431 to D448).
 - The **Kudurru Agent** for Linux (deb, rpm, archive), and as a preview for Windows
   (installer, not signed yet) and macOS (archive, command line). It steers the DNS of the
   system, follows the laptop between networks and says "Protected" only when the
@@ -23,8 +23,8 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   between the DNS of the network with a warning (the default) and no DNS at all
   (`spec.devices` of the `ClientGroup`). It gives the original DNS settings back when it is
   removed, and in the default mode also when it is killed. It reports to this server only, sends nothing to the
-  project, does not update itself, and runs nothing that a server sends. The preview for Windows and macOS has not
-  run on a real machine yet.
+  project, does not update itself, and runs nothing that a server sends. The previews for Windows and macOS are
+  tested on virtual machines (Windows Server 2025, macOS 15), not on laptops yet.
 - A listener for devices on TCP port 8443 with DNS over HTTPS and the agent API, nothing
   else, so one forwarded port is enough and the dashboard stays inside. Its certificate comes
   from the encryption key, and the link pins it: no public certificate is needed.

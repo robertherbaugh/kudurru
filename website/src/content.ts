@@ -91,7 +91,7 @@ export const ENTERPRISE_FEATURES = [
   },
   {
     title: "The same DNS away from the office",
-    body: "Enroll laptops with the kudurru agent, and their DNS stays on your servers on any network. The agent for Linux is available today; the agents for Windows and macOS are previews that have not run on real computers yet. Licensed by number.",
+    body: "Enroll laptops with the kudurru agent, and their DNS stays on your servers on any network. The agent for Linux is available today; the agents for Windows and macOS are previews that have not been tried on laptops yet. Licensed by number.",
     href: "/deploy/devices/",
   },
   {

@@ -2,12 +2,12 @@
 
 **Status:** built, December 26, 2026, and not released yet. The server and the
 agent for Linux are proven by tests that run both real programs together. The
-agent for Windows and the preview for macOS are complete, compile and pass their
-unit tests, but **neither has ever run on Windows or macOS** (16.4). The macOS
-system extension is deferred (14.2). This text follows the code; where the two
+agent for Windows and the preview for macOS are proven by system tests on virtual
+machines with Windows Server 2025 and macOS 15; **no laptop and no Windows 10 or
+11 has run them yet** (16.4). The macOS system extension is deferred (14.2). This text follows the code; where the two
 differ, the code is right and this text has a mistake. The wire protocol in
 section 5 is the contract between the server and the agent, and a change of it
-needs a new format number (5.4). The decisions are rows D431 to D447 of the
+needs a new format number (5.4). The decisions are rows D431 to D448 of the
 [design record](design-record.md#16-decision-log);
 [how it works](../docs/architecture/devices.md) has the diagrams.
 
@@ -2003,7 +2003,8 @@ nowhere.
 | Power cut while steering | Journal completed or undone at start | The same |
 
 The window is 3 minutes because an agent that hangs lives for up to 30 seconds
-until the watchdog ends it.
+until the watchdog ends it. A service that ends itself because a control endpoint
+has failed counts as a crash, too: nobody asked for that end.
 
 `strict` blocks UDP and TCP to ports 53 and 853 of other servers for everything
 but the agent. `protected` asks for the removal code on pause, leave, stop and
@@ -2098,8 +2099,10 @@ rules hold on every system, and each has a test (16.1, 16.2).
   goes to a program that does not run. The service sends it. `restore` and
   `uninstall`, which an administrator runs, rename that key for one second and
   send `PARAMCHANGE` meanwhile; the client then uses the rules of others from the
-  Group Policy again after its next change or a restart. `gpupdate /force` had no
-  effect. All this was seen on Windows Server 2025, and the system test proves it.
+  Group Policy again after its next change or a restart. Every look at the rules
+  first gives a key back that a killed command has left with the other name; when
+  Group Policy has written its rules anew since, those count. `gpupdate /force` had
+  no effect. All this was seen on Windows Server 2025, and the system test proves it.
 - Windows Filtering Platform: permits for loopback port 53, so that a VPN's
   "block outside DNS" does not cut the stub off, and the blocks of strict mode.
   The exemption for the agent needs both its file and the LocalSystem account:
@@ -2118,9 +2121,10 @@ rules hold on every system, and each has a test (16.1, 16.2).
   no GUI toolkit. **Connect to a server…** starts the enrollment with
   administrator rights (11.10, rule 7).
 
-None of this has run on a real Windows yet (16.4). The volatile key and the
-behavior next to full-tunnel VPNs are the first two things the Windows runner has
-to prove (16.2).
+The system test proves the service, the rule, the permits, strict mode and the change
+of the address on Windows Server 2025, with a firewall block of port 53 in the place
+of a VPN (16.4). Not proven there: the tray program, and the events of real adapters
+and of sleep. A restart and a real VPN with a full tunnel are still to be tried (16.3).
 
 ## 13. Linux
 
@@ -2364,13 +2368,23 @@ Also run: the agent by itself on Linux with systemd-resolved and with
 (`TestRunServeKubeDevices`, envtest); the dashboard in a browser
 (`dashboard/e2e/devices.spec.ts`).
 
+On Windows and macOS, since December 26, 2026, with every change of the agent, on the
+virtual machines of GitHub (16.2):
+
+| Test | What it proves |
+|---|---|
+| `TestWindows`, Windows Server 2025 x64 | Installation, the rights of a normal user, enrollment, the rule, its volatile key, the filters beside a block of port 53, rules of others in the place of the group policy, also one for all names, `restore` while the service does not run, a rule that somebody takes away, a pause, a kill, a crash loop, the port taken by another program, a closed and strict group, the removal code, and DNS settings as before |
+| `TestWindowsInstaller`, the same machine | The MSI: installation, a repair with a foreign link, an upgrade, an upgrade that fails, removal with and without a code, what a normal user can do, and no link or code in a log |
+| `TestMac`, macOS 15 on Apple silicon | The preview: installation, rights, enrollment, settings that somebody changes, a kill, a crash loop, strict mode refused, the removal code, and DNS settings as before |
+
 **Never run:**
 
-- Anything on Windows or macOS. Those parts compile, and vet, lint and the tests
-  without a build tag pass. The jobs `agent-windows` and `agent-macos` are written
-  and have not started once; what they have to show first is in the
-  [release checklist](release-checklist.md#the-kudurru-agent).
-- The new workflows on GitHub, and signing.
+- Windows 10 and 11, Windows on ARM and an Intel Mac; a laptop with Windows or macOS, and
+  with it sleep, a restart, a change of the Wi-Fi and a real VPN. The rest of the lists in
+  the [release checklist](release-checklist.md#the-kudurru-agent).
+- The status icon on a real desktop, on any system.
+- Enrollment through Intune, Group Policy or another device management.
+- Signing, and `agent-installers.yml`, which starts with a release.
 - A real Kubernetes cluster, ingress controller or load balancer in front of a real
   agent.
 - A real home router, NAT64 gateway, satellite line or sign-in page; the tests have
@@ -2380,24 +2394,25 @@ Also run: the agent by itself on Linux with systemd-resolved and with
 
 ### 16.5 Acceptance gates
 
-A gate is proven by the tests that it names, on Linux. "Open" names the machine
-that is still missing.
+A gate is proven by the tests that it names; `TestWindows`, `TestWindowsInstaller` and
+`TestMac` run on the machines of 16.4 and the others on Linux. "Open" names what is still
+missing.
 
 | Gate | Requirement | State |
 |---|---|---|
-| DG1 | A home user with a license key adds a laptop with the three steps of 2.1 and without choosing a protocol, port, certificate or group. | Proven by `TestHome` and `dashboard/e2e/devices.spec.ts`. Open: needs Windows (the icon, `enroll --clipboard`) and macOS (the pasted command) |
+| DG1 | A home user with a license key adds a laptop with the three steps of 2.1 and without choosing a protocol, port, certificate or group. | Proven by `TestHome` and `dashboard/e2e/devices.spec.ts`. Open: a person with a laptop, on Windows (the icon, `enroll --clipboard`) and macOS (the pasted command) |
 | DG2 | The device keeps its policy at home, on a foreign network and behind an address that is itself an IP, MAC or network match of another group. | Proven by `TestHome`, `TestEdge` and `TestDeviceTierBeatsEveryOther` |
 | DG3 | Revoke, disable and a group change apply to the next query after the change reached the node, on an open connection too; a connected follower has it after its next pull. | Proven by `TestHome`, `TestDeviceRevokedOnAnOpenConnection`, `TestCluster` and `TestRunServeDevicesFollower` |
-| DG4 | The credential and the token appear in no log, audit event, trace, metric, export, database, process list, diagnosis bundle or installer log, except the token in the command lines of an unattended MSI installation while it runs. | Proven by `TestHome`, `TestCredentials`, `TestNoSecretsAnywhere`, `TestDeviceSecretsAreNotLogged`, and `TestLinux` for the process list and the log of `sudo`. Open: needs Windows (`TestWindowsInstaller` reads the installer log, also of an action that fails) |
+| DG4 | The credential and the token appear in no log, audit event, trace, metric, export, database, process list, diagnosis bundle or installer log, except the token in the command lines of an unattended MSI installation while it runs. | Proven by `TestHome`, `TestCredentials`, `TestNoSecretsAnywhere`, `TestDeviceSecretsAreNotLogged`, `TestLinux` for the process list and the log of `sudo`, and `TestWindowsInstaller` for the log of the installer and the event log, also of an action that fails |
 | DG5 | With the server gone, no query after the first waits longer than 1.5 s; protection returns within 5 s after a network event and within 30 s without one. | Proven by `TestOutage` (engine and end to end), `TestIPv6Only`, `TestSlowLine` and `TestSatellite` |
-| DG6 | Killing the agent at any point of steering and removal, and a reboot, leaves an open-group machine with working DNS. | Proven by `TestKilled` on Linux, `TestKilledAtEveryStep` for the core and the Windows rules in memory, and `TestLinux`. Open: needs a reboot of a real Linux machine, Windows (the volatile key) and macOS |
+| DG6 | Killing the agent at any point of steering and removal, and a reboot, leaves an open-group machine with working DNS. | Proven by `TestKilled` on Linux, `TestKilledAtEveryStep` for the core and the Windows rules in memory, and `TestLinux`, `TestWindows` and `TestMac` for a kill and a crash loop. Open: a reboot of a real machine on each system |
 | DG7 | Every row of 10.3 holds, also over the node limit and on a static node rebuilt after a lapse. An enrolled device resolves, refreshes, reports, rotates and can be revoked without a key. | Proven by `TestLicenseLapse`, `TestCluster`, `TestStatic`, `TestDeviceLicenseMatrix`, `TestOverNodeLimit` and `TestLicenseExemptOps`. An enrolled SQLite cluster counts as one node, so the node limit is proven with a stand-in there ([follow-ups](followups.md)) |
 | DG8 | A config from another instance, or with an unknown field, changes nothing. The agent has no code path that runs or downloads anything named by the server. | Proven by `TestWrongInstance`, `TestUnknownFields`, `TestNoSystem`, `TestProgramsOfTheSystem` and `TestAgentImportsAllowlist` |
-| DG9 | A standard user cannot lower protection other than by pauses within the limit, and gains no right through the service, its files, its port or its installer. | Proven by `TestStandardUser` and `TestLinux` ("rights of another user"). Open: needs Windows (`TestWindows`, `TestWindowsInstaller`) and macOS (`TestMac`) |
+| DG9 | A standard user cannot lower protection other than by pauses within the limit, and gains no right through the service, its files, its port or its installer. | Proven by `TestStandardUser`, `TestLinux` ("rights of another user"), `TestWindows`, `TestWindowsInstaller` and `TestMac`. Open: between a crash of the agent and its next start a normal user's program can take port 53, on Windows the address of the stub (12) and on macOS all addresses (14.1) |
 | DG10 | Agent and server one minor version apart work in both directions; a follower upgraded first keeps serving and catches up. | Proven by `TestFormats` (end to end) for one server. Open: needs a rolling upgrade of a cluster with an agent, once two releases have devices |
 | DG11 | A query without a device credential costs the same time and allocations as before, and dnsdist output without devices is byte-identical. | Proven by `TestRequestKeepsItsSizeClass`, `TestTracedChainAllocations`, and `TestRenderGolden`, whose older files are unchanged. The time per query was measured once with the benchmarks against the commit before |
 | DG12 | Existing business, enterprise and trial keys gain no devices; every personal key covers 100; no amount appears in the server, portal, documentation or website. | Proven by `TestDeviceLimit`, `TestExistingKeysDoNotGainDevices`, `license-server/server/test/devices-policy.test.ts` and `website/test/pricing.test.ts` |
-| DG13 | Uninstalling restores the DNS settings found at installation, on each system. | Proven by `TestLinux`, `TestPackage` and `TestHome`. Open: needs Windows and macOS |
+| DG13 | Uninstalling restores the DNS settings found at installation, on each system. | Proven by `TestLinux`, `TestPackage`, `TestHome`, `TestWindows`, `TestWindowsInstaller` and `TestMac` |
 | DG14 | The agent never shows "Protected" for an endpoint that did not verify its credential. | Proven by `TestEdge`, `TestNeverProtectedWithoutTheWord`, `TestProtectedIsProven` and `TestProtectedNeedsTheServer` |
 
 A platform leaves preview when all gates that apply to it have passed on the
@@ -2425,7 +2440,7 @@ still to do.
 
 ## 18. Unresolved design
 
-Two questions of the draft have an answer:
+Three questions of the draft have an answer:
 
 - **Commit cost.** Each SQLite commit prepares the full image, so 500 devices at
   once waited for each other. Up to 100 commands of machines (enroll, rotate,
@@ -2439,6 +2454,8 @@ Two questions of the draft have an answer:
   76 a second up to 1,000 devices.
 - **Edge.** The header reaches the node through dnsdist with DoH and with DoH3
   (`TestDevicesLiveDnsdist`).
+- **Volatile NRPT key.** The DNS client of Windows uses such a key like any other
+  (`TestWindows`).
 
 Still open:
 
@@ -2446,9 +2463,6 @@ Still open:
   node, about every other change by an administrator gets 503
   `generation_pending` with `Retry-After: 1`. The dashboard and the CLI say so;
   a cure needs a publication that costs less than the full image.
-- **Volatile NRPT key.** If the DNS client ignores such a key, use a normal key
-  and a check at service start; a disabled service then leaves the laptop on a
-  dead address after a reboot, which the MSI repair must undo.
 - **VPNs.** A full tunnel started before the agent may block loopback port 53.
   The agent can only report it.
 - **The free key is a step in the home flow.** A node without a key has no

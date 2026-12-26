@@ -12,9 +12,9 @@ how both work together in [the architecture tour](../architecture/devices.md).
 
 **What is ready.** The agent for Linux with systemd is available today; it has not
 been tried on arm64 or with SELinux in enforcing mode. The agents for Windows and
-macOS are previews: they are built and tested as code, but **they have never run on
-a real Windows computer or a real Mac**. Do not put them on computers that people
-need. The parts of this page about Intune and Group Policy describe how the
+macOS are previews: automatic tests install, use and remove them on virtual machines with
+Windows Server 2025 and macOS 15, but **nobody has tried them on a laptop yet, nor on
+Windows 10 or 11**. Do not put them on computers that people need. The parts of this page about Intune and Group Policy describe how the
 preview is meant to be deployed; nobody has tried them with a real tenant or
 domain.
 
@@ -428,7 +428,7 @@ It has not been run against a real fleet.
 
 ### Windows with Intune
 
-*Not tried: no Windows computer and no Intune tenant has run this preview.*
+*Not tried: no Intune tenant and no computer with Windows 10 or 11 has run this preview.*
 
 Use the type "Windows app (Win32)" with the `.msi` file, or "Line-of-business app",
 with the install behavior System.

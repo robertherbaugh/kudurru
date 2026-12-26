@@ -355,6 +355,6 @@ flowchart TD
 | Service | service manager, LocalSystem | systemd, root with two capabilities and a read-only system | launchd, root |
 | Strict mode | Windows Filtering Platform | nftables | none |
 
-Only Linux has been tested so far, in containers and virtual machines. What
-still needs a laptop, a Windows PC or a Mac is in the
+The tests run in containers and virtual machines: Linux, Windows Server 2025 and
+macOS 15. No laptop has run the agent yet. What is still to be tried is in the
 [specification](../../dev-docs/device-agent.md#164-what-has-been-checked-so-far).
