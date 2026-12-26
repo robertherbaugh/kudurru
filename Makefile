@@ -75,6 +75,50 @@ size: build
 run: build
 	$(BIN) serve --config hack/dev/kudurru.yaml
 
+## agent-build: the Kudurru Agent and its status icon (dev-docs/device-agent.md 15.1)
+## for every released system into AGENT_BIN_DIR/<os>_<arch>/, stripped and with
+## CGO_ENABLED=0. The icon is built for Linux and Windows only.
+.PHONY: agent-build agent-test agent-size
+AGENT_BIN_DIR ?= bin/agent
+AGENT_PLATFORMS ?= linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
+agent-build:
+	@set -e; rm -rf "$(AGENT_BIN_DIR)"; \
+	for platform in $(AGENT_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; ext=; icon=; \
+		if [ "$$os" = windows ]; then ext=.exe; icon=-H=windowsgui; fi; \
+		out="$(AGENT_BIN_DIR)/$${os}_$${arch}"; \
+		echo "building $$out"; \
+		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o "$$out/kudurru-agent$$ext" ./ee/agent/cmd/kudurru-agent; \
+		if [ "$$os" != darwin ]; then \
+			GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS) $$icon" -o "$$out/kudurru-agent-tray$$ext" ./ee/agent/cmd/kudurru-agent-tray; \
+		fi; \
+	done
+
+## agent-test: the agent, the protocol it shares with the server and the import
+## boundaries, with the race detector where a C compiler is there (it needs cgo)
+AGENT_TEST_PKGS ?= ./ee/agent/... ./internal/deviceproto/... ./internal/devicecred/... ./internal/boundary/...
+agent-test:
+	@if command -v "$$(go env CC)" >/dev/null 2>&1; then \
+		set -x; CGO_ENABLED=1 go test -race -count=1 -timeout 20m $(AGENT_TEST_PKGS); \
+	else \
+		echo "no C compiler: running without the race detector"; \
+		set -x; go test -count=1 $(AGENT_TEST_PKGS); \
+	fi
+
+## agent-size: build all agent programs and fail when one is larger than
+## AGENT_SIZE_BUDGET bytes. Probe builds with every planned module had 5.6 to
+## 6.4 MB, so the budget catches an accidental import of the server; raising it
+## needs a reason in the change that causes it.
+AGENT_SIZE_BUDGET ?= 12000000
+agent-size: agent-build
+	@status=0; \
+	for file in "$(AGENT_BIN_DIR)"/*/*; do \
+		size=$$(wc -c < "$$file" | tr -d ' '); \
+		echo "$$file: $$size bytes, budget $(AGENT_SIZE_BUDGET) bytes ($$((size * 100 / $(AGENT_SIZE_BUDGET)))% used)"; \
+		if [ "$$size" -gt "$(AGENT_SIZE_BUDGET)" ]; then echo "error: $$file exceeds the size budget of the agent"; status=1; fi; \
+	done; \
+	exit $$status
+
 ## test: the race detector needs cgo, so the test run re-enables it; shipped
 ## binaries stay CGO_ENABLED=0 (`make build`). The kube store driver tests run
 ## when `make envtest` has installed the control-plane binaries and skip
@@ -392,8 +436,9 @@ production-license-check-typecheck:
 ## against the pinned SHA-256 of the linux tarball; on other platforms
 ## install Hugo extended $(HUGO_VERSION) and pass HUGO=/path/to/hugo.
 ##   docs-gen:   regenerate the references under docs-site/content/reference
-##               (settings, CRDs, CLI); TestReferenceDrift (hack/docsgen) and
-##               TestCLIReferenceDrift (cmd/kudurru) fail when they are stale
+##               (settings, CRDs, both CLIs); TestReferenceDrift (hack/docsgen),
+##               TestCLIReferenceDrift (cmd/kudurru) and
+##               TestAgentCLIReferenceDrift (ee/agent/cli) fail when they are stale
 ##   docs-site:  build the site into docs-site/public with --panicOnWarning, so
 ##               an unresolved link in any page (docs/ included) fails
 ##   docs-serve: live preview on http://localhost:1313/
@@ -425,6 +470,7 @@ $(HUGO_DIR)/hugo:
 docs-gen:
 	go run ./hack/docsgen -root .
 	go test -count=1 ./cmd/kudurru -run '^TestCLIReferenceDrift$$' -update-cli-reference
+	go test -count=1 ./ee/agent/cli -run '^TestAgentCLIReferenceDrift$$' -update-agent-cli-reference
 
 ## docs-assets: the decompressed Scalar and Mermaid bundles
 ## (internal/api/scalar, docs-site/vendor/mermaid), and the list of repository
@@ -702,7 +748,7 @@ license-server-e2e: license-server-install license-server-image license-server-k
 ##                         community rule packs (needs Docker; no account,
 ##                         no metrics)
 ##   vulncheck:            govulncheck: known vulnerabilities the Go code
-##                         can reach
+##                         can reach, for the agent also on Windows and macOS
 ##   trivy-fs:             Trivy (Apache-2.0) on the checkout: the go.mod and
 ##                         bun.lock dependencies, secrets, and
 ##                         misconfigurations in the Dockerfiles, the chart
@@ -771,6 +817,8 @@ sast:
 
 vulncheck:
 	$(GOVULNCHECK) ./...
+	GOOS=windows $(GOVULNCHECK) ./ee/agent/...
+	GOOS=darwin $(GOVULNCHECK) ./ee/agent/...
 
 trivy: $(TRIVY)
 

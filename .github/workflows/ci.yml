@@ -7,6 +7,9 @@
 # benchmarks.yml, whose baselines were recorded on that class. The supervisor
 # images build natively on x64 and arm64 runners instead of under QEMU. If the
 # repository becomes private again, these runners are billed per minute.
+# agent.yml and agent-installers.yml also use windows-2025 and macos-15. Far
+# fewer macOS jobs than Linux jobs run at once in an account, so agent.yml has a
+# filter of its own (hack/ci-changes.sh agent).
 #
 # Caches: GitHub keeps 10 GB per repository and evicts the least recently
 # used. One set of the go and build jobs' caches is about 6 GB, so there is
@@ -499,6 +502,27 @@ jobs:
       - name: Blocking conformance against pinned AdGuard Home
         if: matrix.shard == 1
         run: make test-adguard
+  # Managed devices with both real sides (ee/agent/e2e, test/e2e/devices-container.sh):
+  # the server and the Kudurru Agent in network namespaces of a container, and the server
+  # in its production container. Neither changes the network of the runner.
+  devices-e2e:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      - name: The server and the agent together
+        run: hack/agent-server-e2e.sh
+      - name: The life of a device against the server in a container
+        run: test/e2e/devices-container.sh
   # Stock-client DHCP interoperability, entirely inside a disconnected outer
   # network namespace. Installing dhcpcd-base does not enable a host DHCP daemon.
   dhcp-acceptance:
@@ -532,8 +556,8 @@ jobs:
             .context/dhcp-acceptance.*/
             !.context/dhcp-acceptance.*/fixture
           retention-days: 14
-  # Fuzzing: every target of hack/fuzz.sh for 60 s, in seven shards of two
-  # or three consecutive targets fuzzed one after another (about 5 min a
+  # Fuzzing: every target of hack/fuzz.sh for 60 s, in ten shards of up to
+  # three consecutive targets fuzzed one after another (about 5 min a
   # shard, no longer than the go shards), so a package's instrumented test
   # binary is built once per shard rather than once per target (a job per
   # target spent more on setup and compiling than on fuzzing). Daily, on
@@ -547,8 +571,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
-    name: fuzz ${{ matrix.shard }}/7
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    name: fuzz ${{ matrix.shard }}/10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -561,7 +585,7 @@ jobs:
           FUZZTIME: 60s
           FUZZ_PARALLEL: 2
           SHARD: ${{ matrix.shard }}
-        run: hack/fuzz.sh --shard "$SHARD/7"
+        run: hack/fuzz.sh --shard "$SHARD/10"
       - name: Upload the crasher
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -649,6 +673,8 @@ jobs:
           distribution: goreleaser
           version: v2.18.3
           args: check
+  # The modules of a Linux build. agent.yml does the same for the agent on
+  # Windows and macOS, which link others.
   licenses:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -675,7 +701,7 @@ jobs:
     # into release-candidate, and its result (a pass, when it skipped every
     # job) must not stand in for that pull request's own run.
     name: ${{ github.event_name == 'pull_request' && 'ci-ok' || format('ci-ok ({0})', github.event_name) }}
-    needs: [changes, go, build, postgres, sinks, dashboard, dashboard-e2e, e2e, dhcp-acceptance, fuzz, vet, lint, helm, licenses]
+    needs: [changes, go, build, postgres, sinks, dashboard, dashboard-e2e, e2e, devices-e2e, dhcp-acceptance, fuzz, vet, lint, helm, licenses]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

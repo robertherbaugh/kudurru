@@ -7,6 +7,7 @@
 /hack/release-tag.sh                     @robertherbaugh
 /hack/candidate-published.sh             @robertherbaugh
 /.goreleaser.yaml                        @robertherbaugh
+/hack/agent-*                            @robertherbaugh
 
 # The license issuance service and website.
 /license-server/                         @robertherbaugh
@@ -27,11 +28,18 @@
 /CONTRIBUTING.md                         @robertherbaugh
 /docs/guide/admin/13-license.md          @robertherbaugh
 /docs/architecture/licensing.md          @robertherbaugh
+/dev-docs/device-agent-legal-draft.md    @robertherbaugh
 
 # License verification, enterprise code and entitlement enforcement.
 /internal/license/                       @robertherbaugh
 /hack/licensegen/                        @robertherbaugh
 /ee/                                     @robertherbaugh
+/internal/boundary/                      @robertherbaugh
+/internal/devicecred/                    @robertherbaugh
+/internal/devicegate/                    @robertherbaugh
+/internal/deviceproto/                   @robertherbaugh
+/internal/devicestatus/                  @robertherbaugh
+/internal/devicetls/                     @robertherbaugh
 /cmd/kudurru/serve.go                    @robertherbaugh
 /cmd/kudurru/edge.go                     @robertherbaugh
 /cmd/kudurru/vip.go                      @robertherbaugh

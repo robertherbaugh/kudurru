@@ -1,7 +1,8 @@
-# Installs, upgrades and removes the DEB and RPM packages of a snapshot build
-# (hack/package-lifecycle.sh). Runs daily on main, on pull requests into
-# release-candidate and release, and on a pull request into main that changes
-# the packaging (hack/ci-changes.sh packages).
+# The deb and rpm packages of a snapshot on systems with systemd: the server's
+# from the last release to this commit (hack/package-lifecycle.sh), then those of
+# the Kudurru Agent (hack/agent-package-smoke.sh). Runs daily on main, on pull
+# requests into release-candidate and release, and on a pull request into main
+# that changes the packaging (hack/ci-changes.sh packages).
 name: packages
 on:
   workflow_dispatch:
@@ -56,7 +57,8 @@ jobs:
           version: v4.3.0
       - id: version
         run: printf 'tag=v%s\n' "$(cat VERSION)" >> "$GITHUB_OUTPUT"
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      - id: snapshot
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: v2.18.3
@@ -91,3 +93,8 @@ jobs:
           name: package-lifecycle
           path: ${{ runner.temp }}/package-evidence/
           if-no-files-found: error
+      # In containers of its own: installation without a change of DNS, upgrade,
+      # removal of an enrolled computer.
+      - name: DEB and RPM of the Kudurru Agent
+        if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
+        run: hack/agent-package-smoke.sh "$GITHUB_WORKSPACE/dist"

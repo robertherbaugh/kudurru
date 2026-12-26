@@ -1,0 +1,242 @@
+# The Kudurru Agent for laptops and desktops (ee/agent) on the systems it runs on
+# (dev-docs/device-agent.md 16.2). ci.yml has its unit tests, vet and lint on
+# Linux with those of the rest of the repository; packages.yml tests its deb and
+# rpm. Only changes that can reach the agent start these jobs (hack/ci-changes.sh
+# agent): few macOS jobs run at once in an account (ci.yml, "Runners").
+#
+# No job here has a secret or may write: they run the code of pull requests.
+name: agent
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: agent-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read          # hack/ci-tested.sh reads the pull request's run
+    outputs:
+      agent: ${{ steps.filter.outputs.agent }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A merge to main whose pull request passed this workflow on the same
+      # tree is not tested twice (hack/ci-tested.sh says when).
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: hack/ci-tested.sh agent.yml | tee -a "$GITHUB_OUTPUT"
+      - id: filter
+        env:
+          TESTED: ${{ steps.tested.outputs.tested }}
+        # bash -o pipefail: a failing filter fails the job instead of skipping
+        # every gated job.
+        shell: bash
+        run: hack/ci-changes.sh agent | tee -a "$GITHUB_OUTPUT"
+  # The tests with the race detector, the size of every program, and the system
+  # test: the real program in containers and on machines with systemd as process 1,
+  # with and without systemd-resolved, killed and restarted in every state.
+  agent-linux:
+    needs: changes
+    if: needs.changes.outputs.agent == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      # dbus-daemon for the test of the status icon, which skips without it.
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus jq shellcheck
+      - name: shellcheck
+        run: shellcheck hack/agent-*.sh ee/agent/packaging/linux/*.sh ee/agent/packaging/windows/*.sh
+      - name: Tests with the race detector
+        run: make agent-test
+      - name: Every system within the size budget
+        run: make agent-size
+      - name: System test
+        run: hack/agent-linux-e2e.sh
+  # What ci.yml does for a Linux build only: vet, lint, and no copyleft module.
+  agent-lint:
+    needs: changes
+    if: needs.changes.outputs.agent == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [windows, darwin]
+    name: agent-lint ${{ matrix.goos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      - name: Vet
+        env:
+          GOOS: ${{ matrix.goos }}
+        run: go vet ./ee/agent/...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        env:
+          GOOS: ${{ matrix.goos }}
+          CGO_ENABLED: "0"
+        with:
+          version: latest
+          args: ./ee/agent/...
+      - name: Install go-licenses
+        run: hack/go-modules.sh install github.com/google/go-licenses@latest
+      - name: Deny copyleft modules
+        env:
+          GOOS: ${{ matrix.goos }}
+        run: go-licenses check ./ee/agent/... --disallowed_types=forbidden,restricted
+  # The installer is built on Linux, as in a release. The second version is for
+  # the upgrade.
+  agent-msi:
+    needs: changes
+    if: needs.changes.outputs.agent == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      - name: Build the installers
+        run: |
+          mkdir "$RUNNER_TEMP/msi"
+          for version in 0.0.1 0.0.2; do
+            ee/agent/packaging/windows/build-msi.sh -version "$version" -arch x64 -dir "$RUNNER_TEMP/msi"
+          done
+          ee/agent/packaging/windows/build-msi.sh -version 0.0.1 -arch arm64 -dir "$RUNNER_TEMP/msi"
+      - name: The build refuses unsafe tables
+        env:
+          KUDURRU_AGENT_MSI_TESTS: "1"
+        run: go test -count=1 -v ./ee/agent/packaging/windows/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-msi
+          path: ${{ runner.temp }}/msi/
+          if-no-files-found: error
+          retention-days: 7
+  # On the disposable machine the tests install the service, change its DNS
+  # settings, add a second user and remove everything again. The last step puts
+  # DNS back when a test left it broken: the runner needs it to finish the job.
+  agent-windows:
+    needs: [changes, agent-msi]
+    if: needs.changes.outputs.agent == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-msi
+          path: msi
+      - name: Tests
+        run: go test -count=1 ./ee/agent/...
+      - name: Tests of the adapter that change the system
+        env:
+          KUDURRU_AGENT_SYSTEM_TESTS: "1"
+        run: go test -count=1 -v -p 1 -timeout 20m ./ee/agent/platform/oswin ./ee/agent/ipc ./ee/agent/store ./ee/agent/cmd/...
+      - name: System test
+        if: ${{ !cancelled() }}
+        env:
+          KUDURRU_AGENT_SYSTEM_TESTS: "1"
+          KUDURRU_AGENT_MSI: ${{ github.workspace }}\msi\kudurru-agent_0.0.1_windows_x64.msi
+          KUDURRU_AGENT_MSI_NEWER: ${{ github.workspace }}\msi\kudurru-agent_0.0.2_windows_x64.msi
+        run: go test -count=1 -v -timeout 40m ./ee/agent/systemtest/
+      - name: Put DNS back
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Service KudurruAgent -ErrorAction SilentlyContinue | Stop-Service -Force -ErrorAction Continue
+          $program = "$env:ProgramFiles\Kudurru Agent\kudurru-agent.exe"
+          if (Test-Path $program) { & $program restore }
+          Get-DnsClientNrptRule | Where-Object { $_.NameServers -match '^127\.' } | Remove-DnsClientNrptRule -Force
+          Clear-DnsClientCache
+          Resolve-DnsName github.com | Select-Object -First 1
+          exit 0
+  agent-macos:
+    needs: changes
+    if: needs.changes.outputs.agent == 'true'
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Download Go modules
+        run: hack/go-modules.sh download
+      - name: Tests
+        run: go test -count=1 ./ee/agent/...
+      - name: System test
+        run: |
+          go build -o "$RUNNER_TEMP/kudurru-agent" ./ee/agent/cmd/kudurru-agent
+          go test -c -o "$RUNNER_TEMP/system.test" ./ee/agent/systemtest
+          cd ee/agent/systemtest
+          sudo env KUDURRU_AGENT_SYSTEM_TESTS=1 KUDURRU_AGENT_PROGRAM="$RUNNER_TEMP/kudurru-agent" \
+            "$RUNNER_TEMP/system.test" -test.v -test.timeout 40m
+      - name: Put DNS back
+        if: always()
+        run: |
+          sudo launchctl bootout system/io.kudurru.agent 2>/dev/null || true
+          sudo networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//' | while read -r service; do
+            if networksetup -getdnsservers "$service" | grep -q '^127\.'; then sudo networksetup -setdnsservers "$service" empty; fi
+          done
+          sudo dscacheutil -flushcache
+          sudo killall -HUP mDNSResponder || true
+          dscacheutil -q host -a name github.com
+  # The one check to require: it passes when every job in needs passed or was
+  # skipped (no change to the agent) and fails otherwise (ci.yml, ci-ok).
+  agent-ok:
+    # The bare name is the pull request's alone (ci.yml, ci-ok).
+    name: ${{ github.event_name == 'pull_request' && 'agent-ok' || format('agent-ok ({0})', github.event_name) }}
+    needs: [changes, agent-linux, agent-lint, agent-msi, agent-windows, agent-macos]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" >/dev/null
