@@ -54,6 +54,17 @@ func TestEnrollmentSaysWhoIsAtFault(t *testing.T) {
 	})
 }
 
+// TestLongComputerName: a name whose first characters end in a hyphen, as the machines of
+// some clouds have it.
+func TestLongComputerName(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		w.machine.SetFacts(platform.Facts{Hostname: "Mac12_dp162_3da6cf6c-ec16-4a7b-86b9-b8a3db4ff6cc-4C3D2A3B9A1C", OSVersion: "15.7", BootID: "boot-1"})
+		w.start()
+		w.enroll()
+		w.until(time.Minute, ipc.StateProtected)
+	})
+}
+
 // TestLostEnrollReply: the server has enrolled the machine and the reply is lost. The
 // token is used up for everybody else, but the agent finds out that it was itself.
 func TestLostEnrollReply(t *testing.T) {

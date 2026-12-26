@@ -305,7 +305,7 @@ func (s *Server) slug(hostname string) string {
 		}
 		return '-'
 	}, strings.ToLower(hostname)), "-")
-	if name = name[:min(len(name), 36)]; name == "" {
+	if name = strings.TrimRight(name[:min(len(name), 36)], "-"); name == "" {
 		name = "device"
 	}
 	taken := func(n string) bool {
