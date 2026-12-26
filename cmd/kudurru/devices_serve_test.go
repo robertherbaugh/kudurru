@@ -349,6 +349,11 @@ func TestRunServeDevicesGiveWay(t *testing.T) {
 		time.Sleep(deviceGroupWindow)
 	}
 
+	// A new zone takes some commits of the node itself until it is active, and they refuse a
+	// change as well. A change that may take 3 seconds shows that they have come to an end.
+	eventually(t, time.Minute, "the end of the start", func() bool {
+		return change(300, func() { time.Sleep(3 * time.Second) }).status == http.StatusOK
+	})
 	if got := <-enroll("laptop-1"); got.status != http.StatusCreated {
 		t.Fatalf("%d %s", got.status, got.body)
 	}
