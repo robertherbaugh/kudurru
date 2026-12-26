@@ -67,7 +67,8 @@
       </Directory>
     </Directory>
     <!-- Without advertising: ADVERTISE=ALL would take the service away from an installed
-         package without any action, and so without the code and with DNS still at the agent. -->
+         package without any action, and so without the code and with DNS still at the agent.
+         With the attribute Windows makes a complete removal of it, with the actions below. -->
     <Feature Id="Agent" Title="Kudurru Agent" Level="1" AllowAdvertise="no">
       <ComponentRef Id="Main"/>
       <ComponentRef Id="Tray"/>

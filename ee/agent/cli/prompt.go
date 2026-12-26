@@ -65,9 +65,11 @@ func decode(b []byte) string {
 	return string(utf16.Decode(units))
 }
 
-// question asks on the terminal, whatever the standard input is.
+// question asks on the terminal, whatever the standard input is. An action of a package
+// never asks: Windows Installer gives it a console that nobody sees, so it would wait
+// forever, and every other installation with it.
 func (c *call) question(ctx context.Context, text string) (string, error) {
-	if c.Terminal == nil {
+	if c.Terminal == nil || c.opts.msi || c.opts.packaged {
 		return "", errNoTerminal
 	}
 	t, err := c.Terminal()

@@ -214,7 +214,8 @@ func TestProperties(t *testing.T) {
 // TestNoAdvertising: "msiexec /i ... ADVERTISE=ALL" for an installed package takes the
 // service and the programs away and leaves an icon. That is no removal, so no action runs:
 // nobody would ask for the code, and nobody would give DNS back. The attribute (8,
-// msidbFeatureAttributesDisallowAdvertise) makes Windows leave everything as it is.
+// msidbFeatureAttributesDisallowAdvertise) makes Windows do a complete removal instead, with
+// the code and the actions of one.
 func TestNoAdvertising(t *testing.T) {
 	const disallowAdvertise, favorAdvertise = 8, 4
 	features := tables(t)["Feature"]

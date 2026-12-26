@@ -918,11 +918,24 @@ func TestWindowsInstaller(t *testing.T) {
 			t.Errorf("the agent went to the server of the foreign link: %d requests", n)
 		}
 	})
-	part("no advertising", func(t *testing.T) {
-		// It would take the service away without any action.
-		w.msi("/i", first, "ADVERTISE=ALL")
-		waitService(t, svc.Running, 0)
-		w.protected()
+	part("no other way around the code", func(t *testing.T) {
+		w.policy(func(p *deviceproto.Policy) { p.Protected = true })
+		w.untilStatus(2*time.Minute, "in a protected group", func(s ipc.Status) bool { return s.Protected && s.State == ipc.StateProtected })
+		// Advertising would take the service away without any action. Windows makes a removal of
+		// both, and that needs the code.
+		for _, way := range []string{"ADVERTISE=ALL", "REMOVE=Agent"} {
+			code, log := w.msi("/i", first, way)
+			if code == 0 {
+				t.Errorf("%s: removed without a code", way)
+			}
+			if !strings.Contains(log, "AgentRemove") {
+				t.Errorf("%s did not run the action of a removal:\n%s", way, log)
+			}
+			waitService(t, svc.Running, 0)
+			w.protected()
+		}
+		w.policy(func(p *deviceproto.Policy) { p.Protected = false })
+		w.untilStatus(2*time.Minute, "in a group without protection", func(s ipc.Status) bool { return !s.Protected })
 	})
 	part("a normal user cannot remove", func(t *testing.T) {
 		if r := w.asUser("run", "msiexec.exe", "/x", first, "/qn"); r.code == 0 {

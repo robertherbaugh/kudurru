@@ -748,6 +748,13 @@ func TestSetup(t *testing.T) {
 		calls("stop", "uninstall")
 		d.want(ExitOK, []string{"uninstall", "--package"}) // a package never asks
 		calls("stop", "uninstall")
+		// Nor does the installer of Windows, whose action has a console that nobody sees.
+		d.answers = strings.NewReader("ABCDE-FGHIJ\n")
+		d.want(ExitFailed, []string{"uninstall", "--msi", "--code", ""}, "ask for the removal code")
+		calls()
+		d.answers = nil
+		d.want(ExitOK, []string{"uninstall", "--msi", "--code", "ABCDE-FGHIJ"})
+		calls("stop", "uninstall")
 
 		// Without the service the files say whether a code is needed.
 		d.env.Dial = func(context.Context, bool) (net.Conn, error) { return nil, ipc.ErrNotRunning }

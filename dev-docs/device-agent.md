@@ -2228,14 +2228,16 @@ an upgrade need not repeat them. A Start menu entry shows the icon at once after
 an installation; by itself it comes with the next sign-in. The package cannot be
 advertised (`AllowAdvertise="no"`): `msiexec /i … ADVERTISE=ALL` would take the
 service away from an installed agent without any action, so without the code and
-with DNS still pointing at the agent.
+with DNS still pointing at the agent. With the attribute Windows makes a complete
+removal of it, with the actions and the code of one.
 
 The custom actions follow rule 6 of 11.10: the action that installs has the
 condition `NOT Installed AND NOT REMOVE`, so a repair (`msiexec /fa`) runs
 none. A removal has two actions. One run by a person needs the code of a protected
 group; one run by the system account, which is Intune or Group Policy, does not
-(11.9). Both stand before the service is stopped, so a wrong code stops nothing. A
-new link for an installed agent goes through `enroll` or an upgrade with
+(11.9). Both stand before the service is stopped, so a wrong code stops nothing. No
+action ever asks for a code: Windows Installer gives it a console that nobody
+sees, so it would wait forever, and every other installation with it. A new link for an installed agent goes through `enroll` or an upgrade with
 `REENROLL=1`, or through managed policy when the agent is not enrolled any more.
 
 The build reads all tables of the finished package back and compares them with
@@ -2243,7 +2245,7 @@ The build reads all tables of the finished package back and compares them with
 `ENROLL_LINK` or `REMOVAL_CODE` would appear in an installer log.
 
 Limits: an administrator can skip the code with an internal property of Windows
-Installer, as he can stop any service (3.2). When an installation fails after its
+Installer, as they can stop any service (3.2). When an installation fails after its
 action, the state folder stays with the sealed link, and the next one uses it.
 
 ### 15.3 Signing
