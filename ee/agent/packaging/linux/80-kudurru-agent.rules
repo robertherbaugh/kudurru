@@ -1,0 +1,3 @@
+# The link of the Kudurru Agent belongs to the agent. Without this, NetworkManager would
+# take it over and replace its DNS settings.
+SUBSYSTEM=="net", KERNEL=="kudurru0", ENV{NM_UNMANAGED}="1"

@@ -1,0 +1,50 @@
+# Install and enroll the Kudurru Agent with Ansible. Replace what is written in capital
+# letters. The link comes from Ansible Vault or another store for secrets, never from this
+# file.
+- name: Kudurru Agent
+  hosts: laptops
+  become: true
+  vars:
+    kudurru_agent_package: /REPLACE/kudurru-agent_VERSION_amd64.deb
+    kudurru_agent_sha256: REPLACE_WITH_THE_LINE_OF_checksums.txt
+    # kudurru_agent_link: kdl1_..., in the vault
+  tasks:
+    - name: Verify the package
+      ansible.builtin.stat:
+        path: "{{ kudurru_agent_package }}"
+        checksum_algorithm: sha256
+      delegate_to: localhost
+      become: false
+      register: package
+      failed_when: not package.stat.exists or package.stat.checksum != kudurru_agent_sha256
+
+    # The policy comes before the package, so that the first start already enrolls. The
+    # agent ignores a file that others than root can write or that is a link.
+    - name: Folder of the policy
+      ansible.builtin.file:
+        path: /etc/kudurru-agent
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Policy with the enrollment link
+      ansible.builtin.copy:
+        dest: /etc/kudurru-agent/managed.json
+        content: "{{ {'EnrollmentLink': kudurru_agent_link} | to_json }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Copy the package
+      ansible.builtin.copy:
+        src: "{{ kudurru_agent_package }}"
+        dest: /var/cache/kudurru-agent.deb
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Install the package
+      ansible.builtin.apt:
+        deb: /var/cache/kudurru-agent.deb

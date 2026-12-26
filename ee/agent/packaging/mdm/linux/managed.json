@@ -1,0 +1,7 @@
+{
+  "EnrollmentLink": "kdl1_REPLACE_ME",
+  "AllowPause": true,
+  "MaxPauseMinutes": 5,
+  "HideTray": false,
+  "LogLevel": "info"
+}

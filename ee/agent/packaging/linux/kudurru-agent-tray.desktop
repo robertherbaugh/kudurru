@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Kudurru Agent
+Comment=Shows whether this computer is protected
+Exec=/usr/bin/kudurru-agent-tray
+Icon=security-high
+Terminal=false
+Categories=Network;
+X-GNOME-Autostart-enabled=true
