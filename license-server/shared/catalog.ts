@@ -260,7 +260,7 @@ export function graceEnds(exp: Date | number): Date {
   return new Date((unixSeconds(exp) + GRACE_SECONDS) * 1000);
 }
 
-/** The words every page that hands out a key repeats (docs/guide/admin/13-license.md). */
+/** The words every page that hands out a key repeats (docs/guide/dashboard/license.md). */
 export const KEY_IS_NOT_A_LICENSE =
   'A license key does not give you a license. The key records the license that you have. A free personal/nonprofit key is for eligible community use only.';
 

@@ -1,55 +1,49 @@
 # Connect a client
 
-**Before you start**
+Test one device first. Then change the DNS server for the network.
 
-- You need a running node with a fixed address.
-- You need access to the DNS settings of one test client.
-- You need `dig` or `nslookup` on that client.
+**Before you start:** The test client has `nslookup` or `dig`.
 
-## 1. Test the server directly
+## 1. Ask the node directly
 
-1. Open a terminal on the test client.
-2. Query your node, with its address in place of `<host>`:
+Replace `<host>` with the address of your node:
 
-   ```sh
-   dig @<host> example.com
-   ```
+```sh
+nslookup example.com <host>
+```
 
-   On Windows, use `nslookup example.com <host>`.
+The output shows an address for `example.com`.
+If it shows a timeout, open UDP and TCP port 53 in the firewall of the host.
 
-The response shows an address for `example.com`. If it times out, check
-UDP and TCP port 53 between the client and the node.
+## 2. Change the DNS server of the client
 
-## 2. Make the client use kudurru
-
-1. Open the network settings of the test client.
-2. Set its DNS server to the address of your node.
-3. Save the settings.
-4. Query without an explicit server:
+1. Open the network settings of the client.
+2. Set the DNS server to the address of your node.
+3. Remove all other DNS servers.
+4. Ask again, without an address:
 
    ```sh
    nslookup example.com
    ```
 
-The **Server** address in the response matches your node.
-Open **Query log** in kudurru. The query appears with the address of the client.
+The line **Server** shows the address of your node.
 
-## 3. Connect the rest of the network
+NOTE: A second, public DNS server is not a backup. Clients can use it at any time, and then your rules do not apply.
 
-Choose one method after the test client works:
+## 3. Connect the network
 
-| Method | What to change |
+| Method | What to do |
 |---|---|
-| Keep DHCP on your router | Set the DNS server in the router's LAN DHCP settings to your node |
-| Let kudurru assign addresses | Follow [DHCP setup](../dhcp/README.md) |
+| Keep the DHCP server of your router | Set its DNS server to the address of your node. |
+| Let kudurru assign the addresses | Follow [DHCP setup](../dhcp/README.md). |
 
-Renew the DHCP lease on one client after a router change. Other clients get
-the new DNS setting when their leases renew.
-Keep IPv6 DNS advertisements consistent with your DNS plan.
-A public secondary DNS server can let clients bypass kudurru's rules.
+Clients use the new DNS server after they renew their lease.
+To renew it immediately, disconnect the client from the network and connect it again.
+
+If your network has IPv6, make sure that the router does not announce a different DNS server.
 
 ## Check the result
 
-Run `nslookup example.com` again with no server argument.
-Confirm the server address, then find the query in **Query log**.
-A query with `@<host>` tests the node directly; it does not check the client's default DNS setting.
+Open **Overview** > **Query log** in the dashboard. The queries of the client are in the table.
+
+Next, [read your first queries](queries.md).

@@ -1,5 +1,35 @@
-{{- /* The tree of the current top-level section. */ -}}
-{{- $section := .FirstSection -}}
-{{- if $section.IsHome -}}{{- $section = . -}}{{- end -}}
-<p class="sidebar__title"><a href="{{ $section.RelPermalink }}"{{ if eq $section . }} aria-current="page"{{ end }}>{{ partialCached "title.html" $section $section.RelPermalink }}</a></p>
-{{ partial "nav-tree.html" (dict "section" $section "current" .) }}
+{{- /* The groups of the current tab (data/nav.yaml). Only the current group is open. */ -}}
+{{- $current := . -}}
+{{- $entry := partial "nav-entry.html" . -}}
+{{- with $entry -}}
+{{- $tab := index hugo.Data.nav $entry.tab -}}
+{{- $pages := partialCached "nav-index.html" "nav-index" -}}
+{{- range $g, $group := $tab.groups }}
+<details class="nav-group"{{ if eq $g $entry.group }} open{{ end }}>
+  <summary>{{ $group.title }}</summary>
+  <ul>
+    {{- range $group.pages }}
+    {{- $item := . }}
+    {{- with site.GetPage .page }}
+    {{- $here := eq . $current }}
+    <li>
+      <a href="{{ .RelPermalink }}"{{ if $here }} aria-current="page"{{ end }}>{{ (index $pages $item.page).label }}</a>
+      {{- /* The pages of a section that have no entry of their own. */}}
+      {{- if and .IsSection (eq $item.page $entry.page) }}
+        {{- $below := slice }}
+        {{- range .Pages }}{{ if and (not .Params.hideInNav) (not (index $pages .Path)) }}{{ $below = $below | append . }}{{ end }}{{ end }}
+        {{- with $below }}
+      <ul>
+        {{- range . }}
+        <li><a href="{{ .RelPermalink }}"{{ if eq . $current }} aria-current="page"{{ end }}>{{ .Params.stepLabel | default (partialCached "title.html" . .RelPermalink) }}</a></li>
+        {{- end }}
+      </ul>
+        {{- end }}
+      {{- end }}
+    </li>
+    {{- end }}
+    {{- end }}
+  </ul>
+</details>
+{{- end }}
+{{- end }}

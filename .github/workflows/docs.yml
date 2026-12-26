@@ -1,6 +1,7 @@
 name: docs
 # Builds the docs site (docs-site/, Hugo) on every change: the generated
-# references must be current, the Hugo build fails on any unresolved link in
+# references must be current, the pages must follow the writing rules and name
+# only commands and settings that exist (make docs-lint), the Hugo build fails on any unresolved link in
 # the markdown (--panicOnWarning), htmltest checks the HTML, and
 # `wrangler deploy --dry-run` checks the Workers config. Cloudflare Workers
 # Builds publishes docs.kudurru.io from GitHub (docs-site/README.md, "Publishing");
@@ -37,6 +38,8 @@ jobs:
           make docs-gen
           git diff --exit-code -- docs-site/content/reference
           test -z "$(git status --porcelain -- docs-site/content/reference)" || { git status --porcelain -- docs-site/content/reference; echo "run make docs-gen and commit the result"; exit 1; }
+      - name: Writing rules and documented commands
+        run: make docs-lint
       - name: Build (fails on broken links)
         run: make docs-site
       - name: Check the HTML (links, assets, fragments)

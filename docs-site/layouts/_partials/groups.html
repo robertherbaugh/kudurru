@@ -1,0 +1,18 @@
+{{- /* The first page of a tab: one card for each group with links to its pages. */ -}}
+{{- $pages := partialCached "nav-index.html" "nav-index" -}}
+<div class="groups">
+  {{- range .groups }}
+  <section class="group">
+    <h2>{{ .title }}</h2>
+    {{- with .text }}<p>{{ . }}</p>{{ end }}
+    <ul>
+      {{- range .pages }}
+      {{- $item := . }}
+      {{- with site.GetPage .page }}
+      <li><a href="{{ .RelPermalink }}">{{ (index $pages $item.page).label }}</a></li>
+      {{- end }}
+      {{- end }}
+    </ul>
+  </section>
+  {{- end }}
+</div>

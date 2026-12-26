@@ -1,125 +1,111 @@
-# Stored TSIG keys
+# TSIG keys
 
-Complete SQLite and Kubernetes nodes can manage encrypted TSIG credentials
-through the authenticated API. Only the `admin` role has `tsigkeys.read`,
-`tsigkeys.write` and `tsigkeys.delete` by default. File-configured keys are
-listed as read-only; a stored key cannot shadow a file key.
+A TSIG key is a shared secret that signs zone transfers, NOTIFY messages and [dynamic updates](dynamic-updates.md).
+kudurru can store the keys, or read them from its configuration file.
 
-Use HTTPS and the existing bearer-token or cookie/CSRF authentication flow.
-Keep secret input out of command arguments and logs. Requests are limited to
-4 KiB, reject unknown or duplicate fields, and never return secret material.
-All paths below are relative to `/api/v1`.
+| Key | Where it is | Change it |
+|---|---|---|
+| Stored key | Encrypted in the store. All nodes use it. | With the command line, without a restart |
+| File key | `tsigKeys` in the configuration file of each node | In the file, with a restart |
 
-| Method and path | Request body | Permission |
-| --- | --- | --- |
-| `GET /tsigkeys` | None | `tsigkeys.read` |
-| `POST /tsigkeys` | `keyName`, `algorithm`, `secret` | `tsigkeys.write` |
-| `POST /tsigkeys/{keyName}/replace` | `uid`, `resourceVersion`, `secret`, optional `algorithm` | `tsigkeys.write` |
-| `POST /tsigkeys/{keyName}/revoke` | `uid`, `resourceVersion` | `tsigkeys.delete` |
-| `POST /tsigkeys/{keyName}/reseal` | `uid`, `resourceVersion` | `tsigkeys.write` |
+A stored key cannot have the name of a file key. The list of keys shows file keys, but you cannot change them there.
 
-`kudurru tsigkeys` drives these routes. It reads the secret only from
-`--secret-file` (a private file, or `-` for stdin), never from an argument,
-and no command prints a secret: the server never returns one, so keep your own
-copy for the peers that share the key. The file holds the standard base64
-secret; whitespace and line breaks are ignored, so wrapped `openssl` output
-works.
+**Before you start**
+
+- You need the `admin` role.
+- On a SQLite cluster, send the commands to the primary, for example with `--server`. A follower answers `primary_required` and changes nothing.
+
+## Create a stored key
 
 ```sh
 umask 077
 openssl rand -base64 32 > transfer-key.secret
 kudurru tsigkeys create transfer-key --algorithm hmac-sha256 --secret-file transfer-key.secret
-kudurru tsigkeys list                       # names, algorithms, UID and resourceVersion
+```
+
+The algorithm is `hmac-sha256` or `hmac-sha512`. The secret has 512 bytes at most.
+
+CAUTION: Keep your own copy of the secret for the other DNS server. No command and no API route shows it again.
+
+**Check the result**
+
+```sh
+kudurru tsigkeys list
+```
+
+The list shows the key with a final dot, `transfer-key.`, and its `UID` and `RESOURCEVERSION`.
+
+## Use a file key
+
+Put only the base64 secret in the file. Do this on every node, then restart the node.
+
+```yaml
+tsigKeys:
+  - name: transfer-key
+    algorithm: hmac-sha256
+    secretFile: /etc/kudurru/transfer-key.secret
+```
+
+## Give the key to a zone
+
+Enter the name of the key in one or more of these fields of the zone, under `spec.policy`:
+
+| Field | Use |
+|---|---|
+| `transferTSIGKeyRefs` | Other servers copy the zone |
+| `notifyTSIGKeyRef` | kudurru sends NOTIFY |
+| `updatePolicies` | A program changes records |
+
+A secondary zone has the name in `spec.secondary.tsigKeyRef`. See [Zones and records](../guide/dashboard/zones.md).
+
+## Replace or revoke a key
+
+Each command needs the `UID` and `RESOURCEVERSION` from `kudurru tsigkeys list`. If the key changed in the meantime, kudurru refuses the command.
+
+```sh
 kudurru tsigkeys replace transfer-key. --uid <uid> --resource-version <rv> --secret-file new.secret
-kudurru tsigkeys reseal transfer-key. --uid <uid> --resource-version <rv>
 kudurru tsigkeys revoke transfer-key. --uid <uid> --resource-version <rv>
 ```
 
-Each command prints its receipt (`-o json` or `-o yaml` for the full
-document). The output format, the key name, the binding flags, the algorithm
-length and the secret are all checked before anything is sent, so a typo is
-refused locally and changes nothing. The CLI sends every command once and
-never follows a redirect, refreshes a binding or retries. A receipt that does
-not name the requested key, the reviewed UID (and, for revoke, the reviewed
-resourceVersion) or the operation reports an unknown outcome instead of
-success. A refusal keeps the server's status and key.
-On an enrolled SQLite follower the commands answer `503 primary_required`
-before they run; nothing changes, and the command must be sent to the primary
-(for example with `--server`). A `202` receipt exits with status 0 and a note
-on standard error that publication was not confirmed. A missing or unusable
-response reports an unknown outcome: run `kudurru tsigkeys list` and review
-the fresh metadata before any further action. `kudurru api` still reaches the
-same routes for scripts that build their own requests.
+CAUTION: After you replace or revoke a key, messages with the old secret fail. Change the other DNS server at the same time.
 
-A zone names the key in `spec.policy.transferTSIGKeyRefs`,
-`spec.policy.notifyTSIGKeyRef` or, for [dynamic updates](dynamic-updates.md),
-`spec.policy.updatePolicies`.
+The result has these columns:
 
-Names are canonical DNS names; a name without the final dot is stored with it.
-Algorithms are HMAC-SHA256 or HMAC-SHA512.
-`secret` is canonical standard base64 encoding of at most 512 decoded bytes.
-Creation requires an absent stored name. Other commands require the exact UID
-and resourceVersion from reviewed metadata; stale bindings return a conflict.
-Metadata contains the name, algorithm, source and, for stored keys, UID,
-resourceVersion and creation time. It contains no secret, ciphertext, secret
-file path or private credential epoch.
+| Result | Meaning |
+|---|---|
+| `COMMITTED` and `PUBLISHED` are `true` | The node that ran the command uses the change. |
+| `PUBLISHED` is `false` | The change is stored, but the node did not confirm its use in time. |
+| An error, or no answer | The change can be complete or not. |
 
-Each command is attempted once under the original credential, writer and
-source bounds. A receipt has `committed: true`. HTTP 201 for create or 200 for
-other commands also has `published: true`: the node observed the exact complete
-publication while the original operation remained authorized. HTTP 202 has
-`published: false`: the transaction committed but that bounded acknowledgment
-was unavailable. It does not mean the key was rolled back, and it does not
-establish replication or continuing availability. A revoke receipt contains
-historical deleted metadata and `removed: true`.
+The last two results do not mean that the change was undone. Run `kudurru tsigkeys list` before you try again.
 
-After an error or missing response, inspect fresh metadata before deciding on
-another operation. The transaction outcome may be uncertain. Do not
-automatically replay a command, follow a mutation redirect, replace its reviewed
-binding with a newly read version, or interpret publication failure as rollback.
-Followers can expose complete metadata but cannot acquire writer authority from
-an already captured request during promotion.
+## Change the encryption key
 
-## Encryption-key rotation and backup
+The [encryption key](runbooks.md#rotating-the-encryption-key) of the installation encrypts the stored keys. When you change it, encrypt each stored key again:
 
-Replacing a TSIG key changes its credential epoch. Resealing encrypts the same
-credential under the current encryption owner and preserves that epoch. Start
-with both the current and previous encryption keys available, review metadata,
-then reseal each stored key with its exact UID/resourceVersion. Confirm the
-resulting metadata and signed DNS behavior before independently restarting with
-only the current encryption key. No live encryption-owner replacement is
-implied by this procedure.
+1. Start kudurru with the new encryption key and the previous one.
+2. List the keys.
+3. Run this command for each stored key:
 
-Safe backups exclude stored credentials. Full backups preserve ciphertext and
-need the matching encryption keys and cluster identity. Protect those keys
-separately; ciphertext alone cannot restore signing capability.
+   ```sh
+   kudurru tsigkeys reseal transfer-key. --uid <uid> --resource-version <rv>
+   ```
+
+4. Check that signed transfers, NOTIFY and updates work.
+5. Restart with only the new encryption key.
+
+## Backups
+
+`kudurru backup` does not contain stored keys. A full copy of the store contains them in encrypted form.
+To use that copy, you also need the encryption key. Keep it in a different place.
 
 ## Kubernetes
 
-Kubernetes nodes load the stored encrypted TSIG records at startup, alongside
-file keys, and read them again every ten seconds while they run. At startup the
-actual cluster identity, complete private inventory and every encrypted owner
-must validate within `store.kube.startupTimeout`. Duplicate file/store names,
-malformed records, unavailable keys or API access failure leave signed DNS,
-signed transfers and signed NOTIFY unavailable. A file
-key does not bypass an unknown stored source. Unsigned DNS from a valid saved
-snapshot remains available independently.
+Each node reads the stored keys again every 10 seconds.
 
-A failed startup preparation still requires a restart. After a successful
-startup, each node rereads the complete stored source every ten seconds and after
-its own commands. A changed source that prepares replaces the signing and
-verification ring in place; a changed source that does not prepare withdraws
-stored and file signatures, as at startup, until a later source prepares. A failed
-read keeps the current ring. The startup warning reports unavailable preparation
-without exposing private source data.
+CAUTION: If kudurru cannot read or decrypt one key, it stops all TSIG signatures, also those of file keys.
+Transfers and updates with a signature then fail. DNS answers without a signature continue.
 
-On Kubernetes the same `/tsigkeys` commands apply. Each command first requires the
-node's published complete source to still be current, then writes one object
-with its exact resourceVersion. Because Kubernetes assigns object UIDs, create is
-two-phase: a provisional carrier is created and immediately re-sealed bound to
-its assigned UID. If that second step fails, the node deletes exactly that
-carrier once and reports the failure. If a carrier that cannot be opened remains,
-for example after a crash between the two steps, signed DNS is withdrawn until it
-is removed with `revoke` using its exact `uid` and `resourceVersion`. Other nodes
-adopt every change within ten seconds; a receipt's `published` reflects only the
-node that ran the command.
+- If this occurs at the start, correct the cause and restart the node.
+- If this occurs later, the node recovers when all keys are correct. A read that fails does not stop the current keys.
+- If a failed `create` leaves a key that kudurru cannot open, remove it with `revoke`.

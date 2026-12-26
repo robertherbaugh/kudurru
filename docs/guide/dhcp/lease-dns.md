@@ -17,7 +17,7 @@
 *Figure 1. Use a dedicated domain for lease names.*
 
 A more specific configured zone takes precedence over automatic lease names.
-See [Lease DNS](../../deploy/dhcp-dns.md#automatic-lease-dns) if a name does not resolve.
+See [Lease DNS](../../deploy/dhcp-configuration.md#automatic-lease-dns) if a name does not resolve.
 
 ## Check the result
 

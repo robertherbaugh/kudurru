@@ -10,7 +10,7 @@ This page is for direct clients on a Linux node with SQLite.
 For Kubernetes, use [Create a scope with a trusted relay](kubernetes/create-scope.md).
 
 If the page says **Managed by the configuration file**, follow
-[Adopt existing setup](../../deploy/dhcp-management.md#dashboard-and-api-ownership) first.
+[Who controls the setup](../../deploy/dhcp.md#dashboard-and-api-ownership) first.
 
 ## Describe the subnet
 

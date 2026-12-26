@@ -358,7 +358,7 @@ upstreams:
 }
 
 // TestRecursiveGroupSeedOmitsStrategy: the documented file configuration of
-// a recursive default group (docs/guide/admin/07-zones-and-upstreams.md)
+// a recursive default group (docs/guide/dashboard/upstreams.md)
 // seeds cluster settings without a strategy. An empty strategy in the seed
 // fails the Kudurru CRD's enum, which stopped a first boot on SQLite.
 func TestRecursiveGroupSeedOmitsStrategy(t *testing.T) {

@@ -1,64 +1,55 @@
-# Use each dashboard page
+# Find a dashboard page
 
-**Before you start**
-
-- Sign in to the dashboard.
-- Use the role listed in each task. Unavailable actions need the named permission or a license key.
-
-Choose the page you see in the app. Each guide gives actions and a result
-to check. Screenshots show demo data.
+This table lists each page of the dashboard and the guide that explains it.
+If you do not know how groups, policies and lists work together, read
+[How kudurru decides](../concepts.md) first.
 
 ## Overview
 
-| Dashboard page | How to use it |
+| Dashboard page | Use it to |
 |---|---|
-| **Dashboard** | [Read activity and investigate a change](activity.md) |
-| **Query log** | [Filter queries and explain an answer](query-log.md) |
-| **Long-term** | [Compare activity over time](history.md) |
+| **Dashboard** | [Read the activity of the last 24 hours](activity.md) and [pause blocking](activity.md#pause-blocking) |
+| **Query log** | [Find one query and the reason for its answer](query-log.md) |
+| **Long-term** | [Compare activity over weeks and months](history.md) |
 
 ## Filtering
 
-| Dashboard page | How to use it |
+| Dashboard page | Use it to |
 |---|---|
-| **Lists** | [Add a list](../filtering/add-list.md) or [manage its sources and entries](lists.md) |
-| **List details** | [Refresh sources and fix entries](lists.md) |
-| **Domains** | [Find and test domain rules](domains.md) |
-| **Allowlist** | [Allow a blocked site](../filtering/allow-site.md) |
-| **Denylist** | [Block a domain](denylist.md) |
-| **Groups** and **Group details** | [Group devices and assign policies](groups.md) |
-| **Clients** and **Client details** | [Find a device and check its rules](clients.md) |
-| **Policies** | [Create a policy](policies.md) |
-| **Policy details** | [Change rules and test the result](policy-details.md) |
-| **Requests** and **Request details** | [Review and answer an access request](requests.md) |
+| **Lists** | [Add and check block lists](lists.md) or [add an RPZ feed](../../deploy/rpz.md) |
+| **Domains**, **Allowlist**, **Denylist** | [Allow or deny a domain](domains.md) |
+| **Groups** | [Put clients into groups](groups.md) |
+| **Clients** | [Find a client and its rules](clients.md) |
+| **Inventory** | [See known devices and their addresses](../../deploy/client-identity.md#client-inventory) |
+| **Policies** | [Give each group its rules](policies.md) and [block services](../../deploy/blocked-services.md) |
+| **Requests** | [Answer access requests](requests.md) |
 
 ## DNS
 
-| Dashboard page | How to use it |
+| Dashboard page | Use it to |
 |---|---|
-| **Zones** and **Zone details** | [Create a local name](../local-dns/create-name.md) or [manage records and zone files](zones.md) |
-| **Upstreams** and **Upstream group** | [Choose resolvers and check their health](upstreams.md) |
+| **Zones** | [Create a local name](../local-dns/create-name.md) or [manage zones and records](zones.md) |
+| **Upstreams** | [Select the DNS servers that kudurru asks](upstreams.md) |
 
 ## DHCP
 
-| Dashboard page | How to use it |
+| Dashboard page | Use it to |
 |---|---|
-| **Scopes** | [Choose Kubernetes or Linux setup](../dhcp/README.md) |
-| **DHCP scope** | [Change network options or reserve an address](../dhcp/reservations.md) |
-| **Leases** | [Check leases on Kubernetes](../dhcp/kubernetes/check.md) or [on Linux](../dhcp/activate.md) |
+| **Scopes** | Set up DHCP [on Linux](../dhcp/README.md) or [on Kubernetes](../dhcp/kubernetes/README.md), or [change scopes and options](../../deploy/dhcp-configuration.md) |
+| **Leases** | [Read and manage leases](../../deploy/dhcp-leases.md) |
 
 ## System
 
-| Dashboard page | How to use it |
+| Dashboard page | Use it to |
 |---|---|
-| **Nodes** | [Check node and cluster health](nodes.md) |
-| **Settings** | [Change and verify a setting](settings.md) |
-| **Tools** | [Test DNS, flush the cache and run checks](tools.md) or [import configuration](import.md) |
+| **Nodes** | [Check the health of nodes and the cluster](nodes.md) |
+| **Integrations** | [Connect Cloudflare, UniFi and webhooks](../../deploy/integrations.md) |
+| **Settings** | [Change a setting](settings.md) |
+| **Tools** | [Test DNS, flush the cache and run checks](tools.md), or [import data from another server](import.md) |
 | **Diagnosis** | [Find and repair a reported problem](diagnosis.md) |
-| **License** | [Check features, limits and key status](license.md) |
-| **Access** | [Manage your account and tokens](access.md) or [manage users, service accounts, roles and providers](identity.md) |
-| **Audit Log** | [Trace and export a change](audit.md) |
+| **License** | [Check the license key](license.md) |
+| **Access** | [Manage your account and tokens](access.md), or [users, roles and sign-in](identity.md) |
+| **Audit Log** | [Find who made a change](audit.md) |
 
-## Check the result
-
-Open the guide for your page and complete its **Check the result** section.
-Use the [administrator reference](../admin/README.md) for additional options and command line procedures.
+The dashboard hides or disables an action when your role does not permit it.
+Some actions need a [license key](license.md).

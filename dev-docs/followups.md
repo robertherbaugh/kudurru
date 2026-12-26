@@ -61,7 +61,7 @@ projection or the envelope format. Evidence: `TestCompilerSummarizesRefusedViews
 `TestRunServeSQLiteReadPartialViewRefusal`, and the namespaced editor test in
 `dashboard/src/components/RecordViews.test.tsx`.
 This does not change the SQLite takeover behavior, which is now documented in
-[Zones and transfers](../docs/architecture/zones.md#client-group-views-split-horizon).
+[Zones and transfers](architecture/zones.md#client-group-views-split-horizon).
 
 | Item | Source | Target |
 |---|---|---|
@@ -87,7 +87,7 @@ forest; a read-only import or permanent DC forwarder does not satisfy it.
 
 | Item | Source | Target |
 |---|---|---|
-| DHCPv4 deployment acceptance with the target router/relay hardware and systemd/container packaging ([procedure](../docs/deploy/dhcp-cutover.md)). Disconnected stock-dhcpcd lifecycle, relay and multi-subnet tests pass; production LAN acceptance remains operator-specific | D171–D179 | v0.1.0 deployment acceptance |
+| DHCPv4 deployment acceptance with the target router/relay hardware and systemd/container packaging ([procedure](../docs/deploy/dhcp-leases.md#first-cutover-and-acceptance)). Disconnected stock-dhcpcd lifecycle, relay and multi-subnet tests pass; production LAN acceptance remains operator-specific | D171–D179 | v0.1.0 deployment acceptance |
 | DHCPv6 protocol coverage and coordinated IPv6 ownership | D176; explicitly excluded by project owner from this DHCPv4 expansion | beyond this DHCPv4 pass |
 | Previous-hour query-log counts (#122): `63004b9c` fixed live reads. `TestDirtyHourReadsFinerTiers`, `TestSummaryLateWritesIntoPreviousHour` (after a minute flush) and `TestClusterStatsMergeAtHourBoundary` (HH:00:00 and HH:00:30) fail with that read fix reverted. The restart gap is covered by `TestDirtyHourSurvivesRestart` (fails on `ce3ab6e2`) and `TestStoppedSourceHourBoundaryDirtyCursor`. Persisted dirty hours keep summary and client counts aligned with query facts until maintenance rebuilds them. | PR #75; `63004b9c`; #122 | Implemented; see #122 for verification |
 | Lazy-DFA regex engine integrated (F20d, D293). Open: regex-1000 p99 stays adverse and the original relative benchmark gate exits 1; corpus and scale qualification stays in G23 | blocking spike; F20d | v0.2 |

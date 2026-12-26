@@ -1,80 +1,49 @@
-# Client identity and transport IDs
+# Identify clients
 
-Client groups can match exact IPs, MAC addresses, CIDRs, hostnames, hostname
-globs or client IDs. The first matching tier selects all matching groups:
-exact IP → MAC → longest nonzero CIDR → hostname → name glob → client ID →
-catch-all `/0` → default. Inventory supplies MACs and hostnames from memory.
-Expired inventory stops identifying a device, and reassigned IPs never inherit
-an older device's policy. SQLite can populate inventory through the background
-[UniFi integration](integrations.md). The built-in DHCP server fills the MAC of
-a leased address on both store drivers (node-local on a SQLite cluster; see
-below). Private group contributions retain
-their original source and expiry, while manual public matchers keep their
-configured behavior.
+kudurru puts a client into a [group](../guide/dashboard/groups.md) with a matcher: an address, a range, a MAC address, a name or
+a client ID. This page explains what each matcher needs, and how to set up client IDs.
 
 ## Where each identity comes from
 
-A matcher matches only when kudurru has that identity for the query:
+kudurru tries the matchers in this order and stops at the first match:
 
-| Matcher | Source | What it needs |
+| Order | Matcher | Needs |
 |---|---|---|
-| `ip`, `cidr` | The source address of the query, or the address in an authenticated PROXYv2 header from a trusted edge | Nothing more |
-| `clientID` | The server name of a DoT or DoQ connection, or the path of a DoH or DoH3 request | The listener settings on this page |
-| `mac` | An inventory integration that reports the device with its addresses, or a live lease of the built-in DHCP server on this node | A running integration ([integrations.md](integrations.md) says on which deployments integrations run), or the DHCP server leasing the address |
-| `hostname`, `nameGlob` | An inventory integration and the lease names of the built-in DHCP server ([dhcp-dns.md](dhcp-dns.md)); when neither has a name for the address, the optional reverse-PTR lookup ([`clientNames.reversePTR`](../../docs-site/content/reference/configuration.md#clientNames.reversePTR.enabled)) | One of these sources for the device |
+| 1 | `ip` | Nothing more |
+| 2 | `mac` | An integration that reports the device, or a lease of the kudurru DHCP server |
+| 3 | `cidr`, the smallest range first | Nothing more |
+| 4 | `hostname`, then `nameGlob` | A name from an integration, a DHCP lease or a reverse lookup |
+| 5 | `clientID` | An encrypted DNS connection that sends the ID |
+| 6 | `cidr` with `0.0.0.0/0` or `::/0` | Nothing more |
 
-Inventory, DHCP and reverse-PTR data are looked up by the source address of
-the query. They cannot tell apart devices behind a router that replaces that
-address. A client ID can, because it travels with the encrypted connection,
-but only when no `ip`, `mac`, `cidr`, `hostname` or `nameGlob` matcher of any
-client group matches the address the query arrives from: the first matching
-tier wins (`IdentifyAt` in `internal/policy/index.go`), and the client ID
-tier comes after those. A catch-all `0.0.0.0/0` or `::/0` CIDR is the
-exception: it comes after the client ID, so a group for every address does
-not hide a client ID.
-The built-in DHCP server supplies lease names to the hostname matchers and the
-lease MAC to `mac` matchers. A MAC reported by an inventory integration for the
-same address wins over the lease MAC.
+A client without a match uses the policy `default`. The dashboard offers IP, range, MAC and client ID.
+Use a file or a Kubernetes resource for `hostname` and `nameGlob`.
 
-Where a lease MAC applies depends on the store driver. On Kubernetes every
-replica watches the cluster's leases, so a lease MAC selects `mac` groups for
-queries answered by any replica. On a SQLite cluster the lease MAC is
-node-local: only queries answered by the node whose DHCP server holds the
-lease get it. The same client querying another node has no MAC there, falls
-through to the CIDR, hostname, client ID or default tier, and can get a
-different policy, including not being blocked by a `mac` group's block list.
-For cluster-wide effect on SQLite, use an inventory integration or `ip` and
-`cidr` matchers.
+- kudurru finds MAC addresses and names with the source address of the query. Behind a router that replaces the address, all devices look the same.
+- A client ID works behind such a router. But a group that matches the router address in rows 1 to 4 is stronger.
+- If an integration and a lease give different MAC addresses, kudurru uses the one from the integration.
+- For names from a reverse lookup, set [`clientNames.reversePTR`](../../docs-site/content/reference/configuration.md#clientNames.reversePTR.enabled).
 
-The block page and unblock requests identify the client by its address only
-(`internal/blockpage/policyfinder.go`): they see no inventory or lease MAC,
-hostname or client ID. For a client whose group a MAC or name selects, the
-policy shown on the block page and the groups recorded on an unblock request
-can differ from those that the DNS answer applied.
+CAUTION: On a SQLite cluster, only the node that holds a DHCP lease knows its MAC address.
+The same client can get a different policy from a different node. Use `ip` or `cidr`, or an integration.
+On Kubernetes, all nodes know the leases.
 
 ## Client inventory
 
-`GET /api/v1/inventory` and `kudurru inventory` list every device the
-inventory knows, whether or not it has sent a DNS query: the devices reported
-by inventory integrations and the bound DHCP leases of the answering node.
-`GET /api/v1/clients` is a different view built from the query log, so it
-lists only clients that queried. Reading the inventory needs `inventory.read`
-(roles auditor, operator and admin; the viewer role does not include it,
-because the inventory holds MAC addresses and device names, as with
-`dhcpleases.read`).
+The inventory shows all devices that integrations and DHCP leases report, also devices that did not send a query.
+You need the `auditor`, `operator` or `admin` role.
 
-Each device shows its source (`integration-<digest>` for an integration,
-`dhcp/<scope>` for a lease), MACs, names, tags, observation and expiry times,
-`stale` once its observation or lease has expired, and the state of each
-address:
+1. Open **Filtering** > **Inventory**.
+2. Search for a name, a MAC address or an address.
+3. Read the state of the address.
 
 | State | Meaning |
 |---|---|
-| `assigned` | Queries from the address get this device's identity |
-| `expired` | The device holds the newest claim, but the observation expired; queries get no identity from it |
-| `ambiguous` | Another device claims the address with an equally new observation (or another DHCP scope leases it to a different MAC); neither identifies queries |
-| `superseded` | `ownerSource`/`ownerId` holds a newer claim; for a lease, an inventory device's MACs win over the lease MAC |
-| `withdrawn` | The device's own source later removed the claim; the older observation is not restored |
+| `assigned` | Queries from the address get the identity of this device. |
+| `expired` | The information is too old. The device does not get its groups. |
+| `ambiguous` | Two devices claim the address. kudurru uses neither. |
+| `superseded` | A different device has a newer claim. |
+| `withdrawn` | The source removed the address from the device. |
 
 ```sh
 kudurru inventory
@@ -82,104 +51,76 @@ kudurru inventory --kind dhcp --stale false
 kudurru inventory --search 02:00:5e -o json
 ```
 
-On the complete SQLite runtime the API reads the same inventory snapshot that
-serves DNS for that request; on Kubernetes it reads the replica's shared
-inventory. DHCP leases are always the answering node's. Pages are cut by
-source and ID; filters are `source`, `kind`, `stale` and `q`.
+The DHCP leases in this list are always those of the node that answers.
 
-In the dashboard, **Filtering > Inventory** (also linked from the Clients
-page) shows the same list with these filters, the address states in words,
-and a link to the client page of every address the query log knows. A device
-from an integration links to that Integration: `GET /api/v1/integrations`
-names each incarnation's `inventorySource`, the source ID its devices carry.
-On a member of a SQLite cluster the page says that DHCP leases and lease MACs
-are the answering node's own: `GET /api/v1/inventory` answers
-`nodeLocalLeases: true` there, so operators and auditors, who cannot read
-`GET /api/v1/cluster`, get the caveat too. Sessions without `inventory.read` see that the
-view is restricted, and the page sends no request for them.
+## Set up client IDs
 
-Client IDs are optional, client-selected policy identifiers. They are **not
-passwords or authentication**. Do not use them to grant privileged DNS updates
-or API access. Use one ASCII DNS label of at most 63 characters: letters,
-numbers and interior hyphens. IDs are case-insensitive.
+A device sends a client ID as a part of the server name (DoT, DoQ) or of the path (DoH, DoH3).
+An ID has 63 letters, digits and dashes at most. It cannot start or end with a dash.
 
-For direct DoT or DoQ, configure a suffix and a certificate covering its client
-names (typically a wildcard certificate):
+CAUTION: A client ID is not a password. A device can send the ID of a different device.
 
-```yaml
-listeners:
-  dot:
-    - address: 0.0.0.0:853
-      clientIDDomain: dot.example.com
-      tls:
-        certFile: /run/secrets/dns-cert.pem
-        keyFile: /run/secrets/dns-key.pem
-  doh:
-    - address: 0.0.0.0:443
-      path: /dns-query
-      clientIDs: true
-      tls:
-        certFile: /run/secrets/dns-cert.pem
-        keyFile: /run/secrets/dns-key.pem
-```
+1. Get a certificate for the names of the clients, for example `*.dot.example.com`.
+2. Add the options to the listeners in `kudurru.yaml`:
 
-Connecting to `phone.dot.example.com` with DoT selects `phone`.
-`https://dns.example.com/dns-query/phone` selects the same ID with DoH.
-DoQ uses the same suffix option; DoH3 uses the same path option. The ordinary
-DoH path stays available without an ID. Extra or escaped path components are
-rejected. The listener settings are host-only and require restart.
+   ```yaml
+   listeners:
+     dot:
+       - address: 0.0.0.0:853
+         clientIDDomain: dot.example.com
+         tls:
+           certFile: /run/secrets/dns-cert.pem
+           keyFile: /run/secrets/dns-key.pem
+     doh:
+       - address: 0.0.0.0:443
+         path: /dns-query
+         clientIDs: true
+         tls:
+           certFile: /run/secrets/dns-cert.pem
+           keyFile: /run/secrets/dns-key.pem
+   ```
 
-```yaml
-apiVersion: kudurru.io/v1alpha1
-kind: ClientGroup
-metadata: {name: phones, namespace: default}
-spec:
-  clients:
-    - clientID: phone
-```
+3. Restart the node.
+4. Add the ID to a group in the dashboard with the kind **Client ID**, or in a file:
 
-Specific IP, MAC, CIDR or hostname matches take precedence over this group.
-Both ordinary and ID-specific DoH responses use private HTTP caching so shared
-HTTP caches cannot reuse answers across client policies.
+   ```yaml
+   apiVersion: kudurru.io/v1alpha1
+   kind: ClientGroup
+   metadata:
+     name: phones
+     namespace: default
+   spec:
+     clients:
+       - clientID: phone
+   ```
 
-## Client IDs through the dnsdist edge
+5. On the device, enter `phone.dot.example.com` for DoT or `https://dns.example.com/dns-query/phone` for DoH.
 
-When the dnsdist edge terminates TLS, kudurru cannot read the original server
-name or URL. The edge derives the ID itself, with the same rules as a kudurru
-listener, and sends it to the backend in private PROXYv2 TLV `0xE1` (D389):
+DoQ uses `clientIDDomain` and DoH3 uses `clientIDs` in the same way.
+
+### Check the result
+
+Send a query from the device. In the [query log](../guide/dashboard/query-log.md), the details show the group in **Client**.
+If the group is different, a matcher with a higher order matches the address.
+
+## Client IDs with a dnsdist edge
+
+If a dnsdist edge ends the encrypted connection, set the IDs on the edge:
 
 ```yaml
 edge:
-  proxyProtocolSecretFile: /run/secrets/proxy_secret   # required for client IDs
-  tlsDir: /run/secrets/edge-tls                         # covers *.dot.example.com
-  clientIDDomain: dot.example.com                       # DoT and DoQ: phone.dot.example.com
-  clientIDs: true                                       # DoH and DoH3: /dns-query/phone
+  proxyProtocolSecretFile: /run/secrets/proxy_secret
+  tlsDir: /run/secrets/edge-tls
+  clientIDDomain: dot.example.com
+  clientIDs: true
 ```
 
-The command-line forms are `kudurru edge run --client-id-domain dot.example.com
---client-ids`. With these settings, the same client ID selects the same client
-group and policy whether the device talks to kudurru directly or through the
-edge. Through the edge, `phone.dot.example.com` and `/dns-query/phone` select
-`phone`. A server name with more than one label before the suffix carries no
-ID. With `clientIDs` on, the edge answers HTTP 404 for every other path below
-`/dns-query`, including empty, extra and escaped components, as a kudurru
-listener does. A query that carries an ID never uses the edge's packet cache,
-because that cache does not key on the client ID.
+- The secret is necessary. kudurru accepts an ID only from a peer in `listeners.proxyProtocolFrom` that sends the secret.
+- Restart the edge after a change.
+- With `clientIDs`, the edge answers HTTP 404 for incorrect paths below `/dns-query`.
+- The edge does not cache answers to queries with an ID.
 
-kudurru accepts TLV `0xE1` only from a peer in `listeners.proxyProtocolFrom`
-that also sends the valid shared-secret TLV `0xE0`. This applies to loopback
-edges too. The edge refuses to render client IDs without
-`proxyProtocolSecretFile`. A forged TLV without the secret, or with a wrong
-one, drops the query. Ordinary HTTP forwarding headers and DNS EDNS options
-cannot set the ID. The settings are host-only and need a restart.
+## Limits
 
-Known issue: the pinned dnsdist 2.1.4 edge never answers a DoQ or DoH3
-request whose end of stream (the QUIC STREAM FIN) arrives in a separate,
-empty frame after the query data. The client waits until its own timeout and
-the query never reaches kudurru. This happens with and without client IDs.
-A client that sends the FIN together with the query is answered, and kudurru's
-own DoQ and DoH3 listeners answer both forms. Some QUIC client libraries send
-the FIN separately now and then: in our tests a Go (quic-go) client did so for
-roughly one DoH3 request in seven to one in fifteen on a fresh connection. If DoQ or DoH3 clients
-behind the edge see occasional timeouts, check whether they send the FIN on
-its own, or point them at a kudurru listener directly.
+- The block page and access requests know only the address of a client. They can show a different policy or group than the DNS answer used.
+- Some DoQ and DoH3 clients get timeouts through the dnsdist 2.1.4 edge. The edge does not answer when a client sends the end of the stream in a separate, empty frame. Connect these clients directly to a DoQ or DoH3 listener of kudurru.

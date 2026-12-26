@@ -23,7 +23,7 @@ pre-release and does not move the `latest` image tags (`prerelease: auto`).
       private half is in Infisical (not on a laptop, not in the
       repository), and a test key (`kudurru license verify`) issued with it
       is accepted by the release binary. See
-      [docs/architecture/licensing.md](../docs/architecture/licensing.md#for-the-licensor).
+      [docs/architecture/licensing.md](architecture/licensing.md#for-the-licensor).
 - [ ] The contact address in `LICENSING.md` is monitored, and a way to request
       a free personal key exists.
 - [ ] No release candidate image, chart or release made before the license

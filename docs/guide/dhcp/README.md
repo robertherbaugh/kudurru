@@ -30,9 +30,8 @@ client broadcasts to the DHCP LoadBalancer. Scope changes apply live.
 | [7. Reserve an address](reservations.md) | Keep a device at a known address |
 
 A scope describes one subnet and its address pool. Saving a scope does not start
-DHCP on a SQLite node. Activation needs a node restart.
+DHCP on a SQLite node. You must also restart the node.
 
-For a Kubernetes deployment, follow the [Kubernetes walkthrough](kubernetes/README.md).
 For several Linux nodes, see [Automatic failover](../../deploy/dhcp-failover.md).
 
 DHCPv6 is not supported. Keep IPv6 router and DNS advertisements on your router.

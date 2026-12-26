@@ -1,44 +1,50 @@
-# Trace a configuration change
+# Find who made a change
 
-**Before you start**
+The audit log records each change through the dashboard, the command line and the API.
 
-- You need the `auditor` or `admin` role and a license key.
-- You need the approximate actor, object kind or time of the change.
+**Before you start:** You need the role Auditor or Admin, and a [license key](license.md).
 
-## Find an event
+## Find a change
 
 1. Open **System** > **Audit Log**.
-2. Enter the account or program in **Actor**, if known.
-3. Select an object **Kind** to narrow the results.
-4. Select **Time order**.
-5. Click an event row to expand it.
-6. Read the action, object, result, request context and before/after documents.
+2. Enter a person or program in **Actor**, or select a **Kind** of object.
+3. Click a row to see the change. It shows the object before and after the change.
+4. Click **Load older events** to go further back.
 
 ![Audit Log with actor and kind filters, integrity verification and expandable events.](../images/access-audit.png)
 
-*Figure 1. An event records who changed an object and whether the action succeeded.*
+*Figure 1. The audit log.*
 
-Click **Load older events**, or **Load newer events** in the opposite order,
-to continue through retained history. **Refresh** retrieves current events.
-In Kubernetes, an event can take up to 30 seconds to appear on another replica.
+| Column | Meaning |
+|---|---|
+| **Actor** | The person or program |
+| **Action** | What happened, for example `policy.update` |
+| **Object** | The kind and name of the object |
+| **Result** | `success`, `denied` or an error. `denied` shows the permission that the actor did not have. |
+| **From** | The address of the request, or **Local admin socket** for `kudurru admin` |
 
-`apitoken.create` and `apitoken.delete` record token creation and revocation.
-Dashboard sign-in does not create an API token.
-A `denied` result identifies an action that lacked permission.
+`apitoken.create` and `apitoken.delete` show that somebody created or revoked a token.
+A sign-in to the dashboard does not create a token.
 
-## Verify and export
+On Kubernetes, all replicas show the same events. A new event can need 30 seconds to appear on the other replicas.
+kudurru keeps events for 400 days. The setting [`audit.retention`](../../../docs-site/content/reference/configuration.md#audit.retention) changes this.
 
-1. Click **Verify integrity**.
-2. Read the result and check time.
-3. Click **Export** to download JSON lines.
-4. Keep the export outside the kudurru database if you need an independent record.
+## Verify and download
 
-Verification checks the complete retained store, independent of the displayed filters.
-**Verification unavailable** means the check could not complete.
-An integrity failure means changed records, broken links or invalid seals.
-See the [audit reference](../admin/09-people-and-tokens.md#read-the-audit-log) for verification limits.
+- Click **Verify integrity** to find out if somebody changed the stored events. The check ignores the filters.
+- Click **Export** to download the events as JSON lines.
 
-## Check the result
+If the check fails, somebody changed or removed an event, or a signature is not valid.
+**Verification unavailable** is different: the check did not complete. Try again.
 
-You can identify the actor, action and result for the change.
-Open the exported file to confirm that it contains the events you need.
+A person with full control of the database can write a new, valid history.
+For independent proof, keep the exported files or the logs of the node in a different system.
+
+## Use the command line
+
+```sh
+kudurru audit --since 24h --actor admin
+kudurru audit verify
+```
+
+`kudurru audit verify` ends with an error if the check fails or does not complete. Use `-o json` in scripts.

@@ -1,118 +1,104 @@
-# Manage your account and API tokens
+# Manage your account and tokens
 
-**Before you start**
+Change your password, add an authenticator, end a session and make API tokens for programs.
+To manage other people, read [Users and sign-in](identity.md).
 
-- Sign in with the account that the program needs to act as.
-- You need permission to create your own tokens.
+**Before you start:** Every signed-in person can do these tasks for their own account.
 
-## Check your account
+## See your roles
 
 1. Open **System** > **Access**.
-2. Select **You & tokens**.
-3. Read **Signed in as** and your assigned roles.
-4. Click **Permissions** to inspect allowed actions.
+2. Read **Signed in as**. It shows your account and your [roles](../concepts.md#roles).
+3. Click **Permissions** to see each permission.
 
 ![Access on You and tokens with the account roles, the Authenticator and Browser sessions sections, and the token creation form.](../images/access.png)
 
-*Figure 1. Tokens use your roles or a narrower scope that you select.*
+*Figure 1. The tab You & tokens.*
 
-For a local account, use **Change password**.
-Enter the current password, the new password and its confirmation, then save.
-Changing a password signs out the account's other sessions.
+## Change your password
 
-On a node with SQLite storage, the tab has two more sections.
-**Authenticator** adds a code from an authenticator app to the sign-in of a local account.
-**Browser sessions** lists the sign-in sessions of your account and ends one of them.
-See [Use an authenticator](../admin/09-people-and-tokens.md#use-an-authenticator)
-and [See and end your browser sessions](../admin/09-people-and-tokens.md#see-and-end-your-browser-sessions).
+1. Click the key icon at the top right.
+2. Enter the **Current password**.
+3. Enter a **New password** with 8 characters or more, and enter it again in **Confirm password**.
+4. Click **Change password**.
 
-A node with Kubernetes storage offers no authenticators.
-There, **Authenticator** says so and the sign-in page has no code field.
-**Identity** also has no authenticator recovery.
-Use the second factor of your identity provider instead.
+kudurru signs out all other sessions of your account. Your API tokens continue to work.
+If you use single sign-on, change the password at your sign-in provider.
 
-## Create a token for one program
+<a id="use-an-authenticator"></a>
 
-1. Enter the program's purpose in **Description**.
-2. Select the shortest practical period in **Expires in**.
-3. Select a role in **Limit to role** if the program needs fewer permissions.
-4. Select **One zone** and the **Zone** for a zone-scoped role.
+## Use an authenticator
+
+An authenticator app shows a new code of 6 digits every 30 seconds.
+kudurru then asks for the password and the code when you sign in.
+
+This function is for local accounts on a node with SQLite storage. In a cluster, use the dashboard of the primary.
+On Kubernetes, use the second factor of your sign-in provider.
+
+1. Open **System** > **Access** and click **Set up authenticator**.
+2. Enter the **Current password** and click **Next**.
+3. Add an account in your app and enter the **Authenticator key** there.
+4. Click **Next**.
+5. Enter the **Current password again** and the code from the app in **New authenticator code**.
+6. Click **Confirm authenticator**.
+
+You have 5 minutes to complete these steps. If the app asks for values, use SHA1, 6 digits and 30 seconds.
+
+kudurru signs out all your browser sessions. Sign in again with the password and the next code.
+Your API tokens continue to work without a code.
+
+| Task | What to do |
+|---|---|
+| Change to a new telephone or app | Click **Replace authenticator**. You need codes from the old app and the new app. |
+| Stop using a code | Click **Disable authenticator**. Enter the password and a code. |
+| You lost the authenticator | Ask an administrator to [remove it](identity.md#remove-an-authenticator). If you are the only administrator, [recover on the host](../maintenance.md#recover-a-lost-authenticator). |
+
+<a id="see-and-end-your-browser-sessions"></a>
+
+## End a browser session
+
+**Browser sessions** lists the places where your account is signed in. A node with Kubernetes storage does not have this list.
+
+1. Find the session. **Current session** is the browser that you use now.
+2. Click the button in the column **Actions**. In a narrow window, scroll the table to the right.
+3. Make sure that the dialog shows the correct session.
+4. Click **Revoke selected session**.
+
+A session also ends after 30 minutes without activity, and always after 12 hours.
+The settings [`auth.session.idleTimeout`](../../../docs-site/content/reference/configuration.md#auth.session.idleTimeout) and `auth.session.lifetime` change these times.
+
+<a id="api-tokens"></a>
+
+## Make an API token
+
+A token lets a program use the API without a password. It has your roles, or fewer.
+
+1. Open **System** > **Access**.
+2. Enter the purpose in **Description**, for example `home-assistant`.
+3. Select the shortest practical time in **Expires in**.
+4. If the program needs fewer permissions, select **Limit to role**. In **For**, you can select one zone or a zone group.
 5. Click **Create token**.
-6. Copy the token into the program's secret configuration.
+6. Copy the token into the configuration of the program.
 
-CAUTION: The token appears only once. Treat it as a password.
-If you lose it, revoke it and create another token.
+![The tab You and tokens after a token was made. A green message says that the token was created and gives the token text. The table shows the new token.](../images/access-token-created.png)
 
-Programs send `Authorization: Bearer <token>` to the API.
-Use one token per program so you can revoke access independently.
-Click **Revoke** in its row when the program no longer needs access.
-Use [Identity](identity.md) to manage users, service accounts and their tokens, role bindings and sign-in providers.
+*Figure 2. The page shows the token one time.*
+
+CAUTION: A token is a password. kudurru does not show it again. If you lose it, revoke it and make a new token.
+
+Programs send the token in the header `Authorization: Bearer <token>`.
+Use one token for each program. To stop a program, click **Revoke** in the row of its token.
+For a program that must not depend on your account, use a [service account](identity.md#service-accounts).
 
 ## Check the result
 
-The program can perform its intended operation with the token.
-Confirm its scope with a permitted read request before enabling automated changes.
-After revocation, requests with that token fail authentication.
+Sign in again in a private browser window, or start the program with its new token.
+After you revoke a token, the program gets the error `401`.
 
-### External accounts
+<a id="command-line-sign-in"></a>
+<a id="external-accounts"></a>
 
-On servers with the complete SQLite authentication runtime, the Identity tab
-lists persisted external accounts separately from local users. The account's
-provider, subject and independent UID distinguish it from other users with the
-same display name. Reading requires `users.read`; changes require `users.write`.
+## Related tasks
 
-- **Disable account** prevents authentication and revokes that account's Kudurru
-  sessions and personal tokens.
-- **Enable account** permits a new login under the current provider and role
-  policy. Previously revoked credentials remain invalid.
-- **Log out everywhere** revokes the account's Kudurru sessions and personal
-  tokens without disabling it. Identity-provider sessions remain unchanged.
-
-Review the exact account in the confirmation dialog. A conflict means its
-reviewed revision changed; refresh and review again. After an uncertain network
-result, refresh before choosing another action. The dashboard never retries the
-mutation automatically. A successful command can come before its published
-read snapshot; refresh to observe the new revision.
-
-The equivalent CLI commands return UID and revision explicitly:
-
-```sh
-kudurru iam external-users list
-kudurru iam external-users get ACCOUNT_NAME
-kudurru iam external-users disable ACCOUNT_NAME --uid REVIEWED_UID --revision REVIEWED_REVISION
-kudurru iam external-users enable ACCOUNT_NAME --uid REVIEWED_UID --revision REVIEWED_REVISION
-kudurru iam external-users logout ACCOUNT_NAME --uid REVIEWED_UID --revision REVIEWED_REVISION
-```
-
-Use a fresh reviewed revision for each action. `list` returns one bounded page;
-pass its `continue` value with `--continue` for the next page. If the inventory
-changes between pages, restart the read. Unsupported runtimes report that
-external account administration is unavailable.
-
-### Command-line sign-in
-
-For OIDC browser sign-in, register a separate public client with S256 PKCE and
-set its explicit `cliClientID` on the provider. Register both loopback redirects,
-`http://127.0.0.1:8000/callback` and `http://127.0.0.1:18000/callback`, then run:
-
-```sh
-kudurru login --server https://dns.example --provider corp
-```
-
-The CLI opens the browser and saves the original provider ID token in the normal
-credential store. The token retains its original expiry; sign in again when it
-expires. No refresh token, Kudurru personal token or browser session is issued
-by this public-client flow. Existing local-password and explicit API-token login
-remain available.
-
-On a host without a browser, use `--device` if the provider advertises RFC 8628
-public-client support. Follow the displayed verification URI and enter the
-user code on another device. The CLI polls within the original grant deadline
-and stops on cancellation, expiry or refusal. It does not create a replacement
-grant automatically.
-
-Both flows require verified HTTPS for the API and provider. Use `--ca-file` for
-private API trust and `--oidc-ca-file` for private provider trust; the browser must
-also trust the provider certificate. Providers without the required advertised
-capability are explicitly unavailable for that flow. The complete SQLite runtime
-supports these public-client routes; direct Kubernetes transport does not.
+- [Sign in with the command line](../command-line.md#connect-to-a-server), also in a browser or with a device code
+- [Manage accounts from single sign-on](identity.md#external-accounts)

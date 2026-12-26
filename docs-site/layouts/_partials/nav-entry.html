@@ -1,0 +1,10 @@
+{{- /*
+  Where the page is in the navigation: {tab, group, label, page}, from its own
+  entry or from the nearest section above it. An empty dict for the home page.
+*/ -}}
+{{- $pages := partialCached "nav-index.html" "nav-index" -}}
+{{- $found := index $pages .Path -}}
+{{- range .Ancestors -}}
+  {{- if not $found }}{{ $found = index $pages .Path }}{{ end -}}
+{{- end -}}
+{{- return ($found | default dict) -}}

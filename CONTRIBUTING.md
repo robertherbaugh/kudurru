@@ -1,6 +1,6 @@
 # Contributing to kudurru
 
-Thank you for helping build kudurru. This file covers the rules that are easy to get wrong; how the code fits together is in the [architecture tour](docs/architecture/README.md), and the design and its decision log are in the [design record](dev-docs/design-record.md).
+Thank you for helping build kudurru. This file covers the rules that are easy to get wrong; how the code fits together is in the [architecture notes](dev-docs/architecture/README.md), and the design and its decision log are in the [design record](dev-docs/design-record.md).
 
 ## Licensing rule (read this first)
 
