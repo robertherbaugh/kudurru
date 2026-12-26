@@ -106,12 +106,13 @@ export async function renewalTarget(q: Queryable, email: string): Promise<Renewa
  * The terms approving at `now` signs by default: a renewal of `renews`
  * (its nodes kept, PERSONAL_TERM_DAYS after the later of today and its
  * expiry), or a new personal key (PERSONAL_MAX_NODES, today +
- * PERSONAL_TERM_DAYS). A personal key always grants every feature.
+ * PERSONAL_TERM_DAYS). A personal key always grants every feature and
+ * PERSONAL_DEVICES managed devices, and names neither.
  */
-export function approvalTerms(renews: Pick<RenewalTarget, 'expiresOn' | 'nodes'> | null, now: Date): { plan: 'personal'; nodes: number; features: null; expiresOn: ExpiresOn } {
+export function approvalTerms(renews: Pick<RenewalTarget, 'expiresOn' | 'nodes'> | null, now: Date): { plan: 'personal'; nodes: number; devices: null; features: null; expiresOn: ExpiresOn } {
   return renews
-    ? { plan: 'personal', nodes: renews.nodes, features: null, expiresOn: personalRenewalExpiresOn(renews.expiresOn, now) }
-    : { plan: 'personal', nodes: PERSONAL_MAX_NODES, features: null, expiresOn: personalExpiresOn(now) };
+    ? { plan: 'personal', nodes: renews.nodes, devices: null, features: null, expiresOn: personalRenewalExpiresOn(renews.expiresOn, now) }
+    : { plan: 'personal', nodes: PERSONAL_MAX_NODES, devices: null, features: null, expiresOn: personalExpiresOn(now) };
 }
 
 /**

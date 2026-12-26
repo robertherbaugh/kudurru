@@ -107,7 +107,7 @@ describeDb('the one-click approval link', () => {
         attestation: { at: preview.body.request.attestation.at, statement: ATTESTATION_STATEMENT },
       },
       renews: null,
-      terms: { plan: 'personal', nodes: 3, features: null, expiresOn: addDays(todayUtc(), 365) },
+      terms: { plan: 'personal', nodes: 3, devices: null, features: null, expiresOn: addDays(todayUtc(), 365) },
       status: 'open',
       decidedBy: null,
       expired: false,
@@ -385,7 +385,7 @@ describeDb('the one-click approval link', () => {
     const token = linkFor(app, 'admin@example.org', second);
     const preview = await callJson(app, 'approvalPreview', { body: { token } });
     expect(preview.body.renews).toEqual({ licenseId: id, expiresOn: soon });
-    expect(preview.body.terms).toEqual({ plan: 'personal', nodes: 1, features: null, expiresOn: addDays(soon, 365) });
+    expect(preview.body.terms).toEqual({ plan: 'personal', nodes: 1, devices: null, features: null, expiresOn: addDays(soon, 365) });
     app.mailer.clear();
     const res = await callJson(app, 'approvalDecide', { body: { token, decision: 'approve' } });
     expect(res.body).toEqual({ status: 'approved', licenseId: id, outcome: 'renewed' });

@@ -9,7 +9,8 @@
 // link and the note reaches the requester; a business request from the
 // form reaches the Requests page and both mailboxes, and a license admin
 // issues a license from it; another becomes an Order Form that its contact
-// accepts, the licensor countersigns and a license is issued from; the
+// accepts, the licensor countersigns and a license is issued from; one with
+// managed devices waits as a draft for their fee and their terms; the
 // superadmin sees users, the audit trail and the system page, and deletes a
 // user. Every key the portal hands out is
 // judged by the node's own code (internal/license via nodestatus.go).
@@ -146,11 +147,15 @@ test('a license admin issues a business license with a feature subset', async ({
   await wizard.getByRole('radio', { name: /Only these features/ }).check();
   await wizard.getByRole('checkbox', { name: 'Single sign-on' }).check();
   await wizard.getByRole('checkbox', { name: 'High-availability edge' }).check();
+  // The number puts its feature into the list.
+  await wizard.getByRole('spinbutton', { name: 'Managed devices' }).fill('40');
+  await expect(wizard.getByRole('checkbox', { name: 'Managed devices' })).toBeChecked();
   await wizard.getByRole('button', { name: 'Next' }).click();
   await wizard.getByRole('textbox', { name: 'Agreement reference' }).fill(`AGR-${run}`);
   await wizard.getByRole('button', { name: 'Next' }).click();
 
   await expect(wizard.getByText('Keeps working until (UTC)')).toBeVisible();
+  await expect(wizard.getByText('Up to 40', { exact: true })).toBeVisible();
   await shot(page, '02-issue-review');
   await wizard.getByRole('button', { name: 'Sign and issue' }).click();
 
@@ -163,8 +168,8 @@ test('a license admin issues a business license with a feature subset', async ({
   const detail = (await (await page.request.get(`/api/v1/licenses/${licenseId}`)).json()) as { currentKey: { token: string }; expiresOn: string };
   const node = nodeStatus(detail.currentKey.token);
   if (node) {
-    expect(node).toMatchObject({ state: 'active', plan: 'business', licensee: company, id: licenseId, nodes: 5, expires: detail.expiresOn });
-    expect([...node.features].sort()).toEqual(['edge', 'oidc']);
+    expect(node).toMatchObject({ state: 'active', plan: 'business', licensee: company, id: licenseId, nodes: 5, devices: 40, expires: detail.expiresOn });
+    expect([...node.features].sort()).toEqual(['devices', 'edge', 'oidc']);
   }
 
   // Give the customer access: an invite link, mailed.
@@ -213,7 +218,7 @@ test('the customer accepts the invite, sees the key and asks for a free personal
   await approveFromMail(browser, request, '06-approve-portal-request');
   const mail = await waitForKeyMail(request.email);
   const node = nodeStatus(mail.key.trim());
-  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, features: expect.arrayContaining(['oidc', 'rbac']) });
+  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, devices: 100, features: expect.arrayContaining(['oidc', 'rbac']) });
 });
 
 /**
@@ -269,7 +274,7 @@ test('the kudurru.io form: a cross-origin request, a confirmation link, an admin
   // No portal account yet: the key mail brings the invite link.
   expect(keyMail.text).toMatch(/\/invites\/[A-Za-z0-9_-]{43}/);
   const node = nodeStatus(keyMail.key.trim());
-  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3 });
+  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, devices: 100 });
 });
 
 test('a license admin rejects a request from the approval mail, and the requester gets the note', async ({ browser }) => {
@@ -294,12 +299,13 @@ test('a license admin rejects a request from the approval mail, and the requeste
 });
 
 test('the kudurru.io form: a business request, mail to the requester and the admins, a license issued from it', async ({ page, browser }) => {
-  const request = { name: 'Ada Admin', email: `business-${run}@example.net`, company: `Business Co ${run}`, edition: 'enterprise', nodes: 12, details: 'OIDC and edge nodes.' };
+  const request = { name: 'Ada Admin', email: `business-${run}@example.net`, company: `Business Co ${run}`, edition: 'enterprise', nodes: 12, devices: 40, details: 'OIDC and edge nodes.' };
   const answer = await postFromForm(page, '/api/v1/public/business-requests', { ...request, website: '' });
   expect(answer).toEqual({ status: 202, body: { status: 'sent' } });
 
   const received = await waitForMail(request.email, exactly('We have your kudurru business license request'));
   expect(received.text).toContain('Enterprise');
+  expect(received.text).toContain('Devices:    40');
   expect(received.text).not.toContain(request.company);
   const notice = await waitForMail(ADMIN_NOTIFY, exactly(`Business license request from ${request.company}`));
   expect(notice.text).toContain('/requests?tab=business');
@@ -315,7 +321,7 @@ test('the kudurru.io form: a business request, mail to the requester and the adm
     await wizard.getByRole('button', { name: 'Next' }).click();
     await expect(wizard.getByRole('heading', { level: 3, name: step })).toBeVisible();
   }
-  await expect(wizard.getByText(`${request.company} (${request.email}): Enterprise, 12 nodes.`, { exact: false })).toBeVisible();
+  await expect(wizard.getByText(`${request.company} (${request.email}): Enterprise, 12 nodes, 40 managed devices.`, { exact: false })).toBeVisible();
   await wizard.getByRole('button', { name: 'Sign and issue' }).click();
   await admin.waitForURL(/\/licenses\/lic_/);
   await admin.goto('/requests?tab=business&status=issued');
@@ -420,6 +426,56 @@ test('an Order Form: drafted from a business request, accepted by its contact, c
   await admin.goto('/requests?tab=business&status=issued');
   await expect(admin.getByText(orderCompany).first()).toBeVisible();
   await customer.context().close();
+  await admin.context().close();
+});
+
+/** What a license admin might type into a fee field. It stands for no price. */
+const SAMPLE_AMOUNT = '1.23';
+
+test('an Order Form with managed devices: drafted without a fee, the fee typed, and not sent while their terms are not published', async ({ browser }) => {
+  const admin = await asUser(browser, 'admin@example.org');
+  await admin.goto('/orders');
+  await admin.getByRole('button', { name: 'New Order Form' }).click();
+  const wizard = admin.getByRole('dialog');
+  await wizard.getByRole('radio', { name: /New organization/ }).check();
+  await wizard.getByRole('textbox', { name: 'Organization name' }).fill(`Fleet Co ${run}`);
+  await wizard.getByRole('textbox', { name: 'Contact email' }).fill(`fleet-${run}@example.net`);
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('textbox', { name: 'Licensor address and billing contact' }).fill('1 Main Street, Springfield');
+  await wizard.getByRole('textbox', { name: 'Customer address' }).fill('Hauptstrasse 1, 10115 Berlin');
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('radio', { name: /^Enterprise/ }).check();
+  await wizard.getByRole('spinbutton', { name: 'Licensed Devices' }).fill('40');
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  // No list price, no placeholder: the field starts empty and the draft can wait for it.
+  const fee = wizard.getByRole('textbox', { name: 'Device fee' });
+  await expect(fee).toHaveValue('');
+  expect(await fee.getAttribute('placeholder')).toBeNull();
+  await shot(admin, '19-order-form-device-fee');
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('textbox', { name: 'Governing law and venue' }).fill('Delaware, USA');
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await expect(wizard.getByText('Device fee, Published device terms')).toBeVisible();
+  await wizard.getByRole('button', { name: 'Create draft' }).click();
+  await admin.waitForURL(/\/orders\/ord_/);
+
+  const gaps = admin.getByTestId('order-form-gaps');
+  await expect(gaps.getByText('Device fee')).toBeVisible();
+  await admin.getByRole('button', { name: 'Edit Term and fees' }).click();
+  await admin.getByRole('textbox', { name: 'Device fee' }).fill(SAMPLE_AMOUNT);
+  await admin.getByRole('button', { name: 'Use the price list' }).click();
+  await admin.getByRole('button', { name: 'Save Term and fees' }).click();
+  await expect(gaps.getByText('Device fee')).toHaveCount(0);
+  await expect(gaps.getByText('The device terms are not published yet, so a form with managed devices cannot be sent.')).toBeVisible();
+  await expect(admin.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await shot(admin, '20-order-form-device-terms');
+
+  // The server refuses it as the page says.
+  const id = decodeURIComponent(admin.url().split('/orders/')[1]!);
+  const me = (await (await admin.request.get('/api/v1/auth/me')).json()) as { csrf: string };
+  const refused = await admin.request.post(`/api/v1/order-forms/${id}/send`, { headers: { 'X-Kudurru-CSRF': me.csrf, Origin: new URL(admin.url()).origin } });
+  expect(refused.status()).toBe(400);
+  expect(((await refused.json()) as { error: { fields: string[] } }).error.fields).toEqual(['terms.devices']);
   await admin.context().close();
 });
 

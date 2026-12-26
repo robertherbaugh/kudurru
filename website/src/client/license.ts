@@ -26,6 +26,8 @@ export interface Fields {
   company: string;
   // Business only: a personal key always covers the personal maximum.
   nodes: string;
+  // Business only, optional: laptops and desktops to manage. Empty sends no answer; 0 is one.
+  devices: string;
   edition: CommercialEdition;
   noncommercial: boolean;
   // The honeypot: a person leaves it empty.
@@ -34,7 +36,7 @@ export interface Fields {
 
 // The limits are the license server's (POST /api/v1/public/key-requests and
 // /api/v1/public/business-requests).
-export const LIMITS = { name: 200, email: 254, company: 160, personalUse: 1000, businessDetails: 1500, maxNodes: 10000 };
+export const LIMITS = { name: 200, email: 254, company: 160, personalUse: 1000, businessDetails: 1500, maxNodes: 10000, maxDevices: 100000 };
 export const PERSONAL_NODES = 3;
 // The paths of the server's public form endpoints, below its origin.
 export const REQUEST_PATH = "/api/v1/public/key-requests";
@@ -62,6 +64,8 @@ export function validate(f: Fields): string[] {
     else if (f.company.trim().length > LIMITS.company) out.push(`The business name is longer than ${LIMITS.company} characters.`);
     const nodes = Number(f.nodes);
     if (!f.nodes.trim() || !Number.isInteger(nodes) || nodes < 1 || nodes > LIMITS.maxNodes) out.push("Enter the number of nodes, a whole number of 1 or more.");
+    const devices = Number(f.devices);
+    if (f.devices.trim() && (!Number.isInteger(devices) || devices < 0 || devices > LIMITS.maxDevices)) out.push(`Enter how many laptops and desktops to manage, a whole number up to ${LIMITS.maxDevices}, or leave it empty.`);
     if (use.length > LIMITS.businessDetails) out.push(`The details are longer than ${LIMITS.businessDetails} characters.`);
   }
   return out;
@@ -73,7 +77,7 @@ export function personalPayload(f: Fields): Record<string, unknown> {
   return { name: f.name.trim(), email: f.email.trim(), use: f.use.trim(), noncommercial: f.noncommercial, website: f.website };
 }
 
-/** The JSON a business request sends to the license server (its contract: name, email, company, edition, nodes, details, website). */
+/** The JSON a business request sends to the license server (its contract: name, email, company, edition, nodes, devices when answered, details, website). */
 export function businessPayload(f: Fields): Record<string, unknown> {
   return {
     name: f.name.trim(),
@@ -81,6 +85,7 @@ export function businessPayload(f: Fields): Record<string, unknown> {
     company: f.company.trim(),
     edition: f.edition,
     nodes: Number(f.nodes),
+    ...(f.devices.trim() ? { devices: Number(f.devices) } : {}),
     details: f.use.trim(),
     website: f.website,
   };
@@ -104,6 +109,7 @@ export function businessBody(f: Fields): string {
     `Email: ${f.email.trim()}`,
     `Edition: ${COMMERCIAL_PLANS[f.edition].name}`,
     `Nodes: ${Number(f.nodes)}`,
+    ...(f.devices.trim() ? [`Devices: ${Number(f.devices)}`] : []),
   ];
   const details = f.use.trim();
   if (details) lines.push("", "Details:", details);
@@ -130,6 +136,7 @@ const FIELD_LABEL: Record<string, string> = {
   company: "the business name",
   edition: "the edition",
   nodes: "the number of nodes",
+  devices: "the number of laptops and desktops",
   details: "the details",
 };
 
@@ -184,6 +191,15 @@ async function send(endpoint: string, payload: Record<string, unknown>, sent: st
 
 // --- the page --------------------------------------------------------------
 
+/**
+ * What a number field holds. The browser reports "" for text that is no
+ * number ("40-50"), which an optional field would take for no answer: that
+ * text is on the screen, so it has to be refused and not left out.
+ */
+export function numberText(input: { value: string; validity?: { badInput: boolean } } | null): string {
+  return input?.validity?.badInput ? "not a number" : (input?.value ?? "");
+}
+
 function read(form: HTMLFormElement): Fields {
   const get = (n: string) => (form.elements.namedItem(n) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null)?.value ?? "";
   const kind = (form.querySelector<HTMLInputElement>('input[name="kind"]:checked')?.value ?? "personal") as Kind;
@@ -194,7 +210,8 @@ function read(form: HTMLFormElement): Fields {
     email: get("email"),
     use: panel(kind, "use"),
     company: get("company"),
-    nodes: get("business-nodes"),
+    nodes: numberText(form.elements.namedItem("business-nodes") as HTMLInputElement | null),
+    devices: numberText(form.elements.namedItem("business-devices") as HTMLInputElement | null),
     edition: get("edition") as CommercialEdition,
     noncommercial: (form.elements.namedItem("noncommercial") as HTMLInputElement | null)?.checked ?? false,
     website: get("website"),

@@ -14,12 +14,12 @@ import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
 import { useState, type ReactNode } from 'react';
 import type { PersonalRequestResult } from '@shared/api';
-import { ATTESTATION_STATEMENT, LICENSE_PAGE_URL, NONCOMMERCIAL_LICENSE_URL, PERSONAL_MAX_NODES, PERSONAL_TERM_DAYS } from '@shared/catalog';
+import { ATTESTATION_STATEMENT, LICENSE_PAGE_URL, NONCOMMERCIAL_LICENSE_URL, PERSONAL_TERM_DAYS } from '@shared/catalog';
 import { ApiError } from '../api/client';
 import { useMe } from '../api/context';
 import { useFieldErrors } from '../api/fieldErrors';
 import { useCatalog, useRouteMutation } from '../api/hooks';
-import { outcomeWords } from '../lib/words';
+import { outcomeWords, PERSONAL_COVERS } from '../lib/words';
 import { DialogForm, FormDialog } from '../ui/components/FormDialog';
 import { CheckboxField, TextAreaField, TextField } from '../ui/fields/TextField';
 
@@ -77,7 +77,7 @@ function PersonalRequestForm({ onClose }: { onClose: () => void }) {
       </>
     }>
       <Text as="p">
-        A free personal key covers up to {PERSONAL_MAX_NODES} nodes and all features available to Personal for {PERSONAL_TERM_DAYS} days, for non-commercial use: a home, a homelab, study, a charity or a school.{' '}
+        A free personal key covers up to {PERSONAL_COVERS}, with all features available to Personal, for {PERSONAL_TERM_DAYS} days, for non-commercial use: a home, a homelab, study, a charity or a school.{' '}
         {catalog.data?.approvalRequired === false ? 'We mail it' : 'A license admin approves each request; then we mail the key'} to {me.user.email ?? 'your verified address'} and show it here.
       </Text>
       {!verified || (m.error instanceof ApiError && m.error.key === 'email_unverified') ? (

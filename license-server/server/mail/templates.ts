@@ -25,6 +25,8 @@ import {
   BUSINESS_CONTACT,
   BUSINESS_EDITIONS,
   CONFIRM_TTL_HOURS,
+  DASHBOARD_KEY_HINT,
+  devicesInWords,
   featureLabel,
   INVITE_TTL_DAYS,
   KEY_IS_NOT_A_LICENSE,
@@ -32,6 +34,7 @@ import {
   NONCOMMERCIAL_LICENSE_URL,
   OFFLINE_NOTE,
   planLabel,
+  type Plan,
 } from '../../shared/catalog';
 import { editionLabel, feesInWords, modulesInWords, orderFormFileName } from '../../shared/orderForms';
 import type { MailAttachment, MailMessage } from './types';
@@ -121,8 +124,10 @@ export interface KeyMail {
   license: {
     id: string;
     licensee: string;
-    plan: string;
+    plan: Plan;
     nodes: number;
+    /** The device number; null for none (always for a personal key). */
+    devices: number | null;
     /** null: every feature, including ones added later. */
     features: readonly string[] | null;
     /** The current key's expiry ('YYYY-MM-DD', UTC). */
@@ -163,7 +168,7 @@ export function installHints(): string {
     '',
     ...KEY_SOURCES.map((s) => `  ${s}`),
     '',
-    'A key file (KUDURRU_LICENSE_KEY_FILE or license.key in the data directory) is read again within a minute. The --license-key flag and the KUDURRU_LICENSE_KEY variable are read only when the node starts: restart it after changing them (for example kubectl rollout restart or docker compose up -d). Then check that `kudurru license status` shows the new expiry date.',
+    `A key file (KUDURRU_LICENSE_KEY_FILE or license.key in the data directory) is read again within a minute. The --license-key flag and the KUDURRU_LICENSE_KEY variable are read only when the node starts: restart it after changing them (for example kubectl rollout restart or docker compose up -d). ${DASHBOARD_KEY_HINT} Then check that \`kudurru license status\` shows the new expiry date.`,
   ].join('\n');
 }
 
@@ -171,11 +176,13 @@ export function installHints(): string {
 export function keyMail(m: KeyMail): MailMessage {
   const l = m.license;
   const features = l.features === null ? ALL_FEATURES_LABEL : l.features.map(featureLabel).join(', ');
+  const devices = devicesInWords({ plan: l.plan, devices: l.devices, features: l.features });
   const facts = [
     `License ID:  ${l.id}`,
     `Licensee:    ${l.licensee}`,
     `Plan:        ${planLabel(l.plan)}`,
     `Nodes:       ${l.nodes}`,
+    `Devices:     ${devices}`,
     `Features:    ${features}`,
     `Expires:     ${l.expiresOn} (UTC)`,
   ].join('\n');
@@ -207,7 +214,7 @@ export function keyMail(m: KeyMail): MailMessage {
     details: [{
       text: facts,
       heading: 'Your license',
-      rows: [['License ID', l.id], ['Licensee', l.licensee], ['Plan', planLabel(l.plan)], ['Nodes', String(l.nodes)], ['Features', features], ['Expires', `${l.expiresOn} (UTC)`]],
+      rows: [['License ID', l.id], ['Licensee', l.licensee], ['Plan', planLabel(l.plan)], ['Nodes', String(l.nodes)], ['Devices', devices], ['Features', features], ['Expires', `${l.expiresOn} (UTC)`]],
     }],
     action: { label: m.inviteUrl ? 'Access your licenses' : 'View your licenses', url: m.inviteUrl || `${m.publicUrl}/my/licenses` },
   });
@@ -273,8 +280,8 @@ export interface ReviewNeededMail {
   /** The person's active personal license that approving renews, or null for a new key. */
   renews: { licenseId: string; expiresOn: string } | null;
   /**
-   * What approving signs: a personal key for this many nodes, every
-   * feature, until this day (UTC) when approved by holdsUntil (null: when
+   * What approving signs: a personal key for this many nodes, with the
+   * devices every personal key covers, every feature, until this day (UTC) when approved by holdsUntil (null: when
    * approved today; approval later moves the expiry).
    */
   terms: { nodes: number; expiresOn: string; holdsUntil: string | null };
@@ -282,6 +289,9 @@ export interface ReviewNeededMail {
   approveUrl: string | null;
   publicUrl: string;
 }
+
+/** The devices of every personal key, which carries no number for them. */
+const PERSONAL_DEVICES_IN_WORDS = devicesInWords({ plan: 'personal', devices: null, features: null });
 
 /** To one approver: a personal request waits for approval, with the details and (when allowed) a one-click approve link. */
 export function reviewNeededMail(m: ReviewNeededMail): MailMessage {
@@ -306,6 +316,7 @@ export function reviewNeededMail(m: ReviewNeededMail): MailMessage {
     m.renews ? 'Approving renews the key with these terms:' : 'Approving signs this key:',
     `Plan:       ${planLabel('personal')}`,
     `Nodes:      ${m.terms.nodes}`,
+    `Devices:    ${PERSONAL_DEVICES_IN_WORDS}`,
     `Features:   ${ALL_FEATURES_LABEL}`,
     `Expires:    ${m.terms.expiresOn} (UTC) if approved ${m.terms.holdsUntil ? `by ${m.terms.holdsUntil}` : 'today'}`,
   ].join('\n');
@@ -345,7 +356,7 @@ export function reviewNeededMail(m: ReviewNeededMail): MailMessage {
     }, {
       text: terms,
       heading: m.renews ? 'Approving renews the key with these terms' : 'Approving signs this key',
-      rows: [['Plan', planLabel('personal')], ['Nodes', String(m.terms.nodes)], ['Features', ALL_FEATURES_LABEL], ['Expires', `${m.terms.expiresOn} (UTC) if approved ${m.terms.holdsUntil ? `by ${m.terms.holdsUntil}` : 'today'}`]],
+      rows: [['Plan', planLabel('personal')], ['Nodes', String(m.terms.nodes)], ['Devices', PERSONAL_DEVICES_IN_WORDS], ['Features', ALL_FEATURES_LABEL], ['Expires', `${m.terms.expiresOn} (UTC) if approved ${m.terms.holdsUntil ? `by ${m.terms.holdsUntil}` : 'today'}`]],
     }],
     action: { label: m.approveUrl ? 'Review this request' : 'Open requests in the portal', url: m.approveUrl || `${m.publicUrl}/requests` },
   });
@@ -388,6 +399,8 @@ export interface BusinessRequestFacts {
   company: string;
   edition: BusinessEdition;
   nodes: number;
+  /** Managed devices they asked about; null when the form left it empty. */
+  devices: number | null;
   /** '' when the form left it empty. */
   details: string;
 }
@@ -395,8 +408,8 @@ export interface BusinessRequestFacts {
 /**
  * The facts paragraph of a business request mail and its HTML rows. The
  * approver copy has every field and the request ID. The requester copy has
- * only the edition (a closed set) and the node count (a number): the address
- * is not confirmed, so mail to it never repeats text the submitter wrote,
+ * only the edition (a closed set), the node count and the device count
+ * (numbers the server checked): the address is not confirmed, so mail to it never repeats text the submitter wrote,
  * which would let anyone send a third party their own words from the portal.
  */
 function businessFacts(r: BusinessRequestFacts, audience: 'requester' | 'approver'): { text: string; rows: [string, string][] } {
@@ -406,6 +419,7 @@ function businessFacts(r: BusinessRequestFacts, audience: 'requester' | 'approve
       : []),
     ['Edition', BUSINESS_EDITIONS[r.edition].label],
     ['Nodes', String(r.nodes)],
+    ...(r.devices === null ? [] : [['Devices', String(r.devices)]] as [string, string][]),
   ];
   return { text: rows.map(([k, v]) => `${`${k}:`.padEnd(12)}${v}`).join('\n'), rows };
 }
@@ -419,7 +433,7 @@ export interface BusinessReceivedMail {
 /**
  * To the requester: we have the business request and reply by email. The
  * address is not confirmed (no link to follow), so the mail is fixed text
- * plus the edition and node count, and invites a reply, nothing more.
+ * plus the edition and the counts, and invites a reply, nothing more.
  */
 export function businessReceivedMail(m: BusinessReceivedMail): MailMessage {
   const facts = businessFacts(m.request, 'requester');
@@ -495,6 +509,8 @@ function orderFacts(f: OrderFormFacts): { text: string; rows: [string, string][]
     ['Plan', editionLabel(t.edition)],
     ['Modules', modulesInWords(t).replace(/`/g, '')],
     ['Nodes', String(t.nodes)],
+    // modulesInWords of all modules points to the number, so it is there then even when it is none.
+    ...(t.devices > 0 || t.modules === 'all' ? [['Devices', t.devices === 0 ? 'None' : String(t.devices)]] as [string, string][] : []),
     ['Term', `${t.subscriptionStart} to ${t.subscriptionEnd} (UTC)`],
     ['Fees', feesInWords(t)],
   ];

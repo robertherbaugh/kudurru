@@ -11,7 +11,7 @@ import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { Copy, Download } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { KEY_IS_NOT_A_LICENSE, KEY_SOURCES, NONCOMMERCIAL_LICENSE_URL, type Plan } from '@shared/catalog';
+import { DASHBOARD_KEY_HINT, KEY_IS_NOT_A_LICENSE, KEY_SOURCES, NONCOMMERCIAL_LICENSE_URL, type Plan } from '@shared/catalog';
 import { utcDay } from '../lib/dates';
 import { useNotify } from '../ui/components/Feedback';
 import { Panel } from '../ui/components/layout/Page';
@@ -93,6 +93,7 @@ export function InstallPanel({ expiresOn }: { expiresOn: string }) {
         <Text type="code">--license-key</Text> and <Text type="code">KUDURRU_LICENSE_KEY</Text> are read once at start, so restart after changing them: with Helm <Text type="code">kubectl rollout restart</Text>, with Compose{' '}
         <Text type="code">docker compose up -d</Text>.
       </Text>
+      <Text as="p">{DASHBOARD_KEY_HINT}</Text>
       <Text as="p">
         Then check that <Text type="code">kudurru license status</Text> shows the new expiry date, {utcDay(expiresOn)}.
       </Text>

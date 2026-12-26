@@ -1,11 +1,11 @@
 // shared/catalog.ts against the Go code the nodes run (design spec §10
 // "catalog drift"): internal/license/license.go's Plan constants, its
-// Features() list, Grace and Issuer must match the portal's catalog, so the
+// Features() list, Grace, Issuer and PersonalDevices must match the portal's catalog, so the
 // portal never offers a plan a node refuses or forgets a feature.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FEATURES, GRACE_DAYS, GRACE_SECONDS, ISSUER, PLANS } from '../../shared/catalog';
+import { FEATURES, GRACE_DAYS, GRACE_SECONDS, ISSUER, PERSONAL_DEVICES, PLANS } from '../../shared/catalog';
 
 const LICENSE_GO = join(import.meta.dir, '..', '..', '..', 'internal', 'license', 'license.go');
 const source = readFileSync(LICENSE_GO, 'utf8');
@@ -51,6 +51,12 @@ describe('catalog drift (internal/license/license.go)', () => {
     expect(grace).not.toBeNull();
     expect(Number(grace![1])).toBe(GRACE_DAYS);
     expect(GRACE_SECONDS).toBe(GRACE_DAYS * 86_400);
+  });
+
+  test('PersonalDevices is PERSONAL_DEVICES', () => {
+    const personal = /^const PersonalDevices = (\d+)$/m.exec(source);
+    expect(personal).not.toBeNull();
+    expect(Number(personal![1])).toBe(PERSONAL_DEVICES);
   });
 
   test('Issuer is ISSUER', () => {

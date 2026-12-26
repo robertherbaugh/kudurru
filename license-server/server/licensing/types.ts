@@ -12,8 +12,9 @@ import type { Feature, Plan } from '../../shared/catalog';
  * The signed payload of a key, exactly internal/license.Claims. The JSON
  * is written in Go's struct order with no whitespace:
  *
- *   jti, iss, sub, plan, nodes, features (omitted when absent), iat,
- *   nbf (omitted when 0; the portal never sets it), exp
+ *   jti, iss, sub, plan, nodes, devices (omitted when absent), features
+ *   (omitted when absent), iat, nbf (omitted when 0; the portal never sets
+ *   it), exp
  *
  * with Go's HTML-safe escaping: < > & U+2028 U+2029 are written as
  * \u003c \u003e \u0026 \u2028 \u2029. Times are whole Unix seconds; exp > iat.
@@ -28,6 +29,12 @@ export interface Claims {
   plan: Plan;
   /** At least 1. */
   nodes: number;
+  /**
+   * The device number, 1 or more. Absent: the key names none, which means
+   * PERSONAL_DEVICES for a personal key and no devices for any other plan.
+   * The portal never writes one into a personal key.
+   */
+  devices?: number;
   /** Absent: all features available to the plan, including later ones. Never empty. */
   features?: readonly Feature[];
   /** Signing time, Unix seconds. */

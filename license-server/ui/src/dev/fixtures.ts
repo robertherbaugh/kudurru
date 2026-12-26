@@ -3,7 +3,8 @@
 // required, the default), licenses in each shape the pages render
 // (personal and business, current and withdrawn), a customer, requests
 // (a new key and a renewal), Order Forms in each state the pages act on
-// (a draft with gaps, sent, accepted, executed; the customer's view), the preview of a one-click approval link,
+// (a draft with gaps, one with managed devices, sent, accepted, executed;
+// the customer's view), the preview of a one-click approval link,
 // users, audit events and the System page. Every object is typed by
 // shared/api.ts, so a wire change breaks the fixtures at compile time
 // rather than the pages at run time.
@@ -69,6 +70,7 @@ export const myLicense: MyLicense = {
   licensee: 'Ada Lovelace',
   plan: 'personal',
   nodes: 3,
+  devices: null,
   features: null,
   expiresOn: '2027-10-12',
   state: 'active',
@@ -103,6 +105,7 @@ export const licenseSummary: LicenseSummary = {
   licensee: 'Acme GmbH',
   plan: 'business',
   nodes: 10,
+  devices: null,
   features: ['oidc', 'rbac'],
   expiresOn: '2027-10-12',
   state: 'active',
@@ -179,6 +182,7 @@ export const openBusinessRequest: BusinessRequest = {
   company: 'Example GmbH',
   edition: 'enterprise',
   nodes: 12,
+  devices: 40,
   details: 'OIDC sign-in and edge nodes in three offices; we would like to start in Q3.',
   status: 'open',
   decidedBy: null,
@@ -198,6 +202,7 @@ export const issuedBusinessRequest: BusinessRequest = {
   company: 'Initech',
   edition: 'core',
   nodes: 3,
+  devices: null,
   details: '',
   status: 'issued',
   decidedBy: { id: 'usr_admin', label: 'Alan Admin' },
@@ -234,7 +239,7 @@ export const approvalPreview: ApprovalPreview = {
     attestation: { at: '2026-10-11T12:00:00.000Z', statement: ATTESTATION_STATEMENT },
   },
   renews: null,
-  terms: { plan: 'personal', nodes: 3, features: null, expiresOn: '2027-10-12' },
+  terms: { plan: 'personal', nodes: 3, devices: null, features: null, expiresOn: '2027-10-12' },
   status: 'open',
   decidedBy: null,
   expired: false,
@@ -311,6 +316,7 @@ export const orderFormSummary: OrderFormSummary = {
   customer: { id: 'cus_acme', name: 'Acme GmbH', kind: 'organization' },
   edition: 'enterprise',
   nodes: 10,
+  devices: 0,
   annualFeeCents: orderFormTerms.annualFeeCents,
   subscriptionStart: orderFormTerms.subscriptionStart,
   subscriptionEnd: orderFormTerms.subscriptionEnd,
@@ -334,6 +340,16 @@ export const draftOrderForm: OrderForm = {
   voided: null,
   createdBy: actor,
   gaps: ['terms.customerAddress', 'terms.governingLaw'],
+};
+
+/** A complete draft but for its managed devices: their fee is not agreed yet, and their terms are not published. */
+export const deviceDraftOrderForm: OrderForm = {
+  ...draftOrderForm,
+  id: 'ord_devices01',
+  number: 'OF-2026-0005',
+  devices: 40,
+  terms: { ...orderFormTerms, devices: 40 },
+  gaps: ['terms.perDeviceFeeCents', 'terms.devices'],
 };
 
 export const sentOrderForm: OrderForm = {
@@ -397,6 +413,7 @@ export function summaryOf(f: OrderForm): OrderFormSummary {
     customer: f.customer,
     edition: f.terms.edition,
     nodes: f.terms.nodes,
+    devices: f.terms.devices,
     annualFeeCents: f.terms.annualFeeCents,
     subscriptionStart: f.terms.subscriptionStart,
     subscriptionEnd: f.terms.subscriptionEnd,

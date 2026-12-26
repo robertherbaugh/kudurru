@@ -17,17 +17,18 @@ import { Text } from '@astryxdesign/core/Text';
 import { Mail } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { ChangeBody, KeyRecord, LicenseDetail } from '@shared/api';
-import { isFeature, PERSONAL_MAX_NODES, PLANS, planLabel, type Feature, type Plan } from '@shared/catalog';
+import { deviceLimitOf, devicesInWords, isFeature, PERSONAL_MAX_NODES, PLANS, planLabel, type Feature, type Plan } from '@shared/catalog';
 import { useApi, useCan } from '../api/context';
 import { useFieldErrors } from '../api/fieldErrors';
 import { useCatalog, useCustomer, useLicense, useRouteMutation } from '../api/hooks';
 import { RecentAudit } from '../components/AuditTable';
 import { StateBadge } from '../components/badges';
+import { DEVICES_LABEL, DevicesField } from '../components/DevicesField';
 import { InstallPanel, KeyNotices, KeyPanel } from '../components/keys';
 import { EmailKeyDialog, keepsWorkingSentence, RenewDialog, WithdrawDialog } from '../components/LicenseDialogs';
 import type { PageProps } from '../routes';
 import { utcDay, utcDateTime } from '../lib/dates';
-import { maxNodesFor, nameError, nodesError } from '../lib/validate';
+import { devicesError, devicesOf, featuresForDevices, maxNodesFor, nameError, nodesError } from '../lib/validate';
 import { KEY_REASON_LABEL, SOURCE_LABEL } from '../lib/words';
 import { ErrorBanner, Loading } from '../ui/components/Feedback';
 import { Page, PageHeader, Panel } from '../ui/components/layout/Page';
@@ -205,6 +206,8 @@ interface TermsDraft {
   licensee: string;
   plan: Plan;
   nodes: string;
+  /** The device number as typed; '' for none (and always for Personal, which has no field for it). */
+  devices: string;
   /** null for all features. Sent only once touched, so a list this build cannot show in full is never rewritten. */
   features: Feature[] | null;
   /** Whether the features were changed (in the field, or by choosing Personal). */
@@ -223,6 +226,8 @@ export function changeBody(l: LicenseDetail, d: TermsDraft): ChangeBody {
   if (d.licensee.trim() !== l.licensee) body.licensee = d.licensee.trim();
   if (d.plan !== l.plan) body.plan = d.plan;
   if (Number(d.nodes) !== l.nodes) body.nodes = Number(d.nodes);
+  const devices = devicesOf(d.devices, d.plan);
+  if (devices !== l.devices) body.devices = devices;
   if (d.featuresTouched) {
     const before = l.features === null ? null : [...l.features].sort().join(',');
     const after = d.features === null ? null : [...d.features].sort().join(',');
@@ -232,16 +237,22 @@ export function changeBody(l: LicenseDetail, d: TermsDraft): ChangeBody {
   return body;
 }
 
-/** Whether a change narrows what installed keys grant (fewer nodes, fewer features, another plan). */
+/** The features a draft leads to: the license's own while they are untouched. */
+function featuresOf(l: Pick<LicenseDetail, 'features'>, d: TermsDraft): readonly string[] | null {
+  return d.featuresTouched ? d.features : l.features;
+}
+
+/** Whether a change narrows what installed keys grant (fewer nodes or devices, fewer features, another plan). */
 export function narrows(l: LicenseDetail, d: TermsDraft): boolean {
   if (Number(d.nodes) < l.nodes || d.plan !== l.plan) return true;
+  if (deviceLimitOf({ plan: d.plan, devices: devicesOf(d.devices, d.plan), features: featuresOf(l, d) }) < deviceLimitOf(l)) return true;
   if (!d.featuresTouched || d.features === null) return false;
   if (l.features === null) return true;
   return l.features.some((f) => !d.features?.includes(f as Feature));
 }
 
 /** The body fields the Terms controls show (a 400 names them inline). */
-const TERMS_FIELDS = ['licensee', 'plan', 'nodes', 'features', 'customerId'];
+const TERMS_FIELDS = ['licensee', 'plan', 'nodes', 'devices', 'features', 'customerId'];
 
 function TermsSection({ license: l }: { license: LicenseDetail }) {
   const can = useCan();
@@ -249,6 +260,8 @@ function TermsSection({ license: l }: { license: LicenseDetail }) {
   const fe = useFieldErrors(m.error, TERMS_FIELDS);
   const [draft, setDraft] = useState<TermsDraft | null>(null);
   const [showErrors, setShowErrors] = useState(false);
+  // Whether typing the device number put Managed devices into the feature list.
+  const [addedDevices, setAddedDevices] = useState(false);
   const readOnly = l.withdrawn ? 'A withdrawn license cannot be changed' : !can('licenses.change') ? 'Needs licenses.change' : null;
   const unknown = unknownFeatures(l);
   const knownFeatures = l.features === null ? null : l.features.filter(isFeature);
@@ -256,10 +269,12 @@ function TermsSection({ license: l }: { license: LicenseDetail }) {
   const start = () => {
     m.reset();
     setShowErrors(false);
+    setAddedDevices(false);
     setDraft({
       licensee: l.licensee,
       plan: l.plan,
       nodes: String(l.nodes),
+      devices: String(l.devices ?? ''),
       features: knownFeatures,
       featuresTouched: false,
       customer: { id: l.customer.id, name: l.customer.name, kind: l.customer.kind, contactEmail: null },
@@ -268,16 +283,17 @@ function TermsSection({ license: l }: { license: LicenseDetail }) {
   const set = (patch: Partial<TermsDraft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
 
   const problems = (d: TermsDraft) =>
-    nameError(d.licensee, 'the licensee') ?? nodesError(d.nodes, d.plan) ?? (d.featuresTouched ? featuresError(d.features) : null) ?? (d.customer ? null : 'Choose a customer');
+    nameError(d.licensee, 'the licensee') ?? nodesError(d.nodes, d.plan) ?? devicesError(d.devices, d.plan, featuresOf(l, d)) ?? (d.featuresTouched ? featuresError(d.features) : null) ?? (d.customer ? null : 'Choose a customer');
 
   const choosePlan = (d: TermsDraft, p: Plan) => {
     fe.edited('plan');
+    setAddedDevices(false);
     if (p === 'personal') {
-      // A personal key always carries all features available to Personal.
-      set({ plan: p, nodes: String(Math.min(Number(d.nodes) || PERSONAL_MAX_NODES, PERSONAL_MAX_NODES)), features: null, featuresTouched: true });
+      // A personal key always carries all features available to Personal, and no device number.
+      set({ plan: p, nodes: String(Math.min(Number(d.nodes) || PERSONAL_MAX_NODES, PERSONAL_MAX_NODES)), devices: '', features: null, featuresTouched: true });
     } else if (d.plan === 'personal' && l.plan !== 'personal') {
-      // Back from Personal: the license's own features again, untouched.
-      set({ plan: p, features: knownFeatures, featuresTouched: false });
+      // Back from Personal: the license's own device number and features again, the features untouched.
+      set({ plan: p, devices: String(l.devices ?? ''), features: knownFeatures, featuresTouched: false });
     } else set({ plan: p });
   };
 
@@ -304,6 +320,7 @@ function TermsSection({ license: l }: { license: LicenseDetail }) {
       <MetadataListItem label="Licensee">{l.licensee}</MetadataListItem>
       <MetadataListItem label="Plan">{planLabel(l.plan)}</MetadataListItem>
       <MetadataListItem label="Nodes">{formatExact(l.nodes)}</MetadataListItem>
+      <MetadataListItem label={DEVICES_LABEL}>{devicesInWords(l)}</MetadataListItem>
       <MetadataListItem label="Features">{featuresInWords(l.features)}</MetadataListItem>
     </MetadataList>
   );
@@ -346,6 +363,22 @@ function TermsSection({ license: l }: { license: LicenseDetail }) {
             max={maxNodesFor(draft.plan)}
             error={fe.field('nodes')}
           />
+          <DevicesField
+            plan={draft.plan}
+            value={draft.devices}
+            onChange={(v) => {
+              // Features this build cannot show in full stay as they are (below), so nothing is added to those.
+              const features = unknown.length ? draft.features : featuresForDevices(draft.features, v);
+              if (features === draft.features) set({ devices: v });
+              else {
+                set({ devices: v, features, featuresTouched: true });
+                setAddedDevices(true);
+              }
+              fe.edited('devices');
+            }}
+            addedFeature={addedDevices}
+            error={(showErrors ? devicesError(draft.devices, draft.plan, featuresOf(l, draft)) : null) ?? fe.field('devices')}
+          />
           {unknown.length && draft.plan !== 'personal' ? (
             <VStack gap={1} data-testid="features-kept">
               <MetadataList>
@@ -360,6 +393,7 @@ function TermsSection({ license: l }: { license: LicenseDetail }) {
               value={draft.features}
               onChange={(v) => {
                 set({ features: v, featuresTouched: true });
+                setAddedDevices(false);
                 fe.edited('features');
               }}
               showErrors={showErrors && draft.featuresTouched}
@@ -381,7 +415,7 @@ function TermsSection({ license: l }: { license: LicenseDetail }) {
             <Banner
               status="warning"
               title="Narrowing takes effect late"
-              description={`Keys already installed keep their terms: fewer nodes, fewer features or another plan only apply everywhere once every earlier key stops working, on ${utcDay(l.keepsWorkingUntil)}.`}
+              description={`Keys already installed keep their terms: fewer nodes, devices or features, or another plan, only apply everywhere once every earlier key stops working, on ${utcDay(l.keepsWorkingUntil)}.`}
               collapsible={false}
             />
           ) : null}

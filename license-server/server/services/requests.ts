@@ -209,6 +209,7 @@ export async function approveRequest(ctx: ServiceCtx, id: string, body: ApproveB
       licensee: body.licensee ?? req.name,
       plan: 'personal',
       nodes: PERSONAL_MAX_NODES,
+      devices: null,
       features: null,
       expiresOn: body.expiresOn ?? personalExpiresOn(ctx.now),
     };

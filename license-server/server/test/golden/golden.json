@@ -108,6 +108,70 @@
         "exp": 1823385600
       },
       "key": "eyJhbGciOiJFZERTQSIsImtpZCI6InNlcnZlci10ZXN0LTEiLCJ0eXAiOiJKV1QifQ.eyJqdGkiOiJsaWNfQUFBQUFBQUFBQUFBIiwiaXNzIjoia3VkdXJydSIsInN1YiI6IkhvbWVsYWIgSGFuayIsInBsYW4iOiJlbnRlcnByaXNlIiwibm9kZXMiOjEwMDAwMCwiZmVhdHVyZXMiOlsib2lkYyIsImVkZ2UiLCJpbnRlZ3JhdGlvbnMiLCJyYmFjIiwiYXVkaXQiLCJsb25ndGVybSIsInJlcXVlc3RzIl0sImlhdCI6MTc5MTg0OTYwMCwiZXhwIjoxODIzMzg1NjAwfQ.EkrEOhHoq5Jukj6tOk15FmNr2MG2WY4YzzVTJsTkXA7N7fCiC8oHdrit1wo3xkqIMcCqVZ01bBRwmQEc5RzGBw"
+    },
+    {
+      "name": "personal with a device number",
+      "claims": {
+        "jti": "lic_AAAAAAAAAAAA",
+        "iss": "kudurru",
+        "sub": "Homelab Hank",
+        "plan": "personal",
+        "nodes": 3,
+        "devices": 250,
+        "iat": 1791849600,
+        "exp": 1823385600
+      },
+      "key": "eyJhbGciOiJFZERTQSIsImtpZCI6InNlcnZlci10ZXN0LTEiLCJ0eXAiOiJKV1QifQ.eyJqdGkiOiJsaWNfQUFBQUFBQUFBQUFBIiwiaXNzIjoia3VkdXJydSIsInN1YiI6IkhvbWVsYWIgSGFuayIsInBsYW4iOiJwZXJzb25hbCIsIm5vZGVzIjozLCJkZXZpY2VzIjoyNTAsImlhdCI6MTc5MTg0OTYwMCwiZXhwIjoxODIzMzg1NjAwfQ.8bv4eNYHE-MwXjMhHnG0uByhDAv0dRnn_bqQ5vN0lj_aBf9sIUPbHPLMA9nbyoSxnbLsYNAaXcZ2KwJ-RpIJBA"
+    },
+    {
+      "name": "business, features and devices",
+      "claims": {
+        "jti": "lic_AAAAAAAAAAAA",
+        "iss": "kudurru",
+        "sub": "Example GmbH",
+        "plan": "business",
+        "nodes": 25,
+        "devices": 40,
+        "features": [
+          "oidc",
+          "devices"
+        ],
+        "iat": 1791849600,
+        "exp": 1823385600
+      },
+      "key": "eyJhbGciOiJFZERTQSIsImtpZCI6InNlcnZlci10ZXN0LTEiLCJ0eXAiOiJKV1QifQ.eyJqdGkiOiJsaWNfQUFBQUFBQUFBQUFBIiwiaXNzIjoia3VkdXJydSIsInN1YiI6IkV4YW1wbGUgR21iSCIsInBsYW4iOiJidXNpbmVzcyIsIm5vZGVzIjoyNSwiZGV2aWNlcyI6NDAsImZlYXR1cmVzIjpbIm9pZGMiLCJkZXZpY2VzIl0sImlhdCI6MTc5MTg0OTYwMCwiZXhwIjoxODIzMzg1NjAwfQ.kMF41nOLoBOaPORfL1t6AzjbsQGLx2mi2NkinlsUL3XRYB51SeM8HNjlBkIzoaRDVvA3eRVgEsTcfF6bgI9zBw"
+    },
+    {
+      "name": "enterprise, all features and devices",
+      "claims": {
+        "jti": "lic_AAAAAAAAAAAA",
+        "iss": "kudurru",
+        "sub": "Example GmbH",
+        "plan": "enterprise",
+        "nodes": 25,
+        "devices": 500,
+        "iat": 1791849600,
+        "exp": 1823385600
+      },
+      "key": "eyJhbGciOiJFZERTQSIsImtpZCI6InNlcnZlci10ZXN0LTEiLCJ0eXAiOiJKV1QifQ.eyJqdGkiOiJsaWNfQUFBQUFBQUFBQUFBIiwiaXNzIjoia3VkdXJydSIsInN1YiI6IkV4YW1wbGUgR21iSCIsInBsYW4iOiJlbnRlcnByaXNlIiwibm9kZXMiOjI1LCJkZXZpY2VzIjo1MDAsImlhdCI6MTc5MTg0OTYwMCwiZXhwIjoxODIzMzg1NjAwfQ.pXuUm6fQG9Hkgt0fRUOxVUaZ44hwKNMHtYiOU3kxT-aHfXO6PpO4DKF164GpKrkUDijtFlVnT8-hLq83XxmIBg"
+    },
+    {
+      "name": "trial with devices, features and nbf",
+      "claims": {
+        "jti": "lic_AAAAAAAAAAAA",
+        "iss": "kudurru",
+        "sub": "Homelab Hank",
+        "plan": "trial",
+        "nodes": 3,
+        "devices": 10,
+        "features": [
+          "devices"
+        ],
+        "iat": 1791849600,
+        "nbf": 1791849600,
+        "exp": 1823385600
+      },
+      "key": "eyJhbGciOiJFZERTQSIsImtpZCI6InNlcnZlci10ZXN0LTEiLCJ0eXAiOiJKV1QifQ.eyJqdGkiOiJsaWNfQUFBQUFBQUFBQUFBIiwiaXNzIjoia3VkdXJydSIsInN1YiI6IkhvbWVsYWIgSGFuayIsInBsYW4iOiJ0cmlhbCIsIm5vZGVzIjozLCJkZXZpY2VzIjoxMCwiZmVhdHVyZXMiOlsiZGV2aWNlcyJdLCJpYXQiOjE3OTE4NDk2MDAsIm5iZiI6MTc5MTg0OTYwMCwiZXhwIjoxODIzMzg1NjAwfQ.s50ZGwGdQKl3TYGR9kAFP8Ucp6QCuT4sF_Cjk_ERjAEdguhQddCvku4w_NkGBJQ78Od1PuRyKDWvAHm00-UXBA"
     }
   ]
 }

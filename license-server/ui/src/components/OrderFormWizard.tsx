@@ -4,10 +4,11 @@
 // 1. Customer: an existing one (CustomerField) or a new organization;
 // 2. Contacts and parties: the customer's legal name, address, billing
 //    contact and authorized contacts, the licensor's address;
-// 3. Plan and scope: edition, modules, nodes, environments and scope,
+// 3. Plan and scope: edition, modules, nodes, devices, environments and scope,
 //    nonproduction nodes, service provider and government use;
 // 4. Term and fees: the subscription and Effective Date, the fees in US
-//    dollars from the price list (shared/pricing) unless agreed otherwise,
+//    dollars from the price list (shared/pricing) unless agreed otherwise
+//    (the fee of managed devices, which have no list price, starts empty),
 //    the payment terms;
 // 5. Legal terms: key policy, support, renewal, governing law, special terms;
 // 6. Review, then "Create draft", which opens the new form's page.
@@ -15,7 +16,7 @@
 // still need; only the hard rules (orderFormRules) and malformed values
 // block Create. Opened from a business request, it starts with a new
 // organization named after the company, the requester as contact, the
-// edition and the nodes asked for; from a customer's page, that customer.
+// edition, the nodes and the devices asked for; from a customer's page, that customer.
 // The fees follow the price list while they are the list's.
 import { Banner } from '@astryxdesign/core/Banner';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
@@ -23,14 +24,14 @@ import { VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useRef, useState } from 'react';
 import type { BusinessRequest, CreateOrderFormBody } from '@shared/api';
-import { BUSINESS_EDITIONS } from '@shared/catalog';
 import { todayUtc } from '@shared/dates';
-import { defaultOrderFormTerms, editionLabel, feesInWords, modulesInWords, orderFormGaps } from '@shared/orderForms';
+import { DEVICE_TERMS_GAP, defaultOrderFormTerms, editionLabel, feesInWords, modulesInWords, orderFormGaps } from '@shared/orderForms';
 import { firstField, useFieldErrors } from '../api/fieldErrors';
 import { useCatalog, useRouteMutation } from '../api/hooks';
 import { utcDay } from '../lib/dates';
-import { draftToTerms, patchDraft, plainWords, SECTION_TITLE, sectionError, sectionOf, TERM_LABEL, TERMS_PATHS, termsToDraft, type TermsDraft, type TermsField, type TermsSection } from '../lib/orderForms';
+import { draftToTerms, gapLabel, patchDraft, plainWords, SECTION_TITLE, sectionError, sectionOf, TERM_LABEL, TERMS_PATHS, termsToDraft, type TermsDraft, type TermsSection } from '../lib/orderForms';
 import { emailError, nameError } from '../lib/validate';
+import { askedInWords } from '../lib/words';
 import { useNotify } from '../ui/components/Feedback';
 import { ReviewRow, Wizard, WizardDialog, type WizardStep } from '../ui/components/Wizard';
 import { ChoiceCards } from '../ui/fields/ChoiceCards';
@@ -46,7 +47,7 @@ export interface OrderFormWizardProps {
   onClose: () => void;
   /** Opened from a customer's page: that customer, chosen. */
   customer?: CustomerChoice | undefined;
-  /** Opened from a business request: its company, contact, edition and nodes filled in. */
+  /** Opened from a business request: its company, contact, edition, nodes and devices filled in. */
   request?: BusinessRequest | undefined;
 }
 
@@ -73,7 +74,7 @@ const TERM_STEPS: readonly TermsSection[] = ['parties', 'plan', 'term', 'legal']
 
 const STEP_DESCRIPTION: Record<TermsSection, string> = {
   parties: 'Who the form binds and who may accept it. Sending makes each authorized contact a member of the customer.',
-  plan: 'The license plan and what it covers. A key issued from the form carries the plan, the nodes and the modules.',
+  plan: 'The license plan and what it covers. A key issued from the form carries the plan, the nodes, the devices and the modules.',
   term: 'The subscription and what it costs a year. Fees start from the price list; you may agree others.',
   legal: 'The terms Schedule A records next to the agreement. Defaults come from the agreement itself.',
 };
@@ -99,6 +100,7 @@ function OrderFormWizard({ onClose, customer: preset, request }: { onClose: () =
       defaultOrderFormTerms({
         edition: request?.edition ?? 'core',
         nodes: request?.nodes ?? 1,
+        devices: request?.devices ?? 0,
         customerLegalName: request?.company ?? preset?.name ?? '',
         contact: request?.email ?? preset?.contactEmail ?? null,
         today,
@@ -253,7 +255,7 @@ function OrderFormWizard({ onClose, customer: preset, request }: { onClose: () =
           <MetadataList>
             {request ? (
               <MetadataListItem label="Business request">
-                {request.company} ({request.email}): {BUSINESS_EDITIONS[request.edition].label}, {formatExact(request.nodes)} {request.nodes === 1 ? 'node' : 'nodes'}.
+                {request.company} ({request.email}): {askedInWords(request)}.
               </MetadataListItem>
             ) : null}
             <ReviewRow label="Customer" step="customer" what="customer">
@@ -271,6 +273,9 @@ function OrderFormWizard({ onClose, customer: preset, request }: { onClose: () =
             <ReviewRow label={TERM_LABEL.nodes} step="plan" what="nodes">
               {formatExact(terms.nodes)}
             </ReviewRow>
+            <ReviewRow label={TERM_LABEL.devices} step="plan" what="devices">
+              {terms.devices === 0 ? 'None' : formatExact(terms.devices)}
+            </ReviewRow>
             <ReviewRow label="Subscription" step="term" what="subscription">
               {utcDay(terms.subscriptionStart)} to {utcDay(terms.subscriptionEnd)}
             </ReviewRow>
@@ -282,7 +287,9 @@ function OrderFormWizard({ onClose, customer: preset, request }: { onClose: () =
             </ReviewRow>
           </MetadataList>
           {gaps.length ? (
-            <Banner status="info" title="Sending will still need" description={gaps.map((g: TermsField) => TERM_LABEL[g]).join(', ')} collapsible={false} />
+            <Banner status="info" title="Sending will still need" description={gaps.map(gapLabel).join(', ')} collapsible={false}>
+              {gaps.includes('devices') ? <Text as="p">{DEVICE_TERMS_GAP}</Text> : null}
+            </Banner>
           ) : (
             <Text type="supporting">Nothing is missing: the draft can be sent once you have checked it.</Text>
           )}

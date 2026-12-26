@@ -3,7 +3,7 @@
 // rules; emails need one @, a local part and a dotted domain). The server
 // repeats every check and its 400 `fields` name what it refused; these
 // only spare a round trip and put the message next to the field.
-import { MAX_NODES, PERSONAL_MAX_NODES, type Plan } from '@shared/catalog';
+import { MAX_DEVICES, MAX_NODES, PERSONAL_MAX_NODES, type Feature, type Plan } from '@shared/catalog';
 import { numberError } from '../ui/fields/NumberField';
 
 /** The longest licensee, customer name or request name (UTF-16 code units, as the server counts). */
@@ -41,4 +41,26 @@ export function maxNodesFor(plan: Plan): number {
 /** The nodes field of a key: a whole number from 1 to the plan's limit. */
 export function nodesError(v: string, plan: Plan): string | null {
   return numberError(v, { min: 1, max: maxNodesFor(plan) });
+}
+
+/** The device number as typed: null while the field is empty, and always for a personal key. */
+export function devicesOf(v: string, plan: Plan): number | null {
+  return plan === 'personal' || !v.trim() ? null : Number(v);
+}
+
+/**
+ * The managed devices of a key: empty for none, otherwise 1 to MAX_DEVICES.
+ * An explicit feature list and the number go together, so one without the
+ * other is an error here as on the server. A personal key has no such field.
+ */
+export function devicesError(v: string, plan: Plan, features: readonly string[] | null): string | null {
+  if (plan === 'personal') return null;
+  const named = features === null || features.includes('devices');
+  if (!v.trim()) return features !== null && named ? 'Enter how many devices, or take Managed devices off the features' : null;
+  return numberError(v, { min: 1, max: MAX_DEVICES }) ?? (named ? null : 'Managed devices is not among the features: add it, or leave this empty');
+}
+
+/** The features once a device number is typed: a list that does not name Managed devices gets it. Otherwise the same value. */
+export function featuresForDevices(features: Feature[] | null, v: string): Feature[] | null {
+  return features === null || !v.trim() || features.includes('devices') ? features : [...features, 'devices'];
 }

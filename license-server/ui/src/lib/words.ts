@@ -5,14 +5,25 @@
 // features, license states and roles are labeled in shared/catalog.ts and
 // shared/permissions.ts; this file only adds what those leave out, so a
 // page never prints a raw enum value.
-import type { AuditAction, AuditTargetType, BusinessRequestStatus, CustomerKind, KeyReason, LicenseSource, MemberStatus, OrderFormStatus, PersonalOutcome, RequestSource, RequestStatus, ReviewReason } from '@shared/api';
-import { BUSINESS_CONTACT } from '@shared/catalog';
+import type { AuditAction, AuditTargetType, BusinessRequest, BusinessRequestStatus, CustomerKind, KeyReason, LicenseSource, MemberStatus, OrderFormStatus, PersonalOutcome, RequestSource, RequestStatus, ReviewReason } from '@shared/api';
+import { BUSINESS_CONTACT, BUSINESS_EDITIONS, PERSONAL_DEVICES, PERSONAL_MAX_NODES } from '@shared/catalog';
+import { formatExact } from '../ui/lib/format';
 
 /** The product name everywhere (design spec: never "license server"). */
 export const PRODUCT_NAME = 'kudurru license portal';
 
 /** The dev-mode banner's words (spec §7). */
 export const DEV_BANNER = 'Development mode: keys are signed with a test key no kudurru release trusts';
+
+/** What every personal key covers: "3 nodes and 100 managed devices". */
+export const PERSONAL_COVERS = `${PERSONAL_MAX_NODES} nodes and ${PERSONAL_DEVICES} managed devices`;
+
+/** What a business request asked for: "Enterprise, 12 nodes, 40 managed devices"; nothing about devices when the form left them open. */
+export function askedInWords(r: Pick<BusinessRequest, 'edition' | 'nodes' | 'devices'>): string {
+  const nodes = `${formatExact(r.nodes)} ${r.nodes === 1 ? 'node' : 'nodes'}`;
+  const devices = r.devices === null ? [] : [r.devices === 0 ? 'no managed devices' : `${formatExact(r.devices)} managed ${r.devices === 1 ? 'device' : 'devices'}`];
+  return [BUSINESS_EDITIONS[r.edition].label, nodes, ...devices].join(', ');
+}
 
 export const KIND_LABEL: Record<CustomerKind, string> = { person: 'Person', organization: 'Organization' };
 

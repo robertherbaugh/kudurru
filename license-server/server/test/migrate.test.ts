@@ -102,6 +102,29 @@ describeDb('migrations against Postgres', () => {
     expect((await migrationStatus(db)).applied).toEqual(ALL);
   });
 
+  // The step a running portal takes: rows from before it say nothing about devices.
+  test('0007 leaves the rows of a 0006 database as they were, without a device number', async () => {
+    const old = `${name}_0006`;
+    await admin.unsafe(`create database "${old}"`);
+    const upgraded = connect({ url: databaseUrl(old), tls: 'disable', max: 1 });
+    try {
+      expect(await migrate(upgraded, { migrations: MIGRATIONS.slice(0, 6) })).toEqual([1, 2, 3, 4, 5, 6]);
+      await upgraded`insert into customers (id, name, kind) values ('cus_old', 'Old Ltd', 'organization')`;
+      for (const [id, plan] of [['lic_old_p', 'personal'], ['lic_old_e', 'enterprise']] as const) {
+        await upgraded`insert into licenses (id, customer_id, licensee, plan, nodes, expires_at, source) values (${id}, 'cus_old', 'Old Ltd', ${plan}, 3, now() + interval '1 year', 'admin')`;
+      }
+      await upgraded`insert into business_requests (id, name, email, company, edition, nodes) values ('brq_old', 'P', 'p@example.org', 'C', 'core', 1)`;
+      const before = await upgraded`select * from licenses order by id`;
+      expect(await migrate(upgraded)).toEqual(ALL.slice(6));
+      const after = await upgraded<Record<string, unknown>[]>`select * from licenses order by id`;
+      expect([...after]).toEqual([...before].map((r: Record<string, unknown>) => ({ ...r, devices: null })));
+      expect((await upgraded<{ devices: number | null }[]>`select devices from business_requests`)[0]!.devices).toBeNull();
+    } finally {
+      await upgraded.close({ timeout: 1 });
+      await admin.unsafe(`drop database if exists "${old}" with (force)`);
+    }
+  });
+
   test('audit_events refuses UPDATE, DELETE and TRUNCATE', async () => {
     await db`insert into audit_events (actor_label, action, target_type, target_id) values ('test', 'customer.created', 'customer', 'cus_x')`;
     await expect(run(db`update audit_events set action = 'x'`)).rejects.toMatchObject({ errno: '42501' });
@@ -125,6 +148,21 @@ describeDb('migrations against Postgres', () => {
     await key('key_one');
     // One current (unsuperseded) key per license.
     await expect(run(key('key_two'))).rejects.toMatchObject({ errno: '23505', constraint: 'license_keys_current_uq' });
+    // A device number is 1 to 100000 or none, and never on a personal license.
+    const devices = (id: string, plan: string, n: number | null) =>
+      db`insert into licenses (id, customer_id, licensee, plan, nodes, devices, features, expires_at, source)
+         values (${id}, 'cus_inv', 'Invariant Ltd', ${plan}, 3, ${n}, null, now() + interval '1 year', 'admin')`;
+    for (const bad of [0, -1, 100_001]) await expect(run(devices('lic_dev', 'enterprise', bad))).rejects.toMatchObject({ errno: '23514', constraint: 'licenses_devices_check' });
+    await expect(run(devices('lic_dev', 'personal', 250))).rejects.toMatchObject({ errno: '23514', constraint: 'licenses_personal_devices_check' });
+    await devices('lic_dev', 'enterprise', 100_000);
+    await devices('lic_dev_none', 'personal', null);
+    await expect(run(db`update licenses set plan = 'personal' where id = 'lic_dev'`)).rejects.toMatchObject({ errno: '23514', constraint: 'licenses_personal_devices_check' });
+    // A business request may ask about none.
+    const asks = (id: string, n: number | null) =>
+      db`insert into business_requests (id, name, email, company, edition, nodes, devices) values (${id}, 'P', 'p@example.org', 'C', 'core', 1, ${n})`;
+    await asks('brq_none', 0);
+    await asks('brq_unanswered', null);
+    for (const bad of [-1, 100_001]) await expect(run(asks('brq_bad', bad))).rejects.toMatchObject({ errno: '23514', constraint: 'business_requests_devices_check' });
     // Emails are stored lower-cased.
     await expect(run(db`insert into blocked_emails (email) values ('Someone@Example.org')`)).rejects.toMatchObject({ errno: '23514' });
     // At most one open request per email.

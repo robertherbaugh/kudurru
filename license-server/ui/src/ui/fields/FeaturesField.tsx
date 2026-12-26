@@ -49,6 +49,8 @@ export function FeaturesField({ value, onChange, lockedAllReason, showErrors, he
   const mode = value === null ? 'all' : 'only';
   const list = value ?? [];
   const allTicked = value !== null && FEATURES.every((f) => list.includes(f.key));
+  // A personal key covers its devices without a number, so only the other plans are told.
+  const planNotes = lockedAllReason === undefined ? 'Custom branding requires Enterprise. Managed devices need a device number.' : 'Custom branding requires Enterprise.';
   const err = value !== null && (showErrors || list.length === 0) ? (featuresError(value) ?? undefined) : undefined;
   return (
     <VStack gap={3}>
@@ -59,11 +61,11 @@ export function FeaturesField({ value, onChange, lockedAllReason, showErrors, he
         help={lockedAllReason ?? help}
         error={error}
         choices={[
-          { value: 'all', label: ALL_FEATURES_LABEL, description: 'The key carries no features list, so nodes grant all features available to its plan, including later ones. Custom branding requires Enterprise.' },
+          { value: 'all', label: ALL_FEATURES_LABEL, description: `The key carries no features list, so nodes grant all features available to its plan, including later ones. ${planNotes}` },
           {
             value: 'only',
             label: 'Only these features',
-            description: 'The key names its features; nodes grant those available to its plan and nothing added later. Custom branding requires Enterprise.',
+            description: `The key names its features; nodes grant those available to its plan and nothing added later. ${planNotes}`,
             isDisabled: lockedAllReason !== undefined,
           },
         ]}

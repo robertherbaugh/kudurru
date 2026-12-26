@@ -33,12 +33,12 @@ import type {
   RenewBody,
   WithdrawBody,
 } from '../../shared/api';
-import { EXPIRY_WARNING_DAYS, GRACE_SECONDS, licenseState, MAX_NODES, type LicenseState, type Plan } from '../../shared/catalog';
+import { EXPIRY_WARNING_DAYS, GRACE_SECONDS, licenseState, MAX_DEVICES, MAX_NODES, type LicenseState, type Plan } from '../../shared/catalog';
 import { DAY_SECONDS, expiresOnOf, graceEndsOn, unixSeconds, type ExpiresOn } from '../../shared/dates';
 import { newId } from '../db/ids';
 import { maybeOne, toInt, type Queryable } from '../db/sql';
 import { fail, HttpError, notFound } from '../http/errors';
-import { assertPolicy, claimsFor, personalRenewal, type KeyTerms } from '../licensing/claims';
+import { assertPolicy, claimsFor, PERSONAL_DEVICES_FIXED, personalRenewal, type KeyTerms } from '../licensing/claims';
 import { MAX_JTI_LENGTH, newLicenseId } from '../licensing/ids';
 import { verify, VerifyError } from '../licensing/jws';
 import type { SigningState } from '../licensing/types';
@@ -59,6 +59,8 @@ export interface LicenseRow {
   licensee: string;
   plan: Plan;
   nodes: number;
+  /** The device number; null for none (always for a personal license). */
+  devices: number | null;
   features: string[] | null;
   expires_at: Date;
   agreement_ref: string;
@@ -94,8 +96,8 @@ export interface KeyRow {
 }
 
 /** What a key says, from the license row. */
-export function termsOf(row: Pick<LicenseRow, 'licensee' | 'plan' | 'nodes' | 'features' | 'expires_at'>): KeyTerms {
-  return { licensee: row.licensee, plan: row.plan, nodes: row.nodes, features: row.features, expiresOn: expiresOnOf(row.expires_at) };
+export function termsOf(row: Pick<LicenseRow, 'licensee' | 'plan' | 'nodes' | 'devices' | 'features' | 'expires_at'>): KeyTerms {
+  return { licensee: row.licensee, plan: row.plan, nodes: row.nodes, devices: row.devices, features: row.features, expiresOn: expiresOnOf(row.expires_at) };
 }
 
 /** The state a node would report for the current key, or withdrawn. */
@@ -263,6 +265,7 @@ export async function signKey(ctx: ServiceCtx, licenseId: string, terms: KeyTerm
     reason,
     plan: claims.plan,
     nodes: claims.nodes,
+    devices: claims.devices ?? null,
     features: claims.features ?? null,
     exp: claims.exp,
     actor: by.label,
@@ -291,9 +294,9 @@ export async function insertLicense(ctx: ServiceCtx, input: NewLicense): Promise
   const t = input.terms;
   const expiresAt = new Date((claimsFor(id, t, ctx.now).exp) * 1000);
   await ctx.tx`
-    insert into licenses (id, customer_id, licensee, plan, nodes, features, expires_at, agreement_ref, notes, attestation, source,
+    insert into licenses (id, customer_id, licensee, plan, nodes, devices, features, expires_at, agreement_ref, notes, attestation, source,
                           created_at, created_by, created_by_label, updated_at)
-    values (${id}, ${input.customerId}, ${t.licensee}, ${t.plan}, ${t.nodes}, ${t.features === null ? null : ctx.tx.array([...t.features], 'TEXT')},
+    values (${id}, ${input.customerId}, ${t.licensee}, ${t.plan}, ${t.nodes}, ${t.devices}, ${t.features === null ? null : ctx.tx.array([...t.features], 'TEXT')},
             ${expiresAt}, ${input.agreementRef ?? ''}, ${input.notes ?? ''}, ${input.attestation}, ${input.source},
             ${ctx.now}, ${by.id}, ${by.label}, ${ctx.now})`;
   const key = await signKey(ctx, id, t, 'issue');
@@ -306,6 +309,7 @@ export async function insertLicense(ctx: ServiceCtx, input: NewLicense): Promise
       licensee: t.licensee,
       plan: t.plan,
       nodes: t.nodes,
+      devices: t.devices,
       features: t.features === null ? null : [...t.features],
       expiresOn: t.expiresOn,
       source: input.source,
@@ -344,7 +348,7 @@ export function licenseKeyMail(
   return keyMail({
     to,
     kind,
-    license: { id: row.id, licensee: row.licensee, plan: row.plan, nodes: row.nodes, features: row.features, expiresOn: expiresOnOf(row.expires_at) },
+    license: { id: row.id, licensee: row.licensee, plan: row.plan, nodes: row.nodes, devices: row.devices, features: row.features, expiresOn: expiresOnOf(row.expires_at) },
     token,
     inviteUrl,
     approved: opts.approved ?? false,
@@ -371,6 +375,8 @@ interface SummaryRow {
   licensee: string;
   plan: Plan;
   nodes: number;
+  /** The device number; null for none (always for a personal license). */
+  devices: number | null;
   features: string[] | null;
   expires_at: Date;
   status: LicenseRow['status'];
@@ -387,6 +393,7 @@ function summaryDto(r: SummaryRow, now: Date): LicenseSummary {
     licensee: r.licensee,
     plan: r.plan,
     nodes: r.nodes,
+    devices: r.devices,
     features: r.features,
     expiresOn: expiresOnOf(r.expires_at),
     state: stateOf(r, now),
@@ -433,7 +440,7 @@ function licenseFilter(q: Queryable, query: Omit<LicenseListQuery, 'limit' | 'of
 /** GET /licenses: the paged, filtered list (newest first). */
 export async function listLicenses(q: Queryable, query: LicenseListQuery & { limit: number; offset: number }, now: Date): Promise<Page<LicenseSummary>> {
   const rows = await q<SummaryRow[]>`
-    select l.id, l.customer_id, c.name as customer_name, c.kind as customer_kind, l.licensee, l.plan, l.nodes, l.features,
+    select l.id, l.customer_id, c.name as customer_name, c.kind as customer_kind, l.licensee, l.plan, l.nodes, l.devices, l.features,
            l.expires_at, l.status, l.source, l.created_at, l.updated_at,
            (select max(k.expires_at) from license_keys k where k.license_id = l.id) as latest_key_expires_at
       from licenses l join customers c on c.id = l.customer_id
@@ -506,6 +513,7 @@ export async function licenseDetail(q: Queryable, id: string, now: Date, signing
     licensee: row.licensee,
     plan: row.plan,
     nodes: row.nodes,
+    devices: row.devices,
     features: row.features,
     expiresOn: expiresOnOf(row.expires_at),
     state: stateOf(row, now),
@@ -537,7 +545,9 @@ export async function licenseDetail(q: Queryable, id: string, now: Date, signing
 // --- admin actions --------------------------------------------------------------
 
 /** The validated body of POST /licenses (api/licenses.ts). */
-export interface IssueInput extends KeyTerms {
+export interface IssueInput extends Omit<KeyTerms, 'devices'> {
+  /** Absent: no device number. */
+  devices?: number | null;
   customerId?: string;
   newCustomer?: NewCustomerBody;
   agreementRef?: string;
@@ -555,7 +565,7 @@ function customerMailTarget(ctx: ServiceCtx, contactEmail: string | null): strin
 /** POST /licenses: a license with its first key, for an existing customer or a new one. Returns the license id. */
 export async function issueLicense(ctx: ServiceCtx, input: IssueInput): Promise<string> {
   requireSigner(ctx);
-  const terms: KeyTerms = { licensee: input.licensee, plan: input.plan, nodes: input.nodes, features: input.features, expiresOn: input.expiresOn };
+  const terms: KeyTerms = { licensee: input.licensee, plan: input.plan, nodes: input.nodes, devices: input.devices ?? null, features: input.features, expiresOn: input.expiresOn };
   assertPolicy(terms, ctx.now);
   await checkIssuingQuota(ctx);
   let customer: CustomerRow;
@@ -601,6 +611,7 @@ export async function changeLicense(ctx: ServiceCtx, id: string, body: ChangeBod
     licensee: body.licensee ?? before.licensee,
     plan: body.plan ?? before.plan,
     nodes: body.nodes ?? before.nodes,
+    devices: body.devices !== undefined ? body.devices : before.devices,
     features: body.features !== undefined ? body.features : before.features,
     expiresOn: body.expiresOn ?? before.expiresOn,
   };
@@ -608,6 +619,7 @@ export async function changeLicense(ctx: ServiceCtx, id: string, body: ChangeBod
   if (next.licensee !== before.licensee) changes.licensee = { from: before.licensee, to: next.licensee };
   if (next.plan !== before.plan) changes.plan = { from: before.plan, to: next.plan };
   if (next.nodes !== before.nodes) changes.nodes = { from: before.nodes, to: next.nodes };
+  if (next.devices !== before.devices) changes.devices = { from: before.devices, to: next.devices };
   if (!sameFeatures(next.features, before.features)) changes.features = { from: before.features && [...before.features], to: next.features && [...next.features] };
   if (next.expiresOn !== before.expiresOn) changes.expiresOn = { from: before.expiresOn, to: next.expiresOn };
   const resign = Object.keys(changes).length > 0;
@@ -630,7 +642,7 @@ export async function changeLicense(ctx: ServiceCtx, id: string, body: ChangeBod
   if (resign) {
     const key = await signKey(ctx, id, next, 'change');
     await ctx.tx`
-      update licenses set licensee = ${next.licensee}, plan = ${next.plan}, nodes = ${next.nodes},
+      update licenses set licensee = ${next.licensee}, plan = ${next.plan}, nodes = ${next.nodes}, devices = ${next.devices},
              features = ${next.features === null ? null : ctx.tx.array([...next.features], 'TEXT')}, expires_at = ${key.expiresAt}, updated_at = ${ctx.now}
        where id = ${id}`;
     await auditCtx(ctx, { action: 'license.changed', targetType: 'license', targetId: id, details: { changes, keyId: key.id, kid: key.kid } });
@@ -696,6 +708,9 @@ export async function importLicense(ctx: ServiceCtx, body: ImportBody): Promise<
   const c = verified.claims;
   if (c.jti.length > MAX_JTI_LENGTH) throw new HttpError(400, 'invalid', `The license ID (jti) is longer than ${MAX_JTI_LENGTH} characters.`, { fields: ['token'] });
   if (c.nodes > MAX_NODES) throw new HttpError(400, 'invalid', `The key allows ${c.nodes} nodes; the portal stores at most ${MAX_NODES}.`, { fields: ['token'] });
+  // The node reads a number in a personal key only to raise its 100 devices; the portal issues none and takes none in (dev-docs/device-agent.md 10.1).
+  if (c.plan === 'personal' && c.devices !== undefined) throw new HttpError(400, 'invalid', `${PERSONAL_DEVICES_FIXED} This key names ${c.devices}.`, { fields: ['token'] });
+  if (c.devices !== undefined && c.devices > MAX_DEVICES) throw new HttpError(400, 'invalid', `The key allows ${c.devices} managed devices; the portal stores at most ${MAX_DEVICES}.`, { fields: ['token'] });
   if (c.exp < 0 || c.exp > MAX_STORABLE_EXP) throw new HttpError(400, 'invalid', 'The key expires outside the dates the portal stores (1970 to 9999).', { fields: ['token'] });
   if (maybeOne(await ctx.tx<{ id: string }[]>`select id from licenses where id = ${c.jti}`)) {
     fail('conflict', `A license with the ID ${c.jti} already exists.`);
@@ -705,8 +720,8 @@ export async function importLicense(ctx: ServiceCtx, body: ImportBody): Promise<
   const features = c.features && c.features.length > 0 ? [...c.features] : null;
   const expiresAt = new Date(c.exp * 1000);
   await ctx.tx`
-    insert into licenses (id, customer_id, licensee, plan, nodes, features, expires_at, source, created_at, created_by, created_by_label, updated_at)
-    values (${c.jti}, ${customer.id}, ${c.sub}, ${c.plan}, ${c.nodes}, ${features === null ? null : ctx.tx.array(features, 'TEXT')}, ${expiresAt},
+    insert into licenses (id, customer_id, licensee, plan, nodes, devices, features, expires_at, source, created_at, created_by, created_by_label, updated_at)
+    values (${c.jti}, ${customer.id}, ${c.sub}, ${c.plan}, ${c.nodes}, ${c.devices ?? null}, ${features === null ? null : ctx.tx.array(features, 'TEXT')}, ${expiresAt},
             'import', ${ctx.now}, ${by.id}, ${by.label}, ${ctx.now})`;
   const keyId = newId('key');
   const snapshot: Record<string, unknown> = { ...c, ...(features ? { features } : {}) };
@@ -717,9 +732,9 @@ export async function importLicense(ctx: ServiceCtx, body: ImportBody): Promise<
     action: 'license.imported',
     targetType: 'license',
     targetId: c.jti,
-    details: { customerId: customer.id, licensee: c.sub, plan: c.plan, nodes: c.nodes, features, expiresOn: expiresOnOf(c.exp), keyId, kid: verified.kid, ...(c.nbf ? { nbf: c.nbf } : {}) },
+    details: { customerId: customer.id, licensee: c.sub, plan: c.plan, nodes: c.nodes, devices: c.devices ?? null, features, expiresOn: expiresOnOf(c.exp), keyId, kid: verified.kid, ...(c.nbf ? { nbf: c.nbf } : {}) },
   });
-  ctx.log.info('license key imported', { jti: c.jti, keyId, kid: verified.kid, plan: c.plan, nodes: c.nodes, features, exp: c.exp, actor: by.label });
+  ctx.log.info('license key imported', { jti: c.jti, keyId, kid: verified.kid, plan: c.plan, nodes: c.nodes, devices: c.devices ?? null, features, exp: c.exp, actor: by.label });
   return c.jti;
 }
 
@@ -774,6 +789,7 @@ function myLicenseDto(r: MyLicenseRow, now: Date): MyLicense {
     licensee: r.licensee,
     plan: r.plan,
     nodes: r.nodes,
+    devices: r.devices,
     features: r.features,
     expiresOn: expiresOnOf(r.expires_at),
     state: stateOf(r, now),

@@ -1,5 +1,5 @@
 import { html, type Html } from "../html.ts";
-import { HOMELAB_FEATURES, LICENSE_FREE_NODES, MIGRATIONS, MIGRATION_COMPARISON, docs } from "../content.ts";
+import { HOMELAB_FEATURES, LICENSE_FREE_DEVICES, LICENSE_FREE_NODES, MIGRATIONS, MIGRATION_COMPARISON, docs } from "../content.ts";
 import { external, icon } from "./layout.ts";
 
 export function migrationCards(): Html {
@@ -33,7 +33,7 @@ export function moveOver(): Html {
         <h2 id="homelab-key-title">Free for your homelab.</h2>
         <p>Eligible personal and household use is free under the Kudurru Community License. Start with one node, the default policy and the built-in administrator, without a key.</p>
         <ul class="points">
-          <li>A free key covers up to ${LICENSE_FREE_NODES} nodes</li>
+          <li>A free key covers up to ${LICENSE_FREE_NODES} nodes and ${LICENSE_FREE_DEVICES} managed devices</li>
           <li>Add policies for different devices and subnets</li>
           <li>Unlock OIDC, long-term statistics and the dnsdist / keepalived edge</li>
         </ul>
@@ -67,7 +67,7 @@ export function moveOver(): Html {
       <article>
         <p class="label">Kubernetes &amp; Helm</p>
         <h3>Keep your DNS in Git</h3>
-        <p>Manage zones, records and filtering as Kubernetes resources. Deploy with Helm and sync configuration with your GitOps tool. Start with one replica; a free key covers up to ${LICENSE_FREE_NODES} nodes.</p>
+        <p>Manage zones, records and filtering as Kubernetes resources. Deploy with Helm and sync configuration with your GitOps tool. Start with one replica; a free key covers up to ${LICENSE_FREE_NODES} nodes and ${LICENSE_FREE_DEVICES} managed devices.</p>
         ${external(docs("/start/kubernetes/"), html`Deploy with Helm ${icon.arrow}`, "more")}
       </article>
     </div>

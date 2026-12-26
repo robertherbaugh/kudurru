@@ -217,7 +217,7 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
 
   // 5. Issue.
   requireSigner(ctx);
-  const terms: KeyTerms = { licensee: req.name, plan: 'personal', nodes: PERSONAL_MAX_NODES, features: null, expiresOn: personalExpiresOn(ctx.now) };
+  const terms: KeyTerms = { licensee: req.name, plan: 'personal', nodes: PERSONAL_MAX_NODES, devices: null, features: null, expiresOn: personalExpiresOn(ctx.now) };
   assertPolicy(terms, ctx.now, (f) => (f === 'licensee' ? 'name' : f));
   const customer = person ?? (await createCustomer(ctx, { name: req.name, kind: 'person', contactEmail: req.email }));
   const inviteUrl = await ensureMember(ctx, customer.id, req.email, { linkUserId, invite: req.source === 'web' });

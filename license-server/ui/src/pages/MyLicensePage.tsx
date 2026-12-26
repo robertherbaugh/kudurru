@@ -17,12 +17,13 @@ import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core
 import { Text } from '@astryxdesign/core/Text';
 import { useState } from 'react';
 import type { MyLicenseDetail, PersonalRequestResult } from '@shared/api';
-import { ATTESTATION_STATEMENT, GRACE_DAYS, LICENSE_PAGE_URL, NONCOMMERCIAL_LICENSE_URL, planLabel } from '@shared/catalog';
+import { ATTESTATION_STATEMENT, devicesInWords, GRACE_DAYS, LICENSE_PAGE_URL, NONCOMMERCIAL_LICENSE_URL, planLabel } from '@shared/catalog';
 import { ApiError } from '../api/client';
 import { useApi, useCan, useMe } from '../api/context';
 import { useFieldErrors } from '../api/fieldErrors';
 import { useCatalog, useMyLicense, useRouteMutation } from '../api/hooks';
 import { MemberStatusBadge, StateBadge } from '../components/badges';
+import { DEVICES_LABEL } from '../components/DevicesField';
 import { InstallPanel, KeyNotices, KeyPanel } from '../components/keys';
 import type { PageProps } from '../routes';
 import { utcDay } from '../lib/dates';
@@ -86,6 +87,7 @@ export default function MyLicensePage({ params }: PageProps) {
                 <MetadataListItem label="Customer">{l.customer.name}</MetadataListItem>
                 <MetadataListItem label="Plan">{planLabel(l.plan)}</MetadataListItem>
                 <MetadataListItem label="Nodes">{formatExact(l.nodes)}</MetadataListItem>
+                <MetadataListItem label={DEVICES_LABEL}>{devicesInWords(l)}</MetadataListItem>
                 <MetadataListItem label="Features">{featuresInWords(l.features)}</MetadataListItem>
                 <MetadataListItem label="Expires (UTC)">{utcDay(l.expiresOn)}</MetadataListItem>
                 <MetadataListItem label="Keeps working until (UTC)">{utcDay(l.keepsWorkingUntil)}</MetadataListItem>

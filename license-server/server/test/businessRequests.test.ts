@@ -53,8 +53,8 @@ const form = (email: string, extra: Record<string, unknown> = {}) => ({
 });
 
 async function stored(email: string) {
-  return t.db<{ id: string; name: string; company: string; edition: string; nodes: number; details: string; status: string; ip: string | null; user_agent: string | null }[]>`
-    select id, name, company, edition, nodes, details, status, host(ip) as ip, user_agent from business_requests where email = ${email} order by created_at`;
+  return t.db<{ id: string; name: string; company: string; edition: string; nodes: number; devices: number | null; details: string; status: string; ip: string | null; user_agent: string | null }[]>`
+    select id, name, company, edition, nodes, devices, details, status, host(ip) as ip, user_agent from business_requests where email = ${email} order by created_at`;
 }
 
 describeDb('POST /api/v1/public/business-requests', () => {
@@ -70,7 +70,7 @@ describeDb('POST /api/v1/public/business-requests', () => {
     expect(res.body).toEqual({ status: 'sent' });
     const rows = await stored(email);
     expect([...rows]).toEqual([
-      { id: expect.stringMatching(/^brq_/) as string, name: 'Ada Admin', company: 'Example GmbH', edition: 'enterprise', nodes: 12, details: 'OIDC and edge.\nBy Q3.', status: 'open', ip: '127.0.0.1', user_agent: 'Firefox' },
+      { id: expect.stringMatching(/^brq_/) as string, name: 'Ada Admin', company: 'Example GmbH', edition: 'enterprise', nodes: 12, devices: null, details: 'OIDC and edge.\nBy Q3.', status: 'open', ip: '127.0.0.1', user_agent: 'Firefox' },
     ]);
 
     const toRequester = app.mailer.to(email);
@@ -78,6 +78,8 @@ describeDb('POST /api/v1/public/business-requests', () => {
     expect(toRequester[0]!.subject).toBe('We have your kudurru business license request');
     expect(toRequester[0]!.text).toContain('Edition:    Enterprise');
     expect(toRequester[0]!.text).toContain('Nodes:      12');
+    // The question about devices was not answered, so neither mail names any.
+    for (const mail of app.mailer.sent) expect(mail.text).not.toContain('Devices:');
     // The address is unconfirmed: nothing the submitter wrote is repeated to it.
     for (const written of ['Ada Admin', 'Example GmbH', 'OIDC and edge.', email]) {
       expect(toRequester[0]!.text).not.toContain(written);
@@ -93,7 +95,27 @@ describeDb('POST /api/v1/public/business-requests', () => {
 
     const event = (await t.db<{ actor_label: string; ip: string | null; details: unknown }[]>`
       select actor_label, ip, details from audit_events where action = 'business_request.received' and target_id = ${rows[0]!.id}`)[0]!;
-    expect(event).toEqual({ actor_label: 'public form', ip: null, details: { edition: 'enterprise', nodes: 12 } });
+    expect(event).toEqual({ actor_label: 'public form', ip: null, details: { edition: 'enterprise', nodes: 12, devices: null } });
+  });
+
+  test('the device number is optional: stored, in the mails, the list and the audit; 0 is an answer', async () => {
+    for (const [given, kept] of [[40, 40], [0, 0], [100_000, 100_000], [null, null]] as const) {
+      const email = addr('devices');
+      app.mailer.clear();
+      expect((await call(app, 'publicBusinessRequest', { body: form(email, { devices: given }) })).status).toBe(202);
+      const row = (await stored(email))[0]!;
+      expect(row.devices).toBe(kept);
+      const toRequester = app.mailer.to(email)[0]!;
+      const toAdmin = app.mailer.to('admin@example.org')[0]!;
+      for (const mail of [toRequester, toAdmin]) {
+        if (kept === null) expect(mail.text).not.toContain('Devices:');
+        else expect(mail.text).toContain(`Devices:    ${kept}`);
+      }
+      const listed = (await callJson(app, 'businessRequestsList', { as: admin })).body.items.find((r) => r.id === row.id)!;
+      expect(listed.devices).toBe(kept);
+      const event = (await t.db<{ details: Record<string, unknown> }[]>`select details from audit_events where action = 'business_request.received' and target_id = ${row.id}`)[0]!;
+      expect(event.details).toEqual({ edition: 'enterprise', nodes: 12, devices: kept });
+    }
   });
 
   test('details are optional; the approvers are the license admins when ADMIN_NOTIFY_EMAIL is unset', async () => {
@@ -117,6 +139,10 @@ describeDb('POST /api/v1/public/business-requests', () => {
     ['no nodes', { nodes: 0 }, ['nodes']],
     ['too many nodes', { nodes: 10_001 }, ['nodes']],
     ['nodes as text', { nodes: '5' }, ['nodes']],
+    ['fewer than no devices', { devices: -1 }, ['devices']],
+    ['too many devices', { devices: 100_001 }, ['devices']],
+    ['part of a device', { devices: 1.5 }, ['devices']],
+    ['devices as text', { devices: '40' }, ['devices']],
     ['a blank company', { company: '   ' }, ['company']],
     ['a long company', { company: 'x'.repeat(161) }, ['company']],
     ['long details', { details: 'x'.repeat(1501) }, ['details']],
@@ -132,7 +158,7 @@ describeDb('POST /api/v1/public/business-requests', () => {
   test('400 invalid with every field for a body that is not an object, a wrong content type or bad JSON', async () => {
     const arr = await callJson(app, 'publicBusinessRequest', { body: ['name'] });
     expect(arr.status).toBe(400);
-    expect(arr.error?.fields).toEqual(['name', 'email', 'company', 'edition', 'nodes', 'details']);
+    expect(arr.error?.fields).toEqual(['name', 'email', 'company', 'edition', 'nodes', 'devices', 'details']);
     const text = await call(app, 'publicBusinessRequest', { rawBody: JSON.stringify(form(addr('ct'))), headers: { 'Content-Type': 'text/plain' } });
     expect(text.status).toBe(400);
     const bad = await call(app, 'publicBusinessRequest', { rawBody: '{"name":', headers: { 'Content-Type': 'application/json' } });

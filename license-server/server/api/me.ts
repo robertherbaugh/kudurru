@@ -11,7 +11,7 @@ import { ATTESTATION_LICENSE, ATTESTATION_STATEMENT, LICENSE_PAGE_URL } from '..
 import { hasBody, readJson, v } from '../http/body';
 import { fail, HttpError, json, keyFile } from '../http/errors';
 import type { PartialHandlerMap, Principal, RequestContext } from '../http/types';
-import { licenseeField } from '../licensing/claims';
+import { licenseeField, noDevicesField } from '../licensing/claims';
 import { myLicenseDetail, myLicenseKey, myLicenses } from '../services/licenses';
 import { previewInvite, redeemInvite } from '../services/members';
 import { renewMyLicense, requestPersonalKey } from '../services/personal';
@@ -27,8 +27,8 @@ export function requirePrincipal(ctx: Pick<RequestContext, 'principal'>): Princi
 /** The public form's "use" rules: 1-1000 UTF-16 code units, not blank (line breaks allowed). */
 export const useField = v.string({ min: 1, max: 1000, trim: true, multiline: true });
 
-const PersonalRequestShape = v.object({ name: licenseeField, use: useField, noncommercial: v.literal(true) });
-const RenewShape = v.object({ noncommercial: v.literal(true) });
+const PersonalRequestShape = v.object({ name: licenseeField, use: useField, noncommercial: v.literal(true), devices: noDevicesField });
+const RenewShape = v.object({ noncommercial: v.literal(true), devices: noDevicesField });
 const TokenShape = v.object({ token: v.string({ min: 1, max: 200 }) });
 
 /** The verified email a personal key goes to, or 400 email_unverified (the form on kudurru.io is the way then). */

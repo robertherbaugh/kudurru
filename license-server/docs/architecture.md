@@ -49,6 +49,14 @@ signer reject explicit `branding` on Personal, Business or Trial. Nodes also
 enforce the plan restriction when they verify imported or manually signed keys.
 This adds no node-to-portal request and changes no signed wire format.
 
+The `devices` claim, between `nodes` and `features`, is the number of
+managed devices a key covers. The portal writes it only into business,
+enterprise and trial keys that have a number; a personal key covers 100
+devices on the node and says nothing about them, so its bytes are the same
+as before the claim existed. `deviceLimitOf` in `shared/catalog.ts` is the
+node's rule (`Claims.DeviceLimit` in `internal/license`), and
+`server/test/node-oracle.test.ts` compares the two on real keys.
+
 ## Sign-in
 
 ```mermaid
@@ -186,7 +194,7 @@ sequenceDiagram
     participant P as portal
     participant DB as Postgres
     actor A as license admin
-    V->>W: Request a key: business (name, email, company, edition, nodes, details)
+    V->>W: Request a key: business (name, email, company, edition, nodes, devices, details)
     W->>P: POST /api/v1/public/business-requests (CORS)
     P->>DB: limits per network and per email, then business_requests (open)
     P-->>W: 202 sent
@@ -217,7 +225,7 @@ sequenceDiagram
     participant DB as Postgres
     actor C as authorized contact
     A->>P: New Order Form, or Draft Order Form on a business request
-    P->>DB: order_forms (draft, OF-year-number), fees from the price list
+    P->>DB: order_forms (draft, OF-year-number), fees from the price list, the device fee empty
     A->>P: change the draft on its page, then Send
     P->>DB: status sent, SHA-256 of the document text, each contact a member
     P->>C: mail: the form's link (and an invite link without access)
@@ -230,7 +238,7 @@ sequenceDiagram
         P->>DB: status executed (final)
         P->>C: mail: the signed copy (OF-year-number.md)
         A->>P: Issue license (the wizard filled in from the form)
-        P->>DB: the license (within the form's customer, plan, nodes, features and term), the form's license_id, its business request issued
+        P->>DB: the license (within the form's customer, plan, nodes, devices, features and term), the form's license_id, its business request issued
     else decline (with a note)
         C->>P: POST /api/v1/me/order-forms/:id/decline
         P->>A: mail per approver: the note
@@ -319,6 +327,7 @@ erDiagram
         text licensee
         text plan
         int nodes
+        int devices "null: none, or the 100 of a personal key"
         text_array features "null: all features available to plan"
         timestamptz expires_at
         text status "active or withdrawn"
@@ -345,6 +354,7 @@ erDiagram
         text company
         text edition "core or enterprise"
         int nodes
+        int devices "null: not answered"
         text status "open issued closed"
     }
     order_forms {
@@ -352,7 +362,7 @@ erDiagram
         text number "OF-year-number"
         text status "draft sent accepted executed declined void"
         int version
-        jsonb terms "Schedule A"
+        jsonb terms "Schedule A, with devices and their fee"
         text document_sha256 "of the text sent"
         text document_text "the text sent"
         jsonb customer_acceptance
@@ -380,7 +390,9 @@ job deletes approval links 30 days after they expire (migration 0003 adds
 the table and its grant). Deleting a user (migration 0004 grants it)
 deletes their sessions and memberships; every other reference keeps its
 label and loses the link. Migration 0005 adds `business_requests`, 0006
-`order_forms` and its number sequence (forms are never deleted).
+`order_forms` and its number sequence (forms are never deleted), 0007 the
+`devices` columns; an Order Form stored before them reads as one without
+devices.
 
 ## Roles
 

@@ -66,7 +66,7 @@ Hosting on Cloudflare Containers: [cloudflare/README.md](cloudflare/README.md).
 | `server/licensing/` | The JWS signer that matches `license.Sign` byte for byte, the keyring and the issuing policy |
 | `server/services/`, `server/api/` | Customers, members, licenses, personal and public key requests, business requests, Order Forms, users, the block list, audit and system pages; `api/` holds the thin handlers |
 | `server/mail/` | SMTP (nodemailer), mail texts and the shared branded HTML layout |
-| `server/migrations/` | The schema; `0002` grants the runtime role exactly what the code uses (`0003` adds the approval links' table, `0004` deleting users, `0005` the business requests' table, `0006` the Order Forms' table and number sequence, each with its grant) |
+| `server/migrations/` | The schema; `0002` grants the runtime role exactly what the code uses (`0003` adds the approval links' table, `0004` deleting users, `0005` the business requests' table, `0006` the Order Forms' table and number sequence, each with its grant; `0007` adds the device numbers of licenses and business requests, which need none) |
 | `server/test/` | `bun test` against Postgres; the Go golden vectors and node oracle in `golden/` |
 | `ui/` | The UI (Vite, React 19, Astryx 0.6.8); `ui/src/ui/` is the kit copied from `dashboard/src`, each file marked with where it came from |
 | `e2e/` | Playwright: every role, the kudurru.io form and the one-click approval through Dex and Mailpit; every key handed out is judged by the node's own code |
@@ -122,6 +122,16 @@ out; the admin fallback then is "Email key" from a license's page.
   to Personal. Every key is valid for more than a day from now; `exp` is 23:59:59 UTC of the chosen date, so `kudurru
   license status` prints the same date the portal shows. Nodes keep
   accepting a key for 30 days after it expires.
+- **Managed devices.** A key may carry `devices`, the number of laptops and
+  desktops that may be enrolled at one time
+  (`dev-docs/device-agent.md` 10.1). A business, enterprise or trial key
+  covers its number, 1 to 100000, and none without one; an explicit feature
+  list and the number go together (`devices` in the list, or no list). A
+  personal key always covers 100 devices, whatever it says, so the portal
+  gives it no number: it offers no field for one, and refuses a number on
+  request, issue, change, renewal, approval and import, in the database too. A
+  personal key is therefore byte for byte what it was before devices
+  existed. Nodes older than the claim ignore it.
 - **Enterprise branding.** Custom branding requires the Enterprise plan.
   Terms validation and the final signer reject explicit `branding` on any
   other plan. An omitted feature list grants all features available to that
@@ -182,7 +192,8 @@ migration:
 - `license_portal_app` is the only role the serving container holds.
   Migration `0002` grants it exactly what the server's SQL uses; `0003`
   adds the approval links' table, `0004` deleting users, `0005` the
-  business requests' table and `0006` the Order Forms' table:
+  business requests' table and `0006` the Order Forms' table. `0007` adds
+  columns only, which the grants cover:
 
 | Table | Runtime privileges |
 |---|---|
@@ -216,7 +227,12 @@ docker run --rm -e DATABASE_MIGRATE_URL='postgres://license_portal_owner:…@<ho
 ```
 
 The server refuses to start against a schema newer than it knows, so fix
-forward rather than rolling back across a migration. Use a direct
+forward rather than rolling back across a migration. This matters most for
+`0007`: a release before it that is still running, or was put back with the
+schema changed by hand, renews a license with a device number without the
+number, and shows an Order Form with devices as one without. Do not run old
+and new instances side by side once a license or an Order Form names
+devices. Use a direct
 connection, not a transaction pooler (PlanetScale: port 5432, not 6432):
 the migration lock and Bun's prepared statements need a session.
 `DATABASE_TLS=verify-full` (the default) checks the certificate against
@@ -265,17 +281,18 @@ certification is recorded with the request and then with the license.
 ## Business requests
 
 The form's business choice posts `{"name", "email", "company", "edition",
-"nodes", "details", "website": ""}` to `POST
+"nodes", "devices", "details", "website": ""}` to `POST
 /api/v1/public/business-requests` from an origin in
 `PUBLIC_FORM_ORIGINS`: `edition` is `core` (Commercial Core) or
-`enterprise`, `nodes` a whole number from 1 to 10000, `details` optional
+`enterprise`, `nodes` a whole number from 1 to 10000, `devices` optional
+(laptops and desktops to manage, 0 to 100000), `details` optional
 (up to 1500 characters), `website` the honeypot. It answers 202 for every
 valid request, 400 with `fields` or 429 with `Retry-After`; when the
 portal cannot be reached or answers anything else, the form opens an email
 to hello@kudurru.io instead. There is no confirmation link (nothing is
 signed until a license admin issues a license): the request is stored at
 once, the requester gets "We have your kudurru business license request"
-(fixed text plus the edition and node count: the address is unconfirmed,
+(fixed text plus the edition and the counts: the address is unconfirmed,
 so the mail never repeats the name, company or details), and each address of `ADMIN_NOTIFY_EMAIL` (or, when it
 is unset, every enabled license admin and superadmin with a verified
 email) gets "Business license request from <company>" with a link to the
@@ -288,7 +305,7 @@ admin replies to the requester by email, then either:
 - **Issue license**: the issue wizard opens with a new organization
   customer named after the company, the requester's email as its contact,
   the plan of the edition (Commercial Core as `business`, Enterprise as
-  `enterprise`) and the nodes asked for, all editable. Signing marks the
+  `enterprise`) and the nodes and devices asked for, all editable. Signing marks the
   request issued, with a link to the license.
 - **Close**: with a note for the record (nothing is mailed).
 
@@ -300,7 +317,7 @@ A request is decided once. The audit trail records
 
 An Order Form is Schedule A of the
 [commercial agreement](../COMMERCIAL_LICENSE_AGREEMENT.md): the plan, the
-included modules, the Licensed Production Nodes, scope, the subscription
+included modules, the Licensed Production Nodes, the Licensed Devices, scope, the subscription
 term, the fees and the legal terms of one customer's commercial license.
 The portal drafts it, the customer accepts it electronically, the licensor
 countersigns it, and a license is issued from it. License admins work on
@@ -310,12 +327,23 @@ licenses.
 - **Draft.** "New Order Form" (on Order Forms or a customer's page) or
   "Draft Order Form" on a business request (Requests, Business: a new
   organization customer named after the company, the requester as the
-  first authorized contact, the edition and the nodes asked for). The fees
+  first authorized contact, the edition, the nodes and the devices asked for). The fees
   start from the website's price list (`shared/pricing.ts`: platform fee
   plus nodes × the per-node fee, 10% off the node fee from 25 nodes, a quote
   from 50) and may be changed to what was agreed. An empty licensor address
   takes the last form's. A draft is changed on its page; it may have gaps
   (the customer's address, governing law, …), and the page lists them.
+- **Managed devices.** Their number is part of the plan and needs the
+  Managed devices module (all modules, or named). They have no list price:
+  the device fee starts empty, nothing suggests an amount, and the form is
+  not sent before a license admin types the agreed one (a typed zero is an
+  answer: included). The annual fee is still what the license admin typed; the page
+  shows the sum of the parts beside it. A form with devices refers to the
+  Kudurru Device Terms. While `DEVICE_TERMS_URL` in `shared/catalog.ts` is
+  null, because those terms are not published, such a form can be drafted
+  but not sent, and the page says so. Setting the URL there, once counsel
+  has approved the text, is the one change that opens it. A license issued
+  by hand, a trial for example, does not wait for it.
 - **Send.** Freezes the text: the portal renders the document
   (`orderFormDocument`, Markdown) and stores the text with its SHA-256;
   every copy and download is made from that stored text, so the hash stays
@@ -336,12 +364,13 @@ licenses.
   contacts get the signed copy (`OF-<year>-<number>.md`, both acceptances
   and the hash) by mail. Either party downloads it from the form's page.
 - **Issue license.** On an executed form: the issue wizard with the form's
-  customer, the edition's plan, the nodes, the features of the included
+  customer, the edition's plan, the nodes, the devices, the features of the included
   modules (all of them, the named ones, or, for none, the admin's choice:
   a key cannot list no feature), the subscription end as the expiry and
   the form's number as the agreement reference. The server refuses a key
   the form does not cover (another customer or plan, more nodes than its
-  production plus nonproduction nodes, other features, an expiry after the
+  production plus nonproduction nodes, more devices than agreed or no
+  device number when the form has one, other features, an expiry after the
   subscription end). One license per form; the business request it was
   drafted from becomes issued.
 - **Void.** Any form that is not executed, with an internal reason. The
@@ -375,8 +404,8 @@ the Requests page, and the requester gets a mail saying it waits for
 approval. A second request while one is open is the same request (and
 mails nobody again). Approving renews the person's
 active personal key (to 365 days after the later of today and its current
-expiry) or issues a new one (personal, 3 nodes, all features available to
-Personal, 365 days)
+expiry) or issues a new one (personal, 3 nodes, 100 managed devices, all
+features available to Personal, 365 days)
 and mails it to the requester; rejecting needs a note, which is mailed to
 the requester.
 
