@@ -84,7 +84,7 @@ export interface ConfirmationMail {
   /** ${PUBLIC_URL}/verify?token=<token> */
   url: string;
   publicUrl: string;
-  /** Personal keys wait for an admin's approval (PERSONAL_AUTO_APPROVE=false). */
+  /** Every personal key waits for an admin's approval (PERSONAL_AUTO_APPROVE=false); else the key follows the confirmation, exceptions aside. */
   approvalRequired: boolean;
 }
 
@@ -99,7 +99,7 @@ export function confirmationMail(m: ConfirmationMail): MailMessage {
       'Hello,',
       m.approvalRequired
         ? 'Someone, hopefully you, asked on kudurru.io for a free personal kudurru license key for this address. Confirm the request with this link; once an administrator approves it, the key is sent to this address:'
-        : 'Someone, hopefully you, asked on kudurru.io for a free personal kudurru license key for this address. Confirm the request and the key is sent to this address:',
+        : 'Someone, hopefully you, asked on kudurru.io for a free personal kudurru license key for this address. Confirm the request with this link, and the key is sent to this address (a few requests need a review first; we then tell you by email):',
       m.url,
       `The link works for ${CONFIRM_TTL_HOURS} hours and only once. If you did not ask for a key, ignore this message: nothing happens without the confirmation.`,
       'A free personal/nonprofit key is for eligible community use only.',

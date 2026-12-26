@@ -324,7 +324,7 @@ export interface Catalog {
   };
   /** Today as the server sees it (UTC); date presets count from it. */
   today: ExpiresOn;
-  /** A personal key waits for an admin's approval (PERSONAL_AUTO_APPROVE=false, the default); nothing is signed on its own. */
+  /** Every personal key waits for an admin's approval (PERSONAL_AUTO_APPROVE=false). False, the default: a key is signed at once, and only the exceptions wait (ReviewReason). */
   approvalRequired: boolean;
 }
 
@@ -1264,7 +1264,7 @@ export interface SystemInfo {
     personalAutoApproveMaxPerDay: number;
   };
   issuing: { maxPerActorPerDay: number };
-  /** Who approves personal keys: required (the default) or automatic; the mail recipients of new requests. */
+  /** Who approves personal keys: automatic (the default) or required; the mail recipients of the requests that wait. */
   approval: {
     required: boolean;
     /** ADMIN_NOTIFY_EMAIL, or when unset the enabled license admins and superadmins with a verified email. */

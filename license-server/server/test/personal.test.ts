@@ -1,14 +1,17 @@
 // The personal-key decision tree (design spec §6 "Personal keys", §10
-// "personal flow outcomes"). With approval required (the default): a new
-// key and a renewal in the window wait (pending_review, auto_approve_off),
-// the requester and every approver are mailed (each approver with a
-// one-click link of their own; ADMIN_NOTIFY_EMAIL or the admin users), a
-// resend stays automatic. With PERSONAL_AUTO_APPROVE=true: issued, resent,
-// renewed (in the window, in grace, expired) and daily_cap. Both: blocked
+// "personal flow outcomes"). With PERSONAL_AUTO_APPROVE=true (the default,
+// AUTO here): issued, resent, renewed (in the window, in grace, expired) and
+// daily_cap, which parallel requests cannot pass; a request that waited
+// before is closed by the automatic key that answers it. With approval
+// required (testConfig's setting): a new key and a renewal in the window
+// wait (pending_review, auto_approve_off), the requester and every approver
+// are mailed (each approver with a one-click link of their own;
+// ADMIN_NOTIFY_EMAIL or the admin users), a resend stays automatic. Both:
+// blocked
 // and withdrawn_history wait without a link, one open request per address,
 // person customers only (never an organization), portal requests linked to
-// the user, web requests with an invite link in the key mail, no signer =
-// nothing stored, a failed mail after the commit keeps the key; and the
+// the user, web requests with an invite link in the key mail, no signer or
+// a failed signature = nothing stored, a failed mail after the commit keeps the key; and the
 // portal routes (verified email required, renew own key with a fresh
 // certification: renewed, or a request that waits).
 import { afterAll, beforeAll, expect, test } from 'bun:test';
@@ -25,12 +28,13 @@ import { signingUnavailable, type SigningState } from '../licensing/types';
 import { MemoryLogger, silentLogger } from '../log';
 import { MemoryMailer } from '../mail/memory';
 import { requestPersonalKey, type PersonalRequest } from '../services/personal';
+import { decideApproval } from '../services/requests';
 import { inTransaction, publicActor, type Actor } from '../services/types';
 import { callJson, makeTestApp, type TestApp } from './call';
 import { describeDb, hasDb, useTestDb as fileDatabase } from './db';
 import { createCustomer, createUser, signInAs, testConfig } from './fixtures';
 
-/** PERSONAL_AUTO_APPROVE=true: the automatic path. */
+/** PERSONAL_AUTO_APPROVE=true, the default: the automatic path. */
 const AUTO = (): Config => testConfig({ personal: { autoApprove: true } });
 
 /** The one-click approve links in a set of mails. */
@@ -232,7 +236,7 @@ describeDb('requestPersonalKey', () => {
     expect(r.mailer.to('admin@example.org')[0]!.text).toContain('A license of this person was withdrawn before.');
   });
 
-  test('approval required (the default): nothing is signed; the requester and each approver are mailed, each approver with a link of their own', async () => {
+  test('approval required: nothing is signed; the requester and each approver are mailed, each approver with a link of their own', async () => {
     const addr = email('approval');
     const config = testConfig({ mail: { adminNotify: ['first-admin@example.org', 'second-admin@example.org'] } });
     const now = new Date();
@@ -343,11 +347,17 @@ describeDb('requestPersonalKey', () => {
     expect(r.log.find('request waiting for review, nobody notified')).toHaveLength(1);
   });
 
-  test('pending_review (daily_cap): beyond PERSONAL_AUTO_APPROVE_MAX_PER_DAY automatic keys today', async () => {
+  /** The automatic personal keys of today, as the daily cap counts them. */
+  async function automaticToday(): Promise<number> {
     const midnight = new Date(`${todayUtc()}T00:00:00Z`);
-    const today = Number((await t.db<{ n: string }[]>`
-      select count(*) as n from licenses l where l.plan = 'personal' and l.source in ('web', 'portal') and l.created_at >= ${midnight}
-        and not exists (select 1 from license_requests r where r.resulting_license_id = l.id)`)[0]!.n);
+    const rows = await t.db<{ id: string }[]>`
+      select l.id from licenses l where l.created_at >= ${midnight}
+        and exists (select 1 from audit_events a where a.target_type = 'license' and a.target_id = l.id and a.action = 'license.issued' and a.details->>'autoApproved' = 'true')`;
+    return rows.length;
+  }
+
+  test('pending_review (daily_cap): beyond PERSONAL_AUTO_APPROVE_MAX_PER_DAY automatic keys today', async () => {
+    const today = await automaticToday();
     const config = testConfig({ personal: { autoApprove: true, autoApproveMaxPerDay: today + 1 } });
     expect((await run({ email: email('cap') }, { config })).outcome).toBe('issued');
     const capped = email('cap');
@@ -357,6 +367,75 @@ describeDb('requestPersonalKey', () => {
     // The daily cap only waits for a yes: the admin mail has an approve link.
     expect(approveTokens(r.mailer.to('admin@example.org').map((m) => m.text))).toHaveLength(1);
     expect((await run({ email: email('cap') }, { config: testConfig({ personal: { autoApprove: true, autoApproveMaxPerDay: 0 } }) })).outcome).toBe('pending_review');
+  });
+
+  test('requests at the same time cannot pass the daily cap together, nor give one address two keys', async () => {
+    const config = testConfig({ personal: { autoApprove: true, autoApproveMaxPerDay: (await automaticToday()) + 2 } });
+    const outcomes = (await Promise.all(Array.from({ length: 6 }, () => run({ email: email('burst') }, { config })))).map((r) => r.outcome);
+    expect(outcomes.filter((o) => o === 'issued')).toHaveLength(2);
+    expect(outcomes.filter((o) => o === 'pending_review')).toHaveLength(4);
+
+    const addr = email('twin');
+    const twins = (await Promise.all([0, 1, 2].map(() => run({ email: addr }, { config: AUTO() })))).map((r) => r.outcome);
+    expect(twins.sort()).toEqual(['issued', 'resent', 'resent']);
+    expect(await t.db`select 1 from customer_members where email = ${addr}`).toHaveLength(1);
+  });
+
+  test('a request that waited (approval was required, or the daily cap) is closed by the automatic key: no request and key side by side, its link decides nothing, the cap counts the key', async () => {
+    const addr = email('switch');
+    const before = await run({ email: addr, name: 'Early Eve' });
+    expect(before.outcome).toBe('pending_review');
+    const [link] = approveTokens(before.mailer.sent.map((m) => m.text));
+
+    const counted = await automaticToday();
+    const r = await run({ email: addr, name: 'Early Eve' }, { config: AUTO() });
+    expect(r.outcome).toBe('issued');
+    expect(r.mailer.sent.map((m) => [m.to, m.subject])).toEqual([[addr, 'Your kudurru license key']]);
+    expect(await openRequest(addr)).toBeUndefined();
+    const key = (await t.db<{ id: string }[]>`select id from license_keys where license_id = ${r.licenseId!}`)[0]!.id;
+    const closed = (await t.db<Record<string, unknown>[]>`select * from license_requests where id = ${before.requestId!}`)[0]!;
+    expect(closed).toMatchObject({ status: 'approved', decided_by: null, decided_by_label: 'automatic approval', resulting_license_id: r.licenseId!, resulting_key_id: key });
+    const event = (await t.db<{ actor_label: string; details: Record<string, unknown> }[]>`select actor_label, details from audit_events where action = 'request.approved' and target_id = ${before.requestId!}`)[0]!;
+    expect(event).toMatchObject({ actor_label: 'automatic approval', details: { licenseId: r.licenseId!, keyId: key, outcome: 'issued', autoApproved: true } });
+
+    // The link of the old approval mail signs no second key.
+    const deps = { db: t.db, config: AUTO(), log: silentLogger, signing, mailer: new MemoryMailer() };
+    const late = await decideApproval(deps, link!, { decision: 'approve' }).catch((e: unknown) => e);
+    expect((late as HttpError).key).toBe('conflict');
+    expect(await t.db`select 1 from license_keys where license_id = ${r.licenseId!}`).toHaveLength(1);
+
+    // The key stays an automatic one for the daily cap.
+    expect(await automaticToday()).toBe(counted + 1);
+    const full = testConfig({ personal: { autoApprove: true, autoApproveMaxPerDay: counted + 1 } });
+    expect((await run({ email: email('switch') }, { config: full })).outcome).toBe('pending_review');
+  });
+
+  test('a renewal that waited is closed by the automatic renewal too', async () => {
+    const addr = email('switchrenew');
+    const first = await run({ email: addr }, { config: AUTO() });
+    const expiresOn = expiresOnOf((await licenseOf(first.licenseId!)).expires_at);
+    const now = new Date(`${addDays(expiresOn, -10)}T12:00:00Z`);
+    const waiting = await run({ email: addr }, { now });
+    expect(waiting.outcome).toBe('pending_review');
+    const r = await run({ email: addr }, { now, config: AUTO() });
+    expect(r).toMatchObject({ outcome: 'renewed', licenseId: first.licenseId! });
+    const closed = (await t.db<Record<string, unknown>[]>`select * from license_requests where id = ${waiting.requestId!}`)[0]!;
+    expect(closed).toMatchObject({ status: 'approved', decided_by_label: 'automatic approval', resulting_license_id: first.licenseId! });
+  });
+
+  test('a signature that fails stores nothing: no customer, no member, no license, and a waiting request stays open', async () => {
+    const addr = email('signfail');
+    const waiting = await run({ email: addr });
+    const customers = async () => (await t.db<{ id: string }[]>`select id from customers`).length;
+    const count = await customers();
+    const broken: SigningState = { ...signing, signer: { ...signing.signer!, sign: () => Promise.reject(new Error('the signer broke')) } };
+    const mailer = new MemoryMailer();
+    const err = await run({ email: addr }, { config: AUTO(), signing: broken, mailer }).catch((e: unknown) => e);
+    expect((err as Error).message).toBe('the signer broke');
+    expect(await customers()).toBe(count);
+    expect(await t.db`select 1 from customer_members where email = ${addr}`).toHaveLength(0);
+    expect(mailer.sent).toHaveLength(0);
+    expect((await openRequest(addr))?.id).toBe(waiting.requestId);
   });
 
   test('no signer: 503 signing_unavailable and nothing stored', async () => {
@@ -412,7 +491,7 @@ describeDb('portal routes', () => {
     }
   });
 
-  test('POST /me/requests with approval required (the default): pending_review, the request is the user\'s own', async () => {
+  test('POST /me/requests with approval required: pending_review, the request is the user\'s own', async () => {
     const addr = email('portalwait');
     const user = await createUser(t.db, { email: addr });
     const s = await signInAs(t.db, user);
@@ -503,6 +582,39 @@ describeDb('portal routes', () => {
     // Asking again while it waits is the same request.
     const again = await callJson(app, 'myLicenseRenew', { as: s, params: { id }, body: { noncommercial: true } });
     expect(again.body).toEqual({ outcome: 'pending_review', requestId: res.body.requestId! });
+  });
+
+  test('automatic approval: the portal\'s Renew closes a renewal that waited; a request about another license stays open', async () => {
+    const addr = email('renewswitch');
+    const user = await createUser(t.db, { email: addr });
+    const s = await signInAs(t.db, user);
+    const issued = await callJson(auto, 'myRequestCreate', { as: s, body: { name: 'Switching Sam', use: 'homelab', noncommercial: true } });
+    const id = issued.body.licenseId!;
+    const expireSoon = async (license: string) => {
+      const soon = new Date(`${addDays(todayUtc(), 10)}T23:59:59Z`);
+      await t.db`update licenses set expires_at = ${soon} where id = ${license}`;
+      await t.db`update license_keys set expires_at = ${soon} where license_id = ${license}`;
+    };
+    const statusOf = async (request: string) => (await t.db<{ status: string }[]>`select status from license_requests where id = ${request}`)[0]!.status;
+    await expireSoon(id);
+    const waiting = await callJson(app, 'myLicenseRenew', { as: s, params: { id }, body: { noncommercial: true } });
+    expect(waiting.body.outcome).toBe('pending_review');
+
+    // A personal key of an organization, which approving the request would not renew.
+    const org = await createCustomer(t.db, { kind: 'organization', members: [{ email: addr, userId: user.id }] });
+    const other = `lic_sw${org.id.slice(4, 14)}`;
+    await t.db`insert into licenses (id, customer_id, licensee, plan, nodes, expires_at, source, created_by_label) values (${other}, ${org.id}, 'Org Personal', 'personal', 3, now() + interval '10 days', 'admin', 'test')`;
+    await t.db`
+      insert into license_keys (id, license_id, kid, token, claims, issued_at, expires_at, issued_by_label, reason)
+      values (${'key_' + other.slice(4)}, ${other}, 'server-test-1', 'sw.key.token', ${{}}, now(), now() + interval '10 days', 'test', 'issue')`;
+    await expireSoon(other);
+    expect((await callJson(auto, 'myLicenseRenew', { as: s, params: { id: other }, body: { noncommercial: true } })).body.outcome).toBe('renewed');
+    expect(await statusOf(waiting.body.requestId!)).toBe('open');
+
+    expect((await callJson(auto, 'myLicenseRenew', { as: s, params: { id }, body: { noncommercial: true } })).body).toEqual({ outcome: 'renewed', licenseId: id });
+    expect(await statusOf(waiting.body.requestId!)).toBe('approved');
+    const mine = await callJson(auto, 'myRequests', { as: s });
+    expect(mine.body.items).toMatchObject([{ id: waiting.body.requestId!, status: 'approved', licenseId: id }]);
   });
 
   test('approval required: a license an approval would not renew (not the person customer\'s newest personal key) cannot be asked for here', async () => {

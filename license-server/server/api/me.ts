@@ -1,8 +1,8 @@
 // The signed-in person's own licenses and requests (design spec §8 self.*):
 // thin handlers over services/licenses.ts (customer views, isolated in SQL
 // by membership), services/personal.ts (personal request and renewal: both
-// need an IdP-verified email and a fresh community-use certification, and
-// wait for an admin's approval unless PERSONAL_AUTO_APPROVE is on) and
+// need an IdP-verified email and a fresh community-use certification; the
+// key is signed at once unless the request needs an admin's approval) and
 // services/members.ts (invites). The router has already authorized the
 // route; customer DTOs never carry internal fields.
 
@@ -80,7 +80,7 @@ export const meHandlers: PartialHandlerMap = {
   },
 
   // Every renewal certifies eligible community use again ({"noncommercial": true});
-  // the answer is the outcome: renewed (automatic approval) or pending_review.
+  // the answer is the outcome: renewed, or pending_review (PERSONAL_AUTO_APPROVE=false).
   myLicenseRenew: async (ctx) => {
     const p = requirePrincipal(ctx);
     if (!hasBody(ctx.req)) throw new HttpError(400, 'invalid', 'Certify again that you use kudurru only for eligible community purposes: send {"noncommercial": true}.', { fields: ['noncommercial'] });

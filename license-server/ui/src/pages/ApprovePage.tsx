@@ -1,6 +1,6 @@
 // /approve?token= (anonymous, outside the session gate): the one-click
 // approval link of the mail a license admin gets when a personal key
-// request opens (a token per recipient, APPROVAL_LINK_TTL_DAYS days, used
+// request has to wait (a token per recipient, APPROVAL_LINK_TTL_DAYS days, used
 // once). Opening the page changes nothing, because mail scanners open
 // links: it previews the request and the terms approving signs (POST
 // /api/v1/public/approvals/preview), and only a click decides (POST
@@ -201,7 +201,7 @@ export default function ApprovePage() {
             <BrandLogo tagline alt="kudurru: authority over every zone." />
             <Heading level={1}>Approve a key request</Heading>
             <Text as="p" type="supporting">
-              {PRODUCT_NAME}. Free personal keys wait for a license admin's approval.
+              {PRODUCT_NAME}. Some requests for a free personal key wait for a license admin's approval.
             </Text>
           </VStack>
           {body}

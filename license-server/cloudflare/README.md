@@ -102,14 +102,19 @@ your machine to deploy.
    `PUBLIC_URL`, a required setting is missing, or an `example.org`
    placeholder remains in the resolved deployment variables.
 
-   `ADMIN_NOTIFY_EMAIL` decides who receives each personal-key request
-   and its one-click approval link. It is unset by default, so mail goes to
+   Free personal keys are approved automatically by default. Set the GitHub
+   variable `PERSONAL_AUTO_APPROVE` to `false` to make every one wait for a
+   license admin; `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` (50) is the number of
+   automatic new keys a day before requests wait.
+
+   `ADMIN_NOTIFY_EMAIL` decides who receives each personal-key request that
+   waits and its one-click approval link. It is unset by default, so mail goes to
    every enabled license admin and superadmin with a verified email. Set
    the GitHub variable to a comma list of mailboxes only license admins
    read to override those recipients. Any signed-in license admin can
-   also decide requests on the Requests page. `PERSONAL_AUTO_APPROVE=false`
-   remains the default. See `license-server/README.md`, "Approving personal
-   keys", for attribution and quotas when approving by mail.
+   also decide requests on the Requests page. See
+   `license-server/README.md`, "Approving personal keys", for which requests
+   wait, and for attribution and quotas when approving by mail.
 
 5. **GitHub environment.** In the repository's Settings → Environments,
    create `license-portal-production`. Allow deployments from `main`.

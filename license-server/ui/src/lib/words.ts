@@ -79,8 +79,8 @@ export const PENDING_BODY = 'Your key arrives by email once it is approved.';
  * for the portal's dialogs (the person is signed in), `web` for the /verify
  * page of the kudurru.io form, whose key mail carries the invite link that
  * adds the key to a portal account (signing in alone shows nothing while
- * MEMBER_AUTO_LINK is off). pending_review is the usual answer: a license
- * admin approves every personal key unless PERSONAL_AUTO_APPROVE is on.
+ * MEMBER_AUTO_LINK is off). pending_review is the exception: the request
+ * needs a review (every one does with PERSONAL_AUTO_APPROVE=false).
  */
 export function outcomeWords(outcome: PersonalOutcome, email: string | null, source: RequestSource): { title: string; body: string } {
   const to = email ? ` to ${email}` : '';

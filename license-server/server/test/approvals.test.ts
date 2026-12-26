@@ -1,9 +1,10 @@
 // Approval before a personal key is cut (the owner's request of
 // 2026-10-13; services/approvals.ts, requests.ts previewApproval and
-// decideApproval): the default path from the kudurru.io form (confirm →
-// waiting for approval → the approvers' mail with a link each → the
-// /approve page's preview → approve → the key mailed, never answered), the
-// actor (the admin the link went to, else "approval link (<address>)"),
+// decideApproval), with PERSONAL_AUTO_APPROVE=false (a request the automatic
+// path leaves to an admin goes the same way): the path from the kudurru.io
+// form (confirm → waiting for approval → the approvers' mail with a link
+// each → the /approve page's preview → approve → the key mailed, never
+// answered), the actor (the admin the link went to, else "approval link (<address>)"),
 // reject with a note, single use, one recipient's decision ends the
 // others' links, a decision in the portal ends them too, expiry, an
 // address that no longer approves (an IdP role only within 30 days of the
@@ -35,7 +36,7 @@ const t = fileDatabase();
 let signing: SigningState;
 let app: TestApp;
 
-/** The default configuration (approval required, ADMIN_NOTIFY_EMAIL=admin@example.org) without the per-network form limit in the way. */
+/** testConfig (approval required, ADMIN_NOTIFY_EMAIL=admin@example.org) without the per-network form limit in the way. */
 function config(overrides: Parameters<typeof testConfig>[0] = {}): Config {
   return testConfig({ ...overrides, publicForm: { limitPerIpPerHour: 10_000, limitPerEmailPerDay: 100 } });
 }
@@ -85,8 +86,8 @@ async function usedAt(token: string): Promise<Date | null> {
 }
 
 describeDb('the one-click approval link', () => {
-  test('the default path: confirm, the approvers\' mail, preview, approve; the key is mailed (and works), never answered', async () => {
-    const email = addr('default');
+  test('the whole path: confirm, the approvers\' mail, preview, approve; the key is mailed (and works), never answered', async () => {
+    const email = addr('whole');
     const requestId = await formRequest(app, email, 'Approved Ada');
     expect(app.mailer.to(email)[0]!.text).toContain('once an administrator approves it');
     expect(app.mailer.to(email).at(-1)!.subject).toBe('Your request for a kudurru personal key is waiting for approval');

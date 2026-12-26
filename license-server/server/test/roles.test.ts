@@ -2,8 +2,8 @@
 // roles"; deploy/postgres-roles.sql; migrations 0002 to 0006): a database
 // owned by license_portal_owner, migrated by it, and every route of the
 // portal run through the real handlers connected as license_portal_app,
-// the only role a production container holds (automatic approval and the
-// default, approval required, with its one-click link). A grant the code
+// the only role a production container holds (automatic approval, the
+// default, and approval required, with its one-click link). A grant the code
 // needs and the migrations lack shows up here as a 500 with "permission
 // denied" in the log; the second test proves what the runtime role must
 // never do. The commented grant block of deploy/postgres-roles.sql must
@@ -146,7 +146,7 @@ describeDb('as license_portal_app', () => {
     const token = /\/verify\?token=([A-Za-z0-9_-]{43})/.exec(app.mailer.to(formEmail)[0]!.text)![1]!;
     expect((await callJson(app, 'publicKeyRequestVerify', { body: { token } })).body.outcome).toBe('issued');
 
-    // Approval required (the default): the form, the approvers' link, its preview and decision.
+    // Approval required (PERSONAL_AUTO_APPROVE=false): the form, the approvers' link, its preview and decision.
     const approving = makeTestApp({ handlers, db: appDb, signing, log, config: testConfig() });
     try {
       const waitEmail = `wait-${process.pid}@roles.example`;

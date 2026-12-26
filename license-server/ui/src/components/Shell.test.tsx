@@ -65,26 +65,26 @@ test('a superadmin reaches the System page', async () => {
   renderApp({ route: '/system', me: superMe, handlers: { system: () => systemInfo } });
   expect(await screen.findByRole('heading', { level: 1, name: 'System' })).toBeInTheDocument();
   const approval = await screen.findByRole('region', { name: 'Approval' });
-  expect(within(approval).getByText('Approval required: a license admin approves each key and renewal')).toBeInTheDocument();
+  expect(within(approval).getByText('Automatic, up to 50 a day')).toBeInTheDocument();
   expect(within(approval).getByText('License admins and superadmins with a verified email')).toBeInTheDocument();
   expect(within(approval).getByText('admin@example.org')).toBeInTheDocument();
   expect(within(approval).getByText('superadmin@example.org')).toBeInTheDocument();
   expect(within(approval).queryByText('Nobody is mailed about new requests')).not.toBeInTheDocument();
 });
 
-test('the System page warns when nobody is mailed about new requests, and names a configured list', async () => {
-  const first = renderApp({ route: '/system', me: superMe, handlers: { system: () => ({ ...systemInfo, approval: { required: true, recipients: [], fromAdmins: true } }) } });
+test('the System page says when approval is required, warns when nobody is mailed about new requests, and names a configured list', async () => {
+  const first = renderApp({ route: '/system', me: superMe, handlers: { system: () => ({ ...systemInfo, approval: { required: false, recipients: [], fromAdmins: true } }) } });
   expect(await screen.findByText('Nobody is mailed about new requests')).toBeInTheDocument();
   first.unmount();
   renderApp({
     route: '/system',
     me: superMe,
     handlers: {
-      system: () => ({ ...systemInfo, publicForm: { ...systemInfo.publicForm, personalAutoApprove: true }, approval: { required: false, recipients: ['licenses@kudurru.io'], fromAdmins: false } }),
+      system: () => ({ ...systemInfo, publicForm: { ...systemInfo.publicForm, personalAutoApprove: false }, approval: { required: true, recipients: ['licenses@kudurru.io'], fromAdmins: false } }),
     },
   });
   const approval = await screen.findByRole('region', { name: 'Approval' });
-  expect(within(approval).getByText('Automatic, up to 50 a day')).toBeInTheDocument();
+  expect(within(approval).getByText('Approval required: a license admin approves each key and renewal')).toBeInTheDocument();
   expect(within(approval).getByText('licenses@kudurru.io')).toBeInTheDocument();
   expect(within(approval).queryByText('License admins and superadmins with a verified email')).not.toBeInTheDocument();
 });

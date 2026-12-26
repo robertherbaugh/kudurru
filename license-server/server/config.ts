@@ -131,7 +131,7 @@ export interface Config {
     limitPerEmailPerDay: number;
   };
   personal: {
-    /** PERSONAL_AUTO_APPROVE: true signs personal keys without an admin's approval (default false: every personal key waits for one). */
+    /** PERSONAL_AUTO_APPROVE: true (the default) signs personal keys without an admin's approval; false: every personal key waits for one. */
     autoApprove: boolean;
     /** With autoApprove: beyond this many automatic personal keys a day, requests wait for an admin. */
     autoApproveMaxPerDay: number;
@@ -201,11 +201,11 @@ export const CONFIG_VARS = [
   { name: 'SMTP_URL', default: null, file: true, secret: true, description: 'smtp://user:pass@host:587 (STARTTLS) or smtps://…:465' },
   { name: 'MAIL_FROM', default: 'kudurru license portal <licenses@kudurru.io>', description: 'From header of every mail' },
   { name: 'MAIL_REPLY_TO', default: 'hello@kudurru.io', description: 'Reply-To header of every mail' },
-  { name: 'ADMIN_NOTIFY_EMAIL', default: null, description: 'Who gets the approval mail of each personal key request, with its one-click link, and the mail of each business request (comma list). Unset: every enabled license admin and superadmin with a verified email' },
+  { name: 'ADMIN_NOTIFY_EMAIL', default: null, description: 'Who gets the approval mail of each personal key request that waits, with its one-click link, and the mail of each business request (comma list). Unset: every enabled license admin and superadmin with a verified email' },
   { name: 'PUBLIC_FORM_ORIGINS', default: 'https://kudurru.io', description: 'Exact origins of the public form (comma list); - disables the public routes' },
   { name: 'PUBLIC_LIMIT_PER_IP_PER_HOUR', default: '5', description: 'Public form requests per IPv4 address or IPv6 /64 per hour (personal and business requests counted apart)' },
   { name: 'PUBLIC_LIMIT_PER_EMAIL_PER_DAY', default: '3', description: 'Public form requests per email per day (silent 202 beyond; personal and business requests counted apart)' },
-  { name: 'PERSONAL_AUTO_APPROVE', default: 'false', description: "true signs personal keys and renewals without an admin's approval" },
+  { name: 'PERSONAL_AUTO_APPROVE', default: 'true', description: "true signs personal keys and renewals without an admin's approval; false makes every one wait for it" },
   { name: 'PERSONAL_AUTO_APPROVE_MAX_PER_DAY', default: '50', description: 'With automatic approval: beyond this many automatic personal keys a day, requests wait for approval' },
   { name: 'ISSUE_MAX_PER_ACTOR_PER_DAY', default: '50', description: 'Admin signatures per actor per 24 h (429 issuing_quota)' },
   { name: 'LOG_LEVEL', default: 'info', description: 'debug, info, warn or error' },

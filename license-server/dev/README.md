@@ -48,6 +48,10 @@ the host) with an email address below and the password
 
 Mail the server sends lands in Mailpit: http://localhost:8025.
 
+The first two free personal keys of a day (UTC) are signed at once; later
+requests wait for an approval, so both ways can be tried
+(`PERSONAL_AUTO_APPROVE_MAX_PER_DAY=2` in `compose.yaml` and `server.env`).
+
 ## A server on the host
 
 `make license-server-dev` (from the repository root) starts Postgres, Dex

@@ -140,7 +140,7 @@ const FIELD_LABEL: Record<string, string> = {
   details: "the details",
 };
 
-export const PERSONAL_SENT = "Check your inbox. We sent a link to confirm your address. After you confirm, we review the request and email your key once it is approved. Look in your spam folder if nothing arrives in a few minutes.";
+export const PERSONAL_SENT = "Check your inbox. We sent a link to confirm your address. After you confirm, we email your key. A few requests need a review first; we then tell you by email. Look in your spam folder if nothing arrives in a few minutes.";
 export const BUSINESS_SENT = "Thank you. We have your request and will reply by email. A note that it arrived is on its way to your inbox; look in your spam folder if nothing arrives in a few minutes.";
 
 /** Sends a personal request; never throws. */

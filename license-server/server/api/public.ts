@@ -8,7 +8,7 @@
 // number is refused, because no personal key takes one
 // (dev-docs/device-agent.md 10.1). POST
 // …/verify consumes the mailed token and answers the outcome, never the key
-// (pending_review by default: an admin approves before a key is signed).
+// (issued by default; pending_review when an admin decides first).
 
 import type { ResponseOf } from '../../shared/api';
 import { readJson, v, validate, type Infer } from '../http/body';

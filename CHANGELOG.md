@@ -62,12 +62,19 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   (`kdd-`, 12 characters, a hyphen and more) is no client ID any more.
 - License portal: the database migration 0007 runs at start. An older portal must not run against the
   database afterwards.
+- License portal: free personal keys are approved automatically by default. The key goes out by
+  email once the address is confirmed, for up to 50 new keys a day. Requests beyond that, from
+  blocked addresses and from people with a withdrawn license still wait for a license admin.
+  `PERSONAL_AUTO_APPROVE=false` makes every key wait, as before (D448).
 
 ### Fixed
 
 - Signing in again after a session ended works at once. The old cookie of the browser made the
   sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first
   sign-in (nodes with SQLite).
+
+- License portal: a personal key request that waited is closed when the same person asks again
+  and gets an automatic key, so approving it later cannot sign a second key.
 
 - Preserve pending query-log rollup repairs across restarts so late previous-hour
   writes stay visible to summaries and client counts (#122).

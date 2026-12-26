@@ -53,7 +53,7 @@ function requestForm(licenseApi: string): Html {
           <pre class="mono" id="lic-mail-text" data-mail-text></pre>
           <button class="more" type="button" data-copy="lic-mail-text"><span>Copy</span></button>
         </div>
-        <p class="fine">A personal request goes to our license server, which emails you a link to confirm your address. After you confirm, we review the request and email your key once it is approved. A business request goes to the same server: we email you that we have it, and reply by email. If the server cannot take it, the form opens an email to ${LICENSE_CONTACT} with the subject ${BUSINESS_SUBJECT} and your details filled in instead.</p>
+        <p class="fine">A personal request goes to our license server, which emails you a link to confirm your address. After you confirm, we email your key. A few requests need a review first; we then tell you by email. A business request goes to the same server: we email you that we have it, and reply by email. If the server cannot take it, the form opens an email to ${LICENSE_CONTACT} with the subject ${BUSINESS_SUBJECT} and your details filled in instead.</p>
       </div>
     </form>`;
 }

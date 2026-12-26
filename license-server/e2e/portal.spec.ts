@@ -1,12 +1,14 @@
 // The license portal end to end, against the built image with Postgres,
 // Dex and Mailpit (compose.yaml), in the order the people involved meet it:
 // a license admin issues a business license and invites the customer; the
-// customer accepts, sees and downloads the key and asks for a free personal
-// key, which waits until a license admin approves it with the one-click
-// link of the approval mail (ADMIN_NOTIFY_EMAIL); someone with no account
-// uses the kudurru.io form, confirms the mailed link, waits for the same
-// approval and gets the key by mail; another request is rejected from its
-// link and the note reaches the requester; a business request from the
+// customer accepts, sees and downloads the key, asks for a free personal
+// key and has it at once; someone with no account uses the kudurru.io form,
+// confirms the mailed link and gets the key by mail. These two use up the
+// daily cap of automatic keys (PERSONAL_AUTO_APPROVE_MAX_PER_DAY=2 in
+// compose.yaml), so the next request from the form waits until a license
+// admin approves it with the one-click link of the approval mail
+// (ADMIN_NOTIFY_EMAIL), and another is rejected from its link and the note
+// reaches the requester; a business request from the
 // form reaches the Requests page and both mailboxes, and a license admin
 // issues a license from it; another becomes an Order Form that its contact
 // accepts, the licensor countersigns and a license is issued from; one with
@@ -14,7 +16,7 @@
 // superadmin sees users, the audit trail and the system page, and deletes a
 // user. Every key the portal hands out is
 // judged by the node's own code (internal/license via nodestatus.go).
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import { clearMail, listMail, nodeStatus, PASSWORD, shot, signIn, waitForKeyMail, waitForMail } from './support';
 
@@ -24,6 +26,10 @@ test.describe.configure({ mode: 'serial' });
 const FORM_ORIGIN = 'http://localhost:8792';
 /** Where approval mails go (ADMIN_NOTIFY_EMAIL in compose.yaml); also the license admin Dex user. */
 const ADMIN_NOTIFY = 'admin@example.org';
+/** The automatic personal keys a day (UTC) before requests wait (PERSONAL_AUTO_APPROVE_MAX_PER_DAY in compose.yaml). */
+const DAILY_CAP = 2;
+/** More than the tests up to the last one that counts on the cap take. */
+const CAP_TESTS_MS = 3 * 60_000;
 /** A one-click approval link: 32 random bytes, base64url. */
 const APPROVE_LINK = /https?:\/\/\S+\/approve\?token=[A-Za-z0-9_-]{43}/;
 const run = Date.now().toString(36);
@@ -50,14 +56,15 @@ interface PersonalRequest {
 }
 
 /**
- * The approval mail of a personal request to ADMIN_NOTIFY_EMAIL: the
- * details and the recipient's own one-click link, before anything is
- * signed. Returns the link.
+ * The approval mail of a personal request that waits, to
+ * ADMIN_NOTIFY_EMAIL: the details, why it waits and the recipient's own
+ * one-click link, before anything is signed. Returns the link.
  */
 async function approvalLink(request: PersonalRequest): Promise<string> {
   const mail = await waitForMail(ADMIN_NOTIFY, exactly(`Approve a free personal key for ${request.name}?`));
   expect(mail.text).toContain(request.email);
   expect(mail.text).toContain(request.use);
+  expect(mail.text).toContain("Today's number of automatic personal keys is reached");
   expect(mail.attachments).toEqual([]);
   const link = APPROVE_LINK.exec(mail.text)?.[0];
   if (!link) throw new Error(`the approval mail for ${request.name} has no one-click link`);
@@ -98,8 +105,13 @@ async function approveFromMail(browser: Browser, request: PersonalRequest, shotN
   await page.context().close();
 }
 
-/** Asks for a free personal key in the portal, signed in as the person; the request waits for approval. */
-async function requestPersonalKey(page: Page, request: PersonalRequest, shotName?: string): Promise<void> {
+/** No admin was asked about this request: its key was automatic. */
+async function expectNoApprovalMail(request: PersonalRequest): Promise<void> {
+  expect((await listMail(ADMIN_NOTIFY)).filter((m) => m.Subject.includes(request.name))).toEqual([]);
+}
+
+/** Asks for a free personal key in the portal, signed in as the person, and returns the dialog with the answer. */
+async function requestPersonalKey(page: Page, request: PersonalRequest, shotName?: string): Promise<Locator> {
   await page.goto('/my/licenses');
   await page.getByRole('button', { name: 'Request a free personal key' }).click();
   const dialog = page.getByRole('dialog');
@@ -108,10 +120,17 @@ async function requestPersonalKey(page: Page, request: PersonalRequest, shotName
   await dialog.getByRole('checkbox', { name: /I agree and certify/ }).check();
   if (shotName) await shot(page, shotName);
   await dialog.getByRole('button', { name: 'Request key' }).click();
-  await expect(dialog.getByText(/waiting for approval/i).first()).toBeVisible();
+  return dialog;
 }
 
 test.beforeAll(async () => {
+  // The cap counts the keys of a UTC day: do not start the tests that use
+  // it up right before midnight, where the count would begin again.
+  const untilMidnight = 86_400_000 - (Date.now() % 86_400_000);
+  if (untilMidnight < CAP_TESTS_MS) {
+    test.setTimeout(untilMidnight + 60_000);
+    await new Promise((r) => setTimeout(r, untilMidnight + 1000));
+  }
   await clearMail();
 });
 
@@ -183,7 +202,7 @@ test('a license admin issues a business license with a feature subset', async ({
   await page.context().close();
 });
 
-test('the customer accepts the invite, sees the key and asks for a free personal key that an admin approves', async ({ browser }) => {
+test('the customer accepts the invite, sees the key, asks for a free personal key and has it at once', async ({ browser }) => {
   const invite = await waitForMail('customer@example.org', /access/i);
   const link = /https?:\/\/\S+\/invites\/[A-Za-z0-9_-]{43}/.exec(invite.text)![0];
 
@@ -210,13 +229,18 @@ test('the customer accepts the invite, sees the key and asks for a free personal
   await page.goto('/licenses');
   await expect(page.getByText(/do not include this page/i)).toBeVisible();
 
-  // The free personal key from the portal: a request that waits for an
-  // admin's approval.
+  // The free personal key from the portal: automatic, no admin is asked.
   const request = { name: 'Chris Customer', email: 'customer@example.org', use: 'DNS for my home network' };
-  await requestPersonalKey(page, request, '05-personal-request');
+  const dialog = await requestPersonalKey(page, request, '05-personal-request');
+  await expect(dialog.getByText('Your free personal key is ready')).toBeVisible();
+  await shot(page, '06-personal-key-ready');
+  await dialog.getByRole('link', { name: 'Open the license' }).click();
+  await page.waitForURL(/\/my\/licenses\/lic_/);
+  await expect(page.getByRole('heading', { level: 1, name: request.name })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download license.key' })).toBeVisible();
   await page.context().close();
-  await approveFromMail(browser, request, '06-approve-portal-request');
   const mail = await waitForKeyMail(request.email);
+  await expectNoApprovalMail(request);
   const node = nodeStatus(mail.key.trim());
   if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, devices: 100, features: expect.arrayContaining(['oidc', 'rbac']) });
 });
@@ -254,8 +278,8 @@ async function postFromForm(page: Page, path: string, body: Record<string, unkno
   }
 }
 
-test('the kudurru.io form: a cross-origin request, a confirmation link, an admin approves, the key by mail', async ({ page, browser }) => {
-  const request = { name: 'Homelab Hank', email: `homelab-${run}@example.net`, use: 'DNS for the house' };
+/** Asks on the kudurru.io form (cross-origin) and confirms the mailed link; nothing but that link was mailed before. */
+async function requestOnTheForm(page: Page, request: PersonalRequest, shotName?: string): Promise<void> {
   const answer = await postFromForm(page, '/api/v1/public/key-requests', { ...request, noncommercial: true, website: '' });
   expect(answer).toEqual({ status: 202, body: { status: 'sent' } });
 
@@ -263,16 +287,36 @@ test('the kudurru.io form: a cross-origin request, a confirmation link, an admin
   expect(confirm.text.startsWith('Hello,')).toBe(true);
   const link = /https?:\/\/\S+\/verify\?token=[A-Za-z0-9_-]{43}/.exec(confirm.text)![0];
   await page.goto(link);
-  await shot(page, '07-verify');
+  if (shotName) await shot(page, shotName);
+  // Opening the link signs nothing: the key waits for the click.
+  expect(await listMail(request.email)).toHaveLength(1);
   await page.getByRole('button', { name: /^Confirm/ }).click();
-  await expect(page.getByText(/waiting for approval/i).first()).toBeVisible();
+}
 
-  await approveFromMail(browser, request, '08-approve-form-request');
+test('the kudurru.io form: a cross-origin request, a confirmation link, the key by mail at once', async ({ page }) => {
+  const request = { name: 'Homelab Hank', email: `homelab-${run}@example.net`, use: 'DNS for the house' };
+  await requestOnTheForm(page, request, '07-verify');
+  await expect(page.getByText('Your free personal key is ready')).toBeVisible();
+
   const keyMail = await waitForKeyMail(request.email);
   expect(/^[\x20-\x7e]+\n$/.test(keyMail.key)).toBe(true);
   expect(keyMail.text).toContain('community-development use only');
   // No portal account yet: the key mail brings the invite link.
   expect(keyMail.text).toMatch(/\/invites\/[A-Za-z0-9_-]{43}/);
+  await expectNoApprovalMail(request);
+  const node = nodeStatus(keyMail.key.trim());
+  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, devices: 100 });
+});
+
+test('beyond the daily cap a request waits: an admin approves it from the mail, then the key arrives', async ({ page, browser }) => {
+  const request = { name: 'Latecomer Lee', email: `late-${run}@example.net`, use: 'DNS for the workshop' };
+  await requestOnTheForm(page, request);
+  await expect(page.getByText('Your request is waiting for approval')).toBeVisible();
+  await waitForMail(request.email, exactly('Your request for a kudurru personal key is waiting for approval'));
+
+  await approveFromMail(browser, request, '08-approve-form-request');
+  const keyMail = await waitForKeyMail(request.email);
+  expect(keyMail.text).toContain('has been approved');
   const node = nodeStatus(keyMail.key.trim());
   if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, devices: 100 });
 });
@@ -281,7 +325,9 @@ test('a license admin rejects a request from the approval mail, and the requeste
   const request = { name: 'Olive Other', email: 'other@example.org', use: `Name service for a shop ${run}` };
   const note = 'A shop is a business: write to us about a business license.';
   const person = await asUser(browser, request.email);
-  await requestPersonalKey(person, request);
+  // Still beyond the daily cap: an approved key does not count as an automatic one.
+  const waiting = await requestPersonalKey(person, request);
+  await expect(waiting.getByText(/waiting for approval/i).first()).toBeVisible();
   await person.context().close();
 
   const page = await openApprovalPage(browser, await approvalLink(request), request);
@@ -491,7 +537,7 @@ test('the superadmin sees users, the audit trail and the system page', async ({ 
   await page.goto('/system');
   await expect(page.getByText('dev-1').first()).toBeVisible();
   await expect(page.getByText('Approval', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/^Approval required/).first()).toBeVisible();
+  await expect(page.getByText(`Automatic, up to ${DAILY_CAP} a day`)).toBeVisible();
   await expect(page.getByText(ADMIN_NOTIFY, { exact: true }).first()).toBeVisible();
   await shot(page, '11-system');
   await page.goto(`/licenses/${licenseId}`);

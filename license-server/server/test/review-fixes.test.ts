@@ -2,8 +2,8 @@
 // isolation, the address syntax, renewal and withdraw rules, the limits
 // under parallel requests, the confirmation mail): each test reproduces
 // the probe that found the problem and asserts the fixed behavior. They
-// run with automatic approval (PERSONAL_AUTO_APPROVE=true), where the
-// personal flow signs keys on its own.
+// run with automatic approval (PERSONAL_AUTO_APPROVE=true, the default),
+// where the personal flow signs keys on its own.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Attestation } from '../../shared/api';
 import { ATTESTATION_STATEMENT } from '../../shared/catalog';

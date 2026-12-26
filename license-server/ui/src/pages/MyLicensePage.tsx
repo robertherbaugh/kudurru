@@ -5,9 +5,10 @@
 // people with access. A withdrawn license shows no key: only when it was
 // withdrawn, how long installed keys keep working and the licensor's
 // message. Renewing a personal key needs the certification ticked again
-// (POST /api/v1/me/licenses/:id/renew with noncommercial: true); while
-// approval is required (Catalog.approvalRequired) it opens a request that
-// a license admin approves, and the new key arrives by email.
+// (POST /api/v1/me/licenses/:id/renew with noncommercial: true) and signs
+// the new key at once; while approval is required (Catalog.approvalRequired)
+// it opens a request that a license admin approves, and the new key arrives
+// by email.
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -119,8 +120,8 @@ function RenewOrAsk({ license: l }: { license: MyLicenseDetail }) {
     return <Button label="Ask about a renewal or a change" variant="secondary" href={businessMailto(l.id)} />;
   }
   if (!l.renewal || !can('self.request')) return null;
-  // Approval is the default; only a catalog that says otherwise shows the immediate Renew.
-  const approval = catalog.data?.approvalRequired !== false;
+  // The immediate Renew is the default; only a catalog that says so asks for an approval.
+  const approval = catalog.data?.approvalRequired === true;
   return (
     <>
       <Button label={approval ? 'Request renewal' : 'Renew'} variant="primary" onClick={() => setOpen(true)} />
@@ -210,7 +211,7 @@ function RenewForm({ license: l, until, approval, onClose }: { license: MyLicens
   );
 }
 
-/** What a renewal led to when no key was signed at once: usually a request waiting for approval. */
+/** What a renewal led to when no key was signed at once: a request waiting for approval. */
 function RenewOutcome({ result, email, onClose }: { result: PersonalRequestResult; email: string | null; onClose: () => void }) {
   const w = outcomeWords(result.outcome, email, 'portal');
   return (

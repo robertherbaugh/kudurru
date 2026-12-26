@@ -44,9 +44,13 @@ export type ConfigOverrides = { [K in keyof Config]?: Config[K] extends readonly
 /**
  * A complete Config for tests: http://localhost (plain kls_session cookies),
  * dev mode with the golden key as LICENSE_SIGNING_KEY, no SMTP, no admin
- * group mappings, admin@example.org as ADMIN_NOTIFY_EMAIL, the spec's
- * defaults elsewhere (personal keys wait for approval). Nested sections are
- * merged one level deep: testConfig({ personal: { autoApprove: true } }).
+ * group mappings, admin@example.org as ADMIN_NOTIFY_EMAIL, the server's
+ * defaults elsewhere, with one exception: personal keys wait for approval
+ * (PERSONAL_AUTO_APPROVE=false, not the default), because most tests about
+ * them start from a request that waits. A test of the default, automatic
+ * approval, says so: testConfig({ personal: { autoApprove: true } }) (nested
+ * sections are merged one level deep). config.test.ts asserts the default
+ * itself.
  */
 export function testConfig(overrides: ConfigOverrides = {}): Config {
   const base: Config = {
@@ -99,6 +103,7 @@ export function testConfig(overrides: ConfigOverrides = {}): Config {
       adminNotify: ['admin@example.org'],
     },
     publicForm: { enabled: true, origins: ['https://kudurru.io'], limitPerIpPerHour: 5, limitPerEmailPerDay: 3 },
+    // Not the server's default (true): see above.
     personal: { autoApprove: false, autoApproveMaxPerDay: 50 },
     issuing: { maxPerActorPerDay: 50 },
     build: { version: 'test', commit: 'test', builtAt: null },

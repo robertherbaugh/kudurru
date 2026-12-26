@@ -17,9 +17,10 @@ portal ("Order Forms" below);
 superadmins manage and delete users and see the audit trail and the
 configuration. The kudurru.io form requests free personal keys and sends
 business requests without an account. By default
-(`PERSONAL_AUTO_APPROVE=false`) no personal key is signed on its own: each
-one waits until a license admin approves it, usually with one click from a
-mail ("Approving personal keys" below).
+(`PERSONAL_AUTO_APPROVE=true`) a free personal key is signed and mailed at
+once, up to a number a day; the few requests that need a review wait until
+a license admin approves them, usually with one click from a mail
+("Approving personal keys" below).
 
 The portal issues and delivers keys and has a Downloads page for every
 signed-in user. Downloads links to public GitHub Releases and GHCR packages
@@ -270,13 +271,16 @@ origin in `PUBLIC_FORM_ORIGINS`. It answers 202 for every valid request,
 400 with `fields`, 429 with `Retry-After` (exposed to the page) or 503. The
 portal mails a confirmation link, and the person confirms on `/verify`.
 A confirmed request from an address whose personal key is not due for
-renewal yet gets that key again by mail (nothing is signed). By default
-(`PERSONAL_AUTO_APPROVE=false`) any other confirmed request, a new key or
-the renewal of one in its last 30 days, in grace or expired, waits for a
-license admin: the page says "Your request is waiting for approval", and
-the key goes out by mail with an invite link to the portal once an admin
-approves it (below). The Community License eligibility
-certification is recorded with the request and then with the license.
+renewal yet gets that key again by mail (nothing is signed). Any other
+confirmed request, for a new key or for the renewal of one in its last 30
+days, in grace or expired, gets the key by mail at once, with an invite
+link to the portal. The page never shows the key; it says "Your free
+personal key is ready". A request that needs a review, and every request
+with `PERSONAL_AUTO_APPROVE=false`, waits for a license admin (below): the
+page says "Your request is waiting for approval", a mail says so too, and
+the key goes out once an admin approves it. The Community License
+eligibility certification is recorded with the license, or with the request
+that waits and then with the license.
 
 ## Business requests
 
@@ -395,17 +399,33 @@ out, disable them instead (and remove them at the identity provider).
 
 ## Approving personal keys
 
-With `PERSONAL_AUTO_APPROVE=false` (the default) nothing signs a personal
-key on its own. A new key or a renewal from the kudurru.io form, from the
-portal's "Request a free personal key", or from the portal's "Request
-renewal" on a personal license (with a fresh community-use certification;
-the button reads "Renew" when approval is automatic) opens a request on
-the Requests page, and the requester gets a mail saying it waits for
-approval. A second request while one is open is the same request (and
-mails nobody again). Approving renews the person's
-active personal key (to 365 days after the later of today and its current
-expiry) or issues a new one (personal, 3 nodes, 100 managed devices, all
-features available to Personal, 365 days)
+By default (`PERSONAL_AUTO_APPROVE=true`) nobody has to approve a personal
+key: a new key or a renewal from the kudurru.io form, from the portal's
+"Request a free personal key", or from the portal's "Renew" on a personal
+license (with a fresh community-use certification) is signed and mailed at
+once. These requests still wait for a license admin:
+
+- a new key beyond `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` automatic ones today
+  (UTC; 50 by default, renewals do not count);
+- a request from a blocked address;
+- a request from a person with a withdrawn license.
+
+The portal's "Renew" refuses the last two instead and asks the person to
+write to us. With `PERSONAL_AUTO_APPROVE=false` every new key and every
+renewal waits, and the portal's button reads "Request renewal".
+
+A request that waits is on the Requests page, and the requester gets a mail
+saying it waits for approval. A second request while one is open is the
+same request (and mails nobody again), unless the second one gets an
+automatic key (the next day, or after approval became automatic): that key
+closes the open request as approved by `automatic approval`, and its links
+decide nothing any more. Turning automatic approval on does not decide the
+requests that are open already: approve or reject them, or the person asks
+again.
+
+Approving renews the person's active personal key (to 365 days after the
+later of today and its current expiry) or issues a new one (personal, 3
+nodes, 100 managed devices, all features available to Personal, 365 days)
 and mails it to the requester; rejecting needs a note, which is mailed to
 the requester.
 
@@ -431,16 +451,19 @@ the requester.
   lost the role). The audit trail records the decision with
   `via: approval_link` and the address the link went to, as the one
   enabled admin whose verified sign-in email that is, or else as
-  `approval link (<address>)`. Such a system-actor approval does not count
-  against `ISSUE_MAX_PER_ACTOR_PER_DAY`.
+  `approval link (<address>)`. `ISSUE_MAX_PER_ACTOR_PER_DAY` counts for
+  that admin, or else for the address.
 - **No link for doubtful requests.** A request from a blocked address, or
   from a person with a withdrawn license, gets the mail too, saying why,
   but without the one-click link: a license admin decides on the Requests
   page, signed in.
-- **Automatic keys.** `PERSONAL_AUTO_APPROVE=true` signs new keys and
-  renewals at once, without a request. Beyond
-  `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` new keys a day, requests wait for
-  approval as above, with the mail and the link.
+- **What automatic approval relies on.** The key goes only to an address the
+  person confirmed (the mailed link, or the identity provider's verified
+  email in the portal), and one address holds one personal key: asking
+  again sends the same one. The form's limits per network and address, the
+  honeypot and the daily cap hold the number of keys down. Two addresses
+  are two people to the portal, and a rejection does not block an address:
+  when the person asks again, the key may be automatic.
 
 ## Configuration
 
@@ -487,13 +510,13 @@ the System page shows the non-secret part.
 | `SMTP_URL` | unset | `smtp://user:pass@host:587` (STARTTLS) or `smtps://…:465` (secret) |
 | `MAIL_FROM` | `kudurru license portal <licenses@kudurru.io>` | From header of every mail |
 | `MAIL_REPLY_TO` | `hello@kudurru.io` | Reply-To header of every mail |
-| `ADMIN_NOTIFY_EMAIL` | unset | Who gets the approval mail of each personal key request, with its one-click link, and the mail of each business request (comma list). Unset: every enabled license admin and superadmin with a verified email |
+| `ADMIN_NOTIFY_EMAIL` | unset | Who gets the approval mail of each personal key request that waits, with its one-click link, and the mail of each business request (comma list). Unset: every enabled license admin and superadmin with a verified email |
 | `PUBLIC_FORM_ORIGINS` | `https://kudurru.io` | Exact origins of the public form (comma list); `-` disables the public routes |
 | `PUBLIC_LIMIT_PER_IP_PER_HOUR` | `5` | Public form requests per IPv4 address or IPv6 /64 per hour (personal and business requests counted apart) |
 | `PUBLIC_LIMIT_PER_EMAIL_PER_DAY` | `3` | Public form requests per email per day (silent 202 beyond; personal and business requests counted apart) |
-| `PERSONAL_AUTO_APPROVE` | `false` | `true` signs personal keys and renewals without an admin's approval |
+| `PERSONAL_AUTO_APPROVE` | `true` | `true` signs personal keys and renewals without an admin's approval; `false` makes every one wait for it |
 | `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` | `50` | With automatic approval: beyond this many automatic personal keys a day, requests wait for approval |
-| `ISSUE_MAX_PER_ACTOR_PER_DAY` | `50` | Admin signatures per person per 24 h (429 `issuing_quota`); approvals through a link that names no single admin are not counted |
+| `ISSUE_MAX_PER_ACTOR_PER_DAY` | `50` | Admin signatures per person per 24 h (429 `issuing_quota`); approvals through a link that names no single admin count for its address |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 The server refuses to start on a configuration it must not run with, with
@@ -544,12 +567,15 @@ in the database. An upgrade is: migrate, deploy, check `/readyz`.
   mail). A blocked address or a withdrawn history never gets a link.
 - An approval through a link sent to an address that is not one license
   admin's verified sign-in email is recorded as `approval link (<address>)`
-  and does not count against `ISSUE_MAX_PER_ACTOR_PER_DAY`: only signed-in
-  admins and the admins a link names have that quota.
+  and has a quota of `ISSUE_MAX_PER_ACTOR_PER_DAY` of its own for each
+  address.
 - Every mutation is audited in the same transaction; key tokens never reach
   the audit trail or the logs. One log line per signature lets an outside
   log store keep an issuing record the database cannot rewrite.
 - Issuing has a per-person daily quota (people only, see above); the public
   form has per-network and per-address limits, a honeypot and email
-  confirmation. No personal key is signed before an admin approves it
-  (unless `PERSONAL_AUTO_APPROVE=true`).
+  confirmation. Personal keys are signed without an admin by default, at
+  most `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` new ones a day, never for a
+  blocked address or a person with a withdrawn license, and never before
+  the address is confirmed; `PERSONAL_AUTO_APPROVE=false` makes each one
+  wait for an admin.

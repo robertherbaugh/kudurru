@@ -89,7 +89,9 @@ test('the requests list names the reason and what approving renews', async () =>
   expect(within(renews).getByRole('link', { name: 'lic_example12' })).toHaveAttribute('href', '/licenses/lic_example12');
   // Only the renewal says so; the new key request does not.
   expect(screen.getAllByTestId('request-renews')).toHaveLength(1);
-  expect(screen.getAllByText('Approval required')).toHaveLength(2);
+  // The new key reached the daily cap; the renewal was asked while approval was required.
+  expect(screen.getByText('Daily automatic approvals used up')).toBeInTheDocument();
+  expect(screen.getByText('Approval required')).toBeInTheDocument();
 });
 
 test('approving a renewal proposes one term after the current expiry and keeps the licensee', async () => {

@@ -2,8 +2,8 @@
 // admin's (/licenses/:id). Both show the current key in the key panel with
 // the download link, the notices and UTC dates; a withdrawn license shows
 // no key, only when it was withdrawn and how long installed keys keep
-// working. A personal key in its renew window offers "Request renewal"
-// (approval required, the default) or "Renew" (automatic approval), both
+// working. A personal key in its renew window offers "Renew" (automatic
+// approval, the default) or "Request renewal" (approval required), both
 // behind the certification ticked again.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ATTESTATION_STATEMENT, KEY_IS_NOT_A_LICENSE } from '@shared/catalog';
@@ -44,13 +44,14 @@ describe('customer license page', () => {
     expect(screen.getByTestId('key-not-license')).toBeInTheDocument();
   });
 
-  test('a personal key in its renew window offers Request renewal (Renew with automatic approval); a business key offers the mailto', async () => {
+  test('a personal key in its renew window offers Renew (Request renewal with approval required); a business key offers the mailto', async () => {
     const first = renderApp({ route: '/my/licenses/lic_example12', me: customerMe, handlers: { myLicense: () => inWindow } });
+    expect(await screen.findByRole('button', { name: 'Renew' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request renewal' })).not.toBeInTheDocument();
+    first.unmount();
+    const second = renderApp({ route: '/my/licenses/lic_example12', me: customerMe, catalog: catalog({ approvalRequired: true }), handlers: { myLicense: () => inWindow } });
     expect(await screen.findByRole('button', { name: 'Request renewal' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Renew' })).not.toBeInTheDocument();
-    first.unmount();
-    const second = renderApp({ route: '/my/licenses/lic_example12', me: customerMe, catalog: catalog({ approvalRequired: false }), handlers: { myLicense: () => inWindow } });
-    expect(await screen.findByRole('button', { name: 'Renew' })).toBeInTheDocument();
     second.unmount();
     renderApp({ route: '/my/licenses/lic_example12', me: customerMe, handlers: { myLicense: () => ({ ...myLicenseDetail, plan: 'business', nodes: 10 }) } });
     const ask = await screen.findByRole('link', { name: 'Ask about a renewal or a change' });
@@ -58,10 +59,11 @@ describe('customer license page', () => {
     expect(screen.queryByRole('button', { name: /Renew|renewal/ })).not.toBeInTheDocument();
   });
 
-  test('a renewal needs the certification again, then waits for approval', async () => {
+  test('with approval required a renewal needs the certification again, then waits for approval', async () => {
     const { api } = renderApp({
       route: '/my/licenses/lic_example12',
       me: customerMe,
+      catalog: catalog({ approvalRequired: true }),
       handlers: { myLicense: () => inWindow, myLicenseRenew: () => ({ outcome: 'pending_review', requestId: 'req_renew' }) },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Request renewal' }));
@@ -82,11 +84,10 @@ describe('customer license page', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Request a renewal of your personal key' })).not.toBeInTheDocument());
   });
 
-  test('with automatic approval Renew signs at once and closes with a toast', async () => {
+  test('Renew signs at once (the default) and closes with a toast', async () => {
     const { api } = renderApp({
       route: '/my/licenses/lic_example12',
       me: customerMe,
-      catalog: catalog({ approvalRequired: false }),
       handlers: { myLicense: () => inWindow, myLicenseRenew: () => ({ outcome: 'renewed', licenseId: 'lic_example12' }) },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Renew' }));
@@ -101,10 +102,10 @@ describe('customer license page', () => {
 
   test('a renewal without a verified email is not offered to submit, and a refused certification shows under the box', async () => {
     const first = renderApp({ route: '/my/licenses/lic_example12', me: me(['customer'], { email: null, emailVerified: false }), handlers: { myLicense: () => inWindow } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Request renewal' }));
-    let dialog = await screen.findByRole('dialog', { name: 'Request a renewal of your personal key' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Renew' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Renew your personal key' });
     expect(within(dialog).getByText('Your sign-in did not share a verified email address')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Request renewal' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(dialog).getByRole('button', { name: 'Renew' })).toHaveAttribute('aria-disabled', 'true');
     expect(first.api.callsTo('myLicenseRenew')).toHaveLength(0);
     first.unmount();
 
@@ -113,10 +114,10 @@ describe('customer license page', () => {
       me: customerMe,
       handlers: { myLicense: () => inWindow, myLicenseRenew: () => apiError(400, 'invalid', 'Tick the certification: noncommercial must be true.', { fields: ['noncommercial'] }) },
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Request renewal' }));
-    dialog = await screen.findByRole('dialog', { name: 'Request a renewal of your personal key' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Renew' }));
+    dialog = await screen.findByRole('dialog', { name: 'Renew your personal key' });
     fireEvent.click(within(dialog).getByRole('checkbox', { name: ATTESTATION_STATEMENT }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Request renewal' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Renew' }));
     expect((await within(dialog).findAllByText('Tick the certification: noncommercial must be true.')).length).toBeGreaterThan(0);
   });
 });

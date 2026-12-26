@@ -43,7 +43,7 @@ afterAll(async () => {
 let n = 0;
 const addr = (tag: string): string => `${tag}-${++n}-${process.pid}@requests.example`;
 
-/** A request that waits for approval (the default), as the form or the portal makes it. */
+/** A request that waits for approval (testConfig requires it), as the form or the portal makes it. */
 async function pending(email: string, opts: { source?: 'web' | 'portal'; requestedBy?: string; name?: string } = {}): Promise<string> {
   const attestation: Attestation = { source: opts.source === 'portal' ? 'portal' : 'kudurru.io form', at: new Date().toISOString(), email };
   const r = await inTransaction(

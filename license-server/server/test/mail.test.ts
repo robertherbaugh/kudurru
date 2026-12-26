@@ -110,6 +110,8 @@ describe('branded portal mail', () => {
       expect(message.html).toContain('24 hours and only once');
       expect(message.html).toContain('nothing happens without the confirmation');
       expect(message.html!.includes('once an administrator approves it')).toBe(approvalRequired);
+      // With automatic approval the mail does not promise a key to everybody.
+      expect(message.text.includes('a few requests need a review first; we then tell you by email')).toBe(!approvalRequired);
     }
   });
 

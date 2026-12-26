@@ -148,8 +148,11 @@ kudurru license status
 
 Use the form on [kudurru.io/license](https://kudurru.io/license). For a free
 personal key, give the name for the key and the use. It covers up to 3 nodes and
-100 managed devices. The form sends you a link to confirm your address. After a
-person approves the request, you get the key by e-mail.
+100 managed devices.
+
+The form sends you a link to confirm your address. After you confirm it, you get
+the key by e-mail. For a small number of requests, a person must approve the
+request first. If that is necessary, an e-mail tells you.
 
 For a business key, give the company, the number of nodes and the features that you
 need. If you want managed devices, give the number of laptops and desktops

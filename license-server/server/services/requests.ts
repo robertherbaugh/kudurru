@@ -1,8 +1,8 @@
 // Personal key requests that wait for an admin (design spec §6 "Requests
-// (admin)"; approval is required by default): the admin list, approve and
-// reject (from the Requests page, or through the one-click link of the
-// approvers' mail: previewApproval, decideApproval), and the requester's
-// own view. Approval goes through the personal flow's pieces with the
+// (admin)"; by default only the exceptions wait, personal.ts): the admin
+// list, approve and reject (from the Requests page, or through the
+// one-click link of the approvers' mail: previewApproval, decideApproval),
+// and the requester's own view. Approval goes through the personal flow's pieces with the
 // deciding admin as actor: the person customer (an existing person
 // customer, never an organization; created when missing), the requester as
 // its member (linked when the request came from the portal, else an invite

@@ -150,6 +150,11 @@ services:
       REQUIRE_SIGNING_KEY: "true"
       SMTP_URL: smtp://mailpit:1025
       ADMIN_NOTIFY_EMAIL: admin@example.org
+      # Personal keys are approved automatically (the default). A cap of two
+      # a day shows both ways on one server: the first two keys of a day
+      # (UTC) are signed at once, later requests wait for the one-click
+      # approval. The e2e suite counts on exactly two.
+      PERSONAL_AUTO_APPROVE_MAX_PER_DAY: "2"
       # The static build of the kudurru.io request form the e2e suite serves.
       PUBLIC_FORM_ORIGINS: http://localhost:8792
       TZ: UTC

@@ -282,7 +282,7 @@ export interface NewLicense {
   notes?: string;
   attestation: Attestation | null;
   source: LicenseSource;
-  /** Extra facts for the license.issued audit event (requestId and via for an approved request, autoApproved for an automatic personal key). */
+  /** Extra facts for the license.issued audit event (requestId and via for an approved request; autoApproved for an automatic personal key, which the daily cap counts: personal.ts autoApprovedToday). */
   auditDetails?: Record<string, string | number | boolean | null>;
 }
 
@@ -780,7 +780,7 @@ interface MyLicenseRow extends LicenseRow {
   renewal_needs_review: boolean;
 }
 
-/** `renewal`: the person may renew it now (with approval required, the default, that asks an admin; personal.ts renewMyLicense). */
+/** `renewal`: the person may renew it now (with PERSONAL_AUTO_APPROVE=false that asks an admin; personal.ts renewMyLicense). */
 function myLicenseDto(r: MyLicenseRow, now: Date): MyLicense {
   const renewal = r.status === 'active' && !r.renewal_needs_review ? personalRenewal(termsOf(r), unixSeconds(r.expires_at), now) : null;
   return {

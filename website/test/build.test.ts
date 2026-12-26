@@ -446,8 +446,8 @@ describe("the key request form", () => {
     expect(page).toContain('<a href="/license/text/" target="_blank" rel="noopener">Kudurru Community License</a>).');
   });
 
-  test("says that a personal key is approved before it is mailed", () => {
-    expect(pages["license/index.html"]).toContain("After you confirm, we review the request and email your key once it is approved.");
+  test("says that a personal key follows the confirmation, and that a few requests are reviewed first", () => {
+    expect(pages["license/index.html"]).toContain("After you confirm, we email your key. A few requests need a review first; we then tell you by email.");
   });
 
   test("says where a business request goes, and the email it falls back to", () => {

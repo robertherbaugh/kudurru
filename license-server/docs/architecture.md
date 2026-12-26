@@ -100,25 +100,26 @@ sequenceDiagram
     P-->>W: 202 {"status":"sent"}
     P->>M: confirmation link /verify?token=…
     V->>P: open the link, press Confirm (POST, so mail scanners cannot)
-    P->>P: personal flow (below): open a request, sign nothing
-    P-->>V: "Your request is waiting for approval"
-    P->>A: approval mail: the details, the terms, /approve?token=… (one link per recipient)
-    A->>P: open the link: the request and the terms (a POST preview, changes nothing)
-    alt Approve and send the key
-        A->>P: POST /api/v1/public/approvals/decide (the link is used up)
-        P->>P: sign: renew the active personal key, or issue a new one
+    alt automatic (the default)
+        P->>P: personal flow (below): sign, renew the active personal key or issue a new one
         P->>M: the key (license.key) and an invite link to the portal
-    else Reject (with a note)
-        A->>P: POST /api/v1/public/approvals/decide
-        P->>M: the note
+        P-->>V: "Your free personal key is ready" (never the key itself)
+    else the request needs a review
+        P->>P: personal flow (below): open a request, sign nothing
+        P->>M: "Your request is waiting for approval"
+        P->>A: approval mail: the details, why it waits, the terms, a one-click link unless the address is blocked or has a withdrawn license
+        P-->>V: "Your request is waiting for approval"
+        A->>P: approve (the link, or the Requests page): sign and mail the key, or reject: mail the note
     end
 ```
 
 The personal flow is shared with the portal's own "Request a free personal
-key" and its renewal ("Request renewal", or "Renew" with
-`PERSONAL_AUTO_APPROVE=true`). With `PERSONAL_AUTO_APPROVE=false`, the
-default, it signs nothing: every new key and every renewal becomes a
-request that a license admin approves.
+key" and its renewal ("Renew", or "Request renewal" with
+`PERSONAL_AUTO_APPROVE=false`). By default it signs the key at once, up to
+`PERSONAL_AUTO_APPROVE_MAX_PER_DAY` new keys a day; a request beyond that,
+from a blocked address or from a person with a withdrawn license waits for a
+license admin. With `PERSONAL_AUTO_APPROVE=false` it signs nothing: every
+new key and every renewal becomes a request that a license admin approves.
 
 ```mermaid
 flowchart TD
@@ -131,10 +132,10 @@ flowchart TD
     H -->|"yes, in its last 30 days,<br/>in grace or expired"| AA{"PERSONAL_AUTO_APPROVE?"}
     H -->|no| AA
     PR["the portal's renewal of a personal key<br/>(a fresh certification)"] -->|"in the renewal window"| AA
-    AA -->|"false (the default)"| Q["open request: auto_approve_off<br/>(Approval required)"]
-    AA -->|"true, a renewal"| RN["renew: +365 days, mail it"]
-    AA -->|"true, a new key,<br/>under the daily cap"| IS["issue: personal, 3 nodes,<br/>Personal features, 365 days; mail it"]
+    AA -->|"true (the default),<br/>a new key, under the daily cap"| IS["issue: personal, 3 nodes,<br/>Personal features, 365 days; mail it"]
+    AA -->|"true (the default),<br/>a renewal"| RN["renew: +365 days, mail it"]
     AA -->|"true, a new key,<br/>daily cap reached"| QC["open request: daily_cap"]
+    AA -->|"false"| Q["open request: auto_approve_off<br/>(Approval required)"]
     Q --> L["mail each admin: the details, a one-click<br/>approve link, the Requests page"]
     QC --> L
     QB --> N["mail each admin: the details and why,<br/>the Requests page only (no link)"]
@@ -146,7 +147,10 @@ flowchart TD
 ```
 
 A request while one is already open for the address is that request: no
-second request and no second mail. The admins are the addresses in
+second request and no second mail. When it gets an automatic key instead
+(approval was required before, or the daily cap was reached), the key
+closes the open request as approved by `automatic approval`, so nobody
+approves it afterwards and signs a second key. The admins are the addresses in
 `ADMIN_NOTIFY_EMAIL`, or, when it is unset, every enabled license admin and
 superadmin with a verified email.
 
@@ -180,7 +184,7 @@ address no longer approves (it left `ADMIN_NOTIFY_EMAIL`, or its admin was
 disabled or lost the role). The actor is the one enabled license admin or
 superadmin whose verified email the link went to, and the approval counts
 against their `ISSUE_MAX_PER_ACTOR_PER_DAY`; else it is the system actor
-`approval link (<address>)`, which has no issuing quota. Both routes are
+`approval link (<address>)`, with the same quota for each address. Both routes are
 rate limited per client address. The preview answers for a used or expired
 link too, until the cleanup deletes the link 30 days after its expiry.
 

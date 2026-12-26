@@ -5,8 +5,8 @@
 // Retry-After, the silent per-email limit, 503 without mail or a signer,
 // the confirmation mail sent before the 202 (a failed mail deletes the
 // row), the atomic token consume (double confirm, expired link), the
-// outcome recorded (pending_review by default: the approvers are mailed;
-// issued with automatic approval), and the key mail's license.key (ASCII,
+// outcome recorded (issued with automatic approval, the default;
+// pending_review with approval required: the approvers are mailed), and the key mail's license.key (ASCII,
 // trailing newline, no BOM). Also the SMTP mailer against a tiny fake SMTP
 // server.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
@@ -28,7 +28,7 @@ const handlers = mergeHandlers(publicHandlers);
 const t = fileDatabase();
 let signing: SigningState;
 let app: TestApp;
-/** PERSONAL_AUTO_APPROVE=true: a confirmation issues the key. */
+/** PERSONAL_AUTO_APPROVE=true, the default: a confirmation issues the key. `app` has approval required (testConfig). */
 let auto: TestApp;
 const AUTO = testConfig({ personal: { autoApprove: true } });
 
@@ -210,7 +210,7 @@ describeDb('POST /api/v1/public/key-requests/verify', () => {
     await t.db`delete from public_key_requests`;
   });
 
-  test('confirm with approval required (the default): pending_review recorded with its request; the approvers are mailed; no key yet', async () => {
+  test('confirm with approval required: pending_review recorded with its request; the approvers are mailed; no key yet', async () => {
     const email = addr('waits');
     const token = await submit(email);
     app.mailer.clear();

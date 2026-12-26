@@ -1,31 +1,32 @@
 // The free personal key (design spec §6 "Personal keys"): one decision tree
 // for the kudurru.io form (source web, after the mailed confirmation) and
 // the portal (source portal, signed in with an IdP-verified email), and the
-// portal's own renewal. By default (PERSONAL_AUTO_APPROVE=false) nothing is
-// signed here: every key, new or renewed, waits for an admin's approval
-// (requests.ts approveRequest, from the Requests page or the one-click link
-// of the approvers' mail, approvals.ts). requestPersonalKey, in order:
+// portal's own renewal. By default (PERSONAL_AUTO_APPROVE=true) a key is
+// signed and mailed here at once, and only the exceptions below wait for an
+// admin's approval (requests.ts approveRequest, from the Requests page or
+// the one-click link of the approvers' mail, approvals.ts). With
+// PERSONAL_AUTO_APPROVE=false nothing is signed here: every key, new or
+// renewed, waits. requestPersonalKey, in order:
 //
 // 1. the email is blocked → an open request (review reason blocked);
 // 2. the person customer (the oldest customer of kind person with a member
 //    row for the email; never an organization) has a withdrawn license →
 //    an open request (withdrawn_history);
 // 3. the person customer holds an active personal license (the newest):
-//    within RENEW_WINDOW_DAYS of its expiry, in grace or expired → an open
-//    request (auto_approve_off) whose approval renews it, or with automatic
-//    approval renewed at once to PERSONAL_TERM_DAYS after the later of
-//    today and the current expiry; otherwise the current key is mailed again
-//    (resent; nothing is signed, so it never waits). A hand-signed import
-//    whose terms break the personal policy is never renewed on its own: it
-//    is sent again too (with a log line);
-// 4. PERSONAL_AUTO_APPROVE is off (the default), or today's automatic keys
-//    reached PERSONAL_AUTO_APPROVE_MAX_PER_DAY → an open request
-//    (auto_approve_off, daily_cap);
-// 5. otherwise (automatic approval) the person customer is created when
-//    missing (member row for the email: linked to the requesting user from
-//    the portal, an invite link from the form) and a key is issued
-//    (personal, 3 nodes, every feature, today + PERSONAL_TERM_DAYS) and
-//    mailed.
+//    within RENEW_WINDOW_DAYS of its expiry, in grace or expired → renewed
+//    at once to PERSONAL_TERM_DAYS after the later of today and the current
+//    expiry, or without automatic approval an open request
+//    (auto_approve_off) whose approval renews it; otherwise the current key
+//    is mailed again (resent; nothing is signed, so it never waits). A
+//    hand-signed import whose terms break the personal policy is never
+//    renewed on its own: it is sent again too (with a log line);
+// 4. today's automatic keys reached PERSONAL_AUTO_APPROVE_MAX_PER_DAY → an
+//    open request (daily_cap); PERSONAL_AUTO_APPROVE is off → an open
+//    request (auto_approve_off);
+// 5. otherwise the person customer is created when missing (member row for
+//    the email: linked to the requesting user from the portal, an invite
+//    link from the form) and a key is issued (personal, 3 nodes, every
+//    feature, today + PERSONAL_TERM_DAYS) and mailed.
 //
 // An open request mails the requester ("waiting for approval") and every
 // approver (approvals.ts notifyApprovers: the details, and a one-click
@@ -35,7 +36,11 @@
 // customer and license rows locked; mail goes after the commit (a failure
 // is logged; the key stays in the portal and an admin can email it again).
 // At most one request per address is open: a second request while one
-// waits is the same request (pending_review), and mails nobody.
+// waits is the same request (pending_review), and mails nobody. When the
+// second one gets an automatic key instead (approval was required before,
+// or the daily cap was reached), the key answers the first one too: it is
+// closed as approved by "automatic approval" (settleOpenRequest), so
+// nobody approves a request that is answered and signs a second key.
 
 import type { Attestation, PersonalRequestResult, RequestSource, ReviewReason } from '../../shared/api';
 import { PERSONAL_MAX_NODES, RENEW_WINDOW_DAYS } from '../../shared/catalog';
@@ -61,7 +66,7 @@ import {
   type LicenseRow,
 } from './licenses';
 import { ensureMember } from './members';
-import { requireSigner, type ServiceCtx } from './types';
+import { actorColumns, requireSigner, type Actor, type ServiceCtx } from './types';
 
 /** A personal key request, validated. */
 export interface PersonalRequest {
@@ -133,14 +138,41 @@ export async function lockNewestActivePersonal(ctx: Pick<ServiceCtx, 'tx'>, cust
   return row ? lockLicense(ctx, row.id) : null;
 }
 
-/** Personal keys issued today (UTC) without review: licenses from the form or the portal that no request led to. */
+/**
+ * Personal keys issued today (UTC) without review: the licenses whose
+ * license.issued audit event says autoApproved (step 5). Not told from the
+ * requests: an automatic key may answer one that waited (settleOpenRequest).
+ */
 async function autoApprovedToday(ctx: ServiceCtx): Promise<number> {
   const midnight = new Date(`${todayUtc(ctx.now)}T00:00:00Z`);
   const rows = await ctx.tx<{ n: string }[]>`
     select count(*) as n from licenses l
-     where l.plan = 'personal' and l.source in ('web', 'portal') and l.created_at >= ${midnight}
-       and not exists (select 1 from license_requests r where r.resulting_license_id = l.id)`;
+     where l.created_at >= ${midnight}
+       and exists (select 1 from audit_events a
+                    where a.target_type = 'license' and a.target_id = l.id and a.action = 'license.issued' and a.details->>'autoApproved' = 'true')`;
   return toInt(rows[0]?.n);
+}
+
+/** Who decided a request that an automatic key answered. */
+const AUTOMATIC_APPROVAL: Actor = { kind: 'system', label: 'automatic approval' };
+
+/**
+ * Closes the address's open request, if any, as approved with the key just
+ * signed for it: it waited because approval was required or the daily cap
+ * was reached, and the person asked again. Without this an admin would find
+ * a request that is answered already, and approving it would sign a second
+ * key. The key mail of the caller tells the requester.
+ */
+async function settleOpenRequest(ctx: ServiceCtx, email: string, licenseId: string, keyId: string, outcome: 'issued' | 'renewed'): Promise<void> {
+  const by = actorColumns(AUTOMATIC_APPROVAL);
+  const rows = await ctx.tx<{ id: string }[]>`
+    update license_requests set status = 'approved', decided_by = ${by.id}, decided_by_label = ${by.label}, decided_at = ${ctx.now},
+           resulting_license_id = ${licenseId}, resulting_key_id = ${keyId}
+     where requester_email = ${email} and status = 'open'
+     returning id`;
+  for (const r of rows) {
+    await auditCtx({ ...ctx, actor: AUTOMATIC_APPROVAL }, { action: 'request.approved', targetType: 'request', targetId: r.id, details: { licenseId, keyId, outcome, autoApproved: true } });
+  }
 }
 
 /** Opens a request that waits for an admin (or finds the one already open for the address) and mails the requester and the approvers. */
@@ -183,8 +215,8 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
 
   const linkUserId = req.source === 'portal' ? (req.requestedBy ?? null) : null;
 
-  // 3. An active personal license: renew it in the window (after an
-  // admin's approval unless approval is automatic), else send it again.
+  // 3. An active personal license: renew it in the window (at once, or
+  // after an admin's approval when that is required), else send it again.
   if (person) {
     const license = await lockNewestActivePersonal(ctx, person.id);
     if (license) {
@@ -198,6 +230,7 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
         requireSigner(ctx);
         const inviteUrl = await ensureMember(ctx, person.id, req.email, { linkUserId, invite: req.source === 'web' });
         const renewed = await renewLicenseRow(ctx, license, renewal, { via: req.source });
+        await settleOpenRequest(ctx, req.email, license.id, renewed.key.id, 'renewed');
         mailKeyAfterCommit(ctx, licenseKeyMail(ctx, renewed.row, renewed.key.token, 'renewed', req.email, inviteUrl));
         return { outcome: 'renewed', licenseId: license.id };
       }
@@ -211,7 +244,7 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
     }
   }
 
-  // 4. Approval required (the default), or today's cap of automatic keys reached: an admin decides.
+  // 4. Approval required, or today's cap of automatic keys reached: an admin decides.
   if (!ctx.config.personal.autoApprove) return openRequest(ctx, req, 'auto_approve_off');
   if ((await autoApprovedToday(ctx)) >= ctx.config.personal.autoApproveMaxPerDay) return openRequest(ctx, req, 'daily_cap');
 
@@ -228,6 +261,7 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
     source: req.source,
     auditDetails: { autoApproved: true },
   });
+  await settleOpenRequest(ctx, req.email, row.id, key.id, 'issued');
   mailKeyAfterCommit(ctx, licenseKeyMail(ctx, row, key.token, 'issued', req.email, inviteUrl));
   return { outcome: 'issued', licenseId: row.id };
 }
@@ -236,13 +270,14 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
  * POST /me/licenses/:id/renew: the person renews their own personal key
  * (member of its customer, personal plan, active, within the renew window,
  * in grace or expired), with a fresh non-commercial certification, as step
- * 3 does: with approval required (the default) it opens a request
- * (auto_approve_off; name = the licensee, use "Renewal of <license id>")
- * whose approval renews this license and mails the key to `req.email`;
- * with automatic approval the key is renewed and mailed at once. 404 for a
- * license they cannot see; 409 conflict when it cannot be renewed here
- * (blocked address, withdrawn history, outside the window or the policy,
- * or a license an approval would not renew).
+ * 3 does: by default the key is renewed and mailed to `req.email` at once
+ * (and closes the renewal request that waited for it, if any); with
+ * PERSONAL_AUTO_APPROVE=false it opens a request (auto_approve_off; name =
+ * the licensee, use "Renewal of <license id>") whose approval renews this
+ * license and mails the key. 404 for a license they cannot see; 409
+ * conflict when it cannot be renewed here (blocked address, withdrawn
+ * history, outside the window or the policy, or, with approval required, a
+ * license an approval would not renew).
  */
 export async function renewMyLicense(ctx: ServiceCtx, licenseId: string, userId: string, req: Pick<PersonalRequest, 'email' | 'attestation'>): Promise<PersonalRequestResult> {
   const visible = maybeOne(
@@ -278,6 +313,8 @@ export async function renewMyLicense(ctx: ServiceCtx, licenseId: string, userId:
   }
   requireSigner(ctx);
   const renewed = await renewLicenseRow(ctx, row, renewal, { via: 'portal', attestedAt: req.attestation.at });
+  // Only a request whose approval would have renewed this license.
+  if ((await renewalTarget(ctx.tx, req.email))?.licenseId === row.id) await settleOpenRequest(ctx, req.email, row.id, renewed.key.id, 'renewed');
   mailKeyAfterCommit(ctx, licenseKeyMail(ctx, renewed.row, renewed.key.token, 'renewed', req.email));
   return { outcome: 'renewed', licenseId: row.id };
 }

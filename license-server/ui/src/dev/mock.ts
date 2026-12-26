@@ -1,10 +1,11 @@
 // A fixture API for looking at the pages in `vite dev` without a server
 // (screenshots, layout work): `?mock` or `?mock=customer|admin|super|none`
 // (none: signed out) at any address replaces window.fetch with the
-// stand-in of ./api.ts answering from ./fixtures.ts. Approval is required
-// (the default): requests and renewals answer pending_review, and
-// /approve?token=<anything> previews the open fixture request (the token
-// "used" shows a link that was already used). main.tsx loads this module
+// stand-in of ./api.ts answering from ./fixtures.ts. Approval is automatic
+// (the default): requests answer issued and renewals renewed.
+// /approve?token=<anything> previews the open fixture request, one the
+// daily cap made wait (the token "used" shows a link that was already
+// used). main.tsx loads this module
 // only when import.meta.env.DEV is true, so production builds do not
 // contain it. Order Forms live in memory for the session: create, edit,
 // send, revise, countersign, void, and the customer's accept and decline
@@ -82,11 +83,11 @@ export function startDevMock(): void {
       const o = act(params.id, ['sent'], () => ({ status: 'declined', declined: { at: now(), by: me.user.name, note: (body as DeclineOrderFormBody).note } }));
       return 'terms' in o ? mine(o) : o;
     },
-    myRequestCreate: () => ({ outcome: 'pending_review', requestId: 'req_mine' }),
-    myLicenseRenew: () => ({ outcome: 'pending_review', requestId: 'req_renew' }),
+    myRequestCreate: () => ({ outcome: 'issued', licenseId: f.myLicense.id }),
+    myLicenseRenew: ({ params }) => ({ outcome: 'renewed', licenseId: params.id ?? f.myLicense.id }),
     myInvitePreview: () => ({ customer: { id: customer.id, name: customer.name }, email: 'ada@example.org', expiresAt: '2026-10-26T09:00:00.000Z', expired: false }),
     myInviteRedeem: () => ({ customer: { id: customer.id, name: customer.name } }),
-    publicKeyRequestVerify: () => ({ outcome: 'pending_review' }),
+    publicKeyRequestVerify: () => ({ outcome: 'issued' }),
     approvalPreview: ({ body }) => ((body as { token?: string }).token === 'used' ? { ...f.approvalPreview, expired: true } : f.approvalPreview),
     approvalDecide: ({ body }) => ((body as { decision?: string }).decision === 'reject' ? { status: 'rejected' } : { status: 'approved', licenseId: 'lic_personal01', outcome: 'issued' }),
     licensesList: () => ({
