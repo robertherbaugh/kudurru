@@ -6,9 +6,9 @@
 // withdrawn, how long installed keys keep working and the licensor's
 // message. Renewing a personal key needs the certification ticked again
 // (POST /api/v1/me/licenses/:id/renew with noncommercial: true) and signs
-// the new key at once; while approval is required (Catalog.approvalRequired)
-// it opens a request that a license admin approves, and the new key arrives
-// by email.
+// the new key at once; while approval is required (Catalog.approvalRequired),
+// or after the person had a request rejected, it opens a request that a
+// license admin approves, and the new key arrives by email.
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -179,6 +179,7 @@ function RenewForm({ license: l, until, approval, onClose }: { license: MyLicens
           ? `Once a license admin approves the renewal, the new key arrives by email at ${me.user.email ?? 'your verified address'} and shows here, valid through ${utcDay(until)}.`
           : `A new key is signed, valid through ${utcDay(until)}, mailed to ${me.user.email ?? 'your verified address'} and shown here.`}{' '}
         Install it on your nodes; the current key keeps working until it expires and for {GRACE_DAYS} days after.
+        {approval ? null : ' A few renewals need a review first; we then tell you by email.'}
       </Text>
       {!verified || unverifiedAnswer ? (
         <Banner

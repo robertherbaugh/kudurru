@@ -32,7 +32,7 @@ flowchart LR
     A --> UI
     S --> UI
     F -->|"POST /api/v1/public/key-requests<br/>and /business-requests (CORS)"| API
-    API --> PG[("Postgres<br/>users, sessions, customers,<br/>licenses, keys, requests,<br/>business requests, Order Forms,<br/>approval links, audit")]
+    API --> PG[("Postgres<br/>users, sessions, customers,<br/>licenses, keys, requests,<br/>business requests, Order Forms,<br/>approval links, settings, audit")]
     API -->|"SMTP"| MAIL["mail server"]
     API -->|"OIDC (code + PKCE)"| IDP["identity provider"]
     SIGN -. "keys by mail and download" .-> N["kudurru nodes<br/>(verify offline)"]
@@ -107,19 +107,25 @@ sequenceDiagram
     else the request needs a review
         P->>P: personal flow (below): open a request, sign nothing
         P->>M: "Your request is waiting for approval"
-        P->>A: approval mail: the details, why it waits, the terms, a one-click link unless the address is blocked or has a withdrawn license
+        P->>A: approval mail: the details, why it waits, the terms, a one-click link unless the address is blocked, has a withdrawn license or was rejected before
         P-->>V: "Your request is waiting for approval"
         A->>P: approve (the link, or the Requests page): sign and mail the key, or reject: mail the note
     end
 ```
 
 The personal flow is shared with the portal's own "Request a free personal
-key" and its renewal ("Renew", or "Request renewal" with
-`PERSONAL_AUTO_APPROVE=false`). By default it signs the key at once, up to
-`PERSONAL_AUTO_APPROVE_MAX_PER_DAY` new keys a day; a request beyond that,
-from a blocked address or from a person with a withdrawn license waits for a
-license admin. With `PERSONAL_AUTO_APPROVE=false` it signs nothing: every
-new key and every renewal becomes a request that a license admin approves.
+key" and its renewal ("Renew", or "Request renewal" while automatic approval
+is off). By default it signs the key at once, up to 50 new keys a day; a
+request beyond that, from a blocked address, from a person with a withdrawn
+license or from one whose earlier request was rejected waits for a license
+admin. With automatic approval off it signs nothing: every new key and every
+renewal becomes a request that a license admin approves.
+
+"Approve automatically" and "New keys a day" are settings of the portal: the
+one row of `portal_settings`, changed by a superadmin on the System page
+(`PATCH /api/v1/settings`, audited as `settings.updated`). The flow reads them
+from the database for each request, so a change counts from the next one on in
+every container.
 
 ```mermaid
 flowchart TD
@@ -129,17 +135,20 @@ flowchart TD
     W -->|yes| QW["open request: withdrawn_history"]
     W -->|no| H{"holds an active<br/>personal key?"}
     H -->|"yes, not due yet"| RS["mail the current key again<br/>(nothing is signed)"]
-    H -->|"yes, in its last 30 days,<br/>in grace or expired"| AA{"PERSONAL_AUTO_APPROVE?"}
-    H -->|no| AA
-    PR["the portal's renewal of a personal key<br/>(a fresh certification)"] -->|"in the renewal window"| AA
-    AA -->|"true (the default),<br/>a new key, under the daily cap"| IS["issue: personal, 3 nodes,<br/>Personal features, 365 days; mail it"]
-    AA -->|"true (the default),<br/>a renewal"| RN["renew: +365 days, mail it"]
-    AA -->|"true, a new key,<br/>daily cap reached"| QC["open request: daily_cap"]
-    AA -->|"false"| Q["open request: auto_approve_off<br/>(Approval required)"]
+    H -->|"yes, in its last 30 days,<br/>in grace or expired"| RB{"an earlier request rejected,<br/>no personal key signed since?"}
+    H -->|no| RB
+    PR["the portal's renewal of a personal key<br/>(a fresh certification)"] -->|"in the renewal window"| RB
+    RB -->|yes| QR["open request: rejected_before"]
+    RB -->|no| AA{"Approve automatically?<br/>(a setting, System page)"}
+    AA -->|"on (the default), a new key,<br/>under New keys a day"| IS["issue: personal, 3 nodes,<br/>Personal features, 365 days; mail it"]
+    AA -->|"on (the default),<br/>a renewal"| RN["renew: +365 days, mail it"]
+    AA -->|"on, a new key,<br/>New keys a day reached"| QC["open request: daily_cap"]
+    AA -->|"off"| Q["open request: auto_approve_off<br/>(Approval required)"]
     Q --> L["mail each admin: the details, a one-click<br/>approve link, the Requests page"]
     QC --> L
     QB --> N["mail each admin: the details and why,<br/>the Requests page only (no link)"]
     QW --> N
+    QR --> N
     L -->|"the link, or signed in"| D{"a license admin decides"}
     N -->|"signed in"| D
     D -->|approve| AP["renew the active personal key (+365 days)<br/>or issue a new one; mail the key to the requester"]
@@ -153,6 +162,12 @@ closes the open request as approved by `automatic approval`, so nobody
 approves it afterwards and signs a second key. The admins are the addresses in
 `ADMIN_NOTIFY_EMAIL`, or, when it is unset, every enabled license admin and
 superadmin with a verified email.
+
+A rejection counts for the address and for the other members of its customer,
+until a personal key is signed for the person: an approved later request, or a
+key that a license admin issues or renews. Time does not end it. Whoever
+decides the next request sees the date and the note of the rejection on the
+Requests page; the requester's mail does not say why the request waits.
 
 ### The one-click link
 
@@ -318,6 +333,7 @@ erDiagram
     customers ||--o{ order_forms : "agrees"
     business_requests |o--o{ order_forms : "drafted from"
     order_forms |o--o| licenses : "issued as"
+    users |o--o| portal_settings : "changed last"
     users {
         text id
         text issuer
@@ -349,7 +365,7 @@ erDiagram
         text source "web or portal"
         text requester_email
         jsonb attestation
-        text review_reason "auto_approve_off daily_cap blocked withdrawn_history"
+        text review_reason "auto_approve_off daily_cap blocked withdrawn_history rejected_before"
         text status "open approved rejected canceled"
     }
     business_requests {
@@ -380,6 +396,12 @@ erDiagram
         timestamptz expires_at "7 days"
         timestamptz used_at "single use"
     }
+    portal_settings {
+        boolean id "true: exactly one row"
+        boolean personal_auto_approve
+        int personal_auto_approve_max_per_day
+        timestamptz updated_at "null: never changed"
+    }
     audit_events {
         bigint id
         text action
@@ -396,7 +418,8 @@ deletes their sessions and memberships; every other reference keeps its
 label and loses the link. Migration 0005 adds `business_requests`, 0006
 `order_forms` and its number sequence (forms are never deleted), 0007 the
 `devices` columns; an Order Form stored before them reads as one without
-devices.
+devices. 0008 adds `portal_settings`, whose one row the runtime role may read
+and change but not add or delete, and the review reason `rejected_before`.
 
 ## Roles
 
@@ -404,7 +427,7 @@ devices.
 |---|---|---|---|
 | Own licenses and keys (members of a customer), personal key requests, asking for the renewal of a personal key, accepting invites, the Order Forms of member customers (accepting and declining them as an authorized contact) | yes | yes | yes |
 | Customers, members, licenses (issue, import, renew, change, withdraw, email), Order Forms (draft, change, send, revise, countersign, void), requests (approve, reject; business requests: issue, close), the block list, users (read), audit, system | | yes | yes |
-| Granting roles, disabling and deleting users, ending sessions, removing block list entries | | | yes |
+| Granting roles, disabling and deleting users, ending sessions, removing block list entries, changing the portal's settings | | | yes |
 
 `shared/permissions.ts` is the source; every route in `shared/routes.ts`
 names the one permission it needs, and `server/test/rbac.test.ts` checks

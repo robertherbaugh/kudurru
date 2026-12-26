@@ -72,6 +72,7 @@ describeDb('migrations against Postgres', () => {
       'licenses',
       'oidc_logins',
       'order_forms',
+      'portal_settings',
       'public_key_requests',
       'request_approval_links',
       'schema_migrations',
@@ -115,10 +116,47 @@ describeDb('migrations against Postgres', () => {
       }
       await upgraded`insert into business_requests (id, name, email, company, edition, nodes) values ('brq_old', 'P', 'p@example.org', 'C', 'core', 1)`;
       const before = await upgraded`select * from licenses order by id`;
-      expect(await migrate(upgraded)).toEqual(ALL.slice(6));
+      expect(await migrate(upgraded, { migrations: MIGRATIONS.slice(0, 7) })).toEqual([7]);
       const after = await upgraded<Record<string, unknown>[]>`select * from licenses order by id`;
       expect([...after]).toEqual([...before].map((r: Record<string, unknown>) => ({ ...r, devices: null })));
       expect((await upgraded<{ devices: number | null }[]>`select devices from business_requests`)[0]!.devices).toBeNull();
+    } finally {
+      await upgraded.close({ timeout: 1 });
+      await admin.unsafe(`drop database if exists "${old}" with (force)`);
+    }
+  });
+
+  test('0008 leaves the requests of a 0007 database as they were, takes the new review reason and adds the one row of settings', async () => {
+    const old = `${name}_0007`;
+    await admin.unsafe(`create database "${old}"`);
+    const upgraded = connect({ url: databaseUrl(old), tls: 'disable', max: 1 });
+    try {
+      await migrate(upgraded, { migrations: MIGRATIONS.slice(0, 7) });
+      const request = (id: string, reason: string | null, decided: boolean) =>
+        upgraded`insert into license_requests (id, source, requester_email, name, use_description, attestation, review_reason, status, decided_at)
+                 values (${id}, 'web', ${`${id}@example.org`}, 'P', 'homelab', ${{ source: 'kudurru.io form' }}, ${reason}, ${decided ? 'rejected' : 'open'}, ${decided ? new Date() : null})`;
+      const reasons = ['auto_approve_off', 'daily_cap', 'withdrawn_history', 'blocked', null];
+      for (const reason of reasons) {
+        await request(`req_open_${reason}`, reason, false);
+        await request(`req_done_${reason}`, reason, true);
+      }
+      await expect(run(request('req_early', 'rejected_before', false))).rejects.toMatchObject({ errno: '23514', constraint: 'license_requests_review_reason_check' });
+      const rows = () => upgraded<Record<string, unknown>[]>`select * from license_requests order by id`;
+      const before = await rows();
+      expect(await migrate(upgraded)).toEqual(ALL.slice(7));
+      expect([...(await rows())]).toEqual([...before]);
+
+      // The new reason, and still every old one; nothing else.
+      for (const reason of ['rejected_before', ...reasons]) await request(`req_new_${reason}`, reason, false);
+      await expect(run(request('req_bad', 'no_such_reason', false))).rejects.toMatchObject({ errno: '23514', constraint: 'license_requests_review_reason_check' });
+
+      const settings = await upgraded<Record<string, unknown>[]>`select * from portal_settings`;
+      expect([...settings]).toEqual([{ id: true, personal_auto_approve: true, personal_auto_approve_max_per_day: 50, updated_at: null, updated_by: null, updated_by_label: '' }]);
+      // Never a second row, never a number the setting does not have.
+      await expect(run(upgraded`insert into portal_settings default values`)).rejects.toMatchObject({ errno: '23505' });
+      await expect(run(upgraded`insert into portal_settings (id) values (false)`)).rejects.toMatchObject({ errno: '23514' });
+      for (const max of [0, 1_000_000]) await upgraded`update portal_settings set personal_auto_approve_max_per_day = ${max}`;
+      for (const max of [-1, 1_000_001]) await expect(run(upgraded`update portal_settings set personal_auto_approve_max_per_day = ${max}`)).rejects.toMatchObject({ errno: '23514' });
     } finally {
       await upgraded.close({ timeout: 1 });
       await admin.unsafe(`drop database if exists "${old}" with (force)`);

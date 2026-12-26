@@ -1,6 +1,7 @@
 // Requests that wait for an admin (design spec §6 "Requests (admin)",
-// §10): the list (open first, with the person customer approval would use
-// and the license it would renew), approve (person customer created or
+// §10): the list (open first, with the person customer approval would use,
+// the license it would renew and the newest earlier rejection of the
+// address, which nothing a customer reads has), approve (person customer created or
 // reused, never an organization; the requester a member, linked from the
 // portal or invited from the form; a new key, or a renewal when the person
 // meanwhile holds a personal key; request closed with the resulting ids;
@@ -9,8 +10,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Attestation } from '../../shared/api';
 import { addDays, todayUtc } from '../../shared/dates';
-import { requestHandlers } from '../api/requests';
-import { mergeHandlers } from '../http/router';
+import { handlers } from '../api';
 import { loadSigning } from '../licensing/keyring';
 import type { SigningState } from '../licensing/types';
 import { silentLogger } from '../log';
@@ -19,7 +19,7 @@ import { requestPersonalKey } from '../services/personal';
 import { inTransaction, publicActor } from '../services/types';
 import { callJson, makeTestApp, type TestApp } from './call';
 import { describeDb, hasDb, useTestDb as fileDatabase } from './db';
-import { createCustomer, createUser, signInAs, testConfig, type TestSession } from './fixtures';
+import { createCustomer, createUser, setSettings, signInAs, testConfig, type TestSession } from './fixtures';
 
 // One fresh database for this file (useTestDb, renamed: it is not a React hook).
 const t = fileDatabase();
@@ -30,8 +30,10 @@ let adminId: string;
 
 beforeAll(async () => {
   if (!hasDb) return;
+  // Every request for a personal key waits for an approval.
+  await setSettings(t.db, { personalAutoApprove: false });
   signing = await loadSigning(testConfig(), silentLogger);
-  app = makeTestApp({ handlers: mergeHandlers(requestHandlers), db: t.db, signing });
+  app = makeTestApp({ handlers, db: t.db, signing });
   const u = await createUser(t.db, { roles: ['license_admin'], name: 'Rita Reviewer', email: 'rita@example.org' });
   adminId = u.id;
   admin = await signInAs(t.db, u);
@@ -43,7 +45,7 @@ afterAll(async () => {
 let n = 0;
 const addr = (tag: string): string => `${tag}-${++n}-${process.pid}@requests.example`;
 
-/** A request that waits for approval (testConfig requires it), as the form or the portal makes it. */
+/** A request that waits for approval (beforeAll requires it), as the form or the portal makes it. */
 async function pending(email: string, opts: { source?: 'web' | 'portal'; requestedBy?: string; name?: string } = {}): Promise<string> {
   const attestation: Attestation = { source: opts.source === 'portal' ? 'portal' : 'kudurru.io form', at: new Date().toISOString(), email };
   const r = await inTransaction(
@@ -156,5 +158,52 @@ describeDb('requests', () => {
     expect((await callJson(app, 'requestReject', { as: admin, params: { id }, body: { note: 'again' } })).status).toBe(409);
     expect((await callJson(app, 'requestReject', { as: admin, params: { id }, body: { note: '  ' } })).status).toBe(400);
     expect((await callJson(app, 'requestApprove', { as: admin, params: { id: 'req_doesnotexist' }, body: {} })).status).toBe(404);
+  });
+
+  test('an open request says the newest rejection of its address before it, whatever its reason; only admins see it', async () => {
+    const email = addr('earlier');
+    const user = await createUser(t.db, { email });
+    const person = await signInAs(t.db, user);
+    const by = { id: adminId, label: 'Rita Reviewer (rita@example.org)' };
+    const listed = async (id: string) => (await callJson(app, 'requestsList', { as: admin })).body.items.find((r) => r.id === id)!;
+    /** Asks in the portal and gives the id of the request that waits. */
+    const ask = async (): Promise<string> => (await callJson(app, 'myRequestCreate', { as: person, body: { name: 'Again Ann', use: 'homelab', noncommercial: true } })).body.requestId!;
+    const reject = (id: string, note: string) => callJson(app, 'requestReject', { as: admin, params: { id }, body: { note } });
+
+    const first = await ask();
+    expect((await listed(first)).earlierRejection).toBeNull();
+    // Decided, it has none of its own.
+    expect((await reject(first, 'First note.')).body.request.earlierRejection).toBeNull();
+    const second = await ask();
+    const firstAt = (await listed(first)).decidedAt!;
+    expect(await listed(second)).toMatchObject({ reviewReason: 'rejected_before', earlierRejection: { at: firstAt, by, note: 'First note.' } });
+    expect((await reject(second, 'Second note.')).body.request.earlierRejection).toBeNull();
+
+    // The newest of two, and with another reason too.
+    await t.db`insert into blocked_emails (email, reason) values (${email}, 'test')`;
+    app.mailer.clear();
+    const third = await ask();
+    const rejection = { at: (await listed(second)).decidedAt!, by, note: 'Second note.' };
+    expect(await listed(third)).toMatchObject({ reviewReason: 'blocked', earlierRejection: rejection });
+    // The customer page has the same request for admins.
+    const customer = await createCustomer(t.db, { kind: 'person', members: [{ email, userId: user.id }] });
+    const detail = await callJson(app, 'customerGet', { as: admin, params: { id: customer.id } });
+    expect(detail.body.requests.find((r) => r.id === third)!.earlierRejection).toEqual(rejection);
+
+    // The person: their own list (which has the note they were mailed, in the rejected request itself), and the mail about the new request.
+    const mine = await callJson(app, 'myRequests', { as: person });
+    expect(mine.body.items.map((r) => r.id).sort()).toEqual([first, second, third].sort());
+    expect(mine.body.items.find((r) => r.id === third)).toEqual({ id: third, status: 'open', name: 'Again Ann', use: 'homelab', createdAt: (await listed(third)).createdAt, decidedAt: null, decisionNote: '', licenseId: null });
+    expect(JSON.stringify(mine.body)).not.toMatch(/earlierRejection|Rita/);
+    const mails = app.mailer.to(email);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.text + mails[0]!.html!).not.toMatch(/Second note|Rita|reject/);
+
+    // The one-click link's page needs no sign-in, so it has nothing of it either: a link from before the address was blocked.
+    const token = 'E'.repeat(43);
+    await t.db`insert into request_approval_links (token_hash, request_id, sent_to, expires_at) values (${new Bun.CryptoHasher('sha256').update(token).digest()}, ${third}, 'admin@example.org', now() + interval '1 day')`;
+    const preview = await callJson(app, 'approvalPreview', { body: { token } });
+    expect(preview.status).toBe(200);
+    expect(JSON.stringify(preview.body)).not.toMatch(/earlierRejection|Second note|Rita/);
   });
 });

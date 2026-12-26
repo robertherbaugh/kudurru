@@ -60,12 +60,16 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   had seen under two names showed only the larger of the two counts.
 - A DNS over HTTPS path or a TLS server name that looks like a device credential
   (`kdd-`, 12 characters, a hyphen and more) is no client ID any more.
-- License portal: the database migration 0007 runs at start. An older portal must not run against the
-  database afterwards.
+- License portal: the database migrations 0007 and 0008 run at start. An older portal must not run
+  against the database afterwards.
 - License portal: free personal keys are approved automatically by default. The key goes out by
   email once the address is confirmed, for up to 50 new keys a day. Requests beyond that, from
-  blocked addresses and from people with a withdrawn license still wait for a license admin.
-  `PERSONAL_AUTO_APPROVE=false` makes every key wait, as before (D448).
+  blocked addresses, from people with a withdrawn license and from people whose earlier request was
+  rejected still wait for a license admin, who sees the earlier rejection with the request (D448).
+- License portal: a superadmin changes the approval of personal keys on the System page: automatic
+  or not, and the number of new keys a day. It takes effect at once, and the audit trail records it.
+  The environment variables `PERSONAL_AUTO_APPROVE` and `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` are gone:
+  the portal ignores them, and the settings on the System page take their place (D448).
 
 ### Fixed
 

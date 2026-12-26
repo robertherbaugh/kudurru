@@ -31,6 +31,7 @@ import { mailOrUnavailable } from '../mail/smtp';
 import { confirmationMail } from '../mail/templates';
 import { audit, auditCtx } from './audit';
 import { requestPersonalKey } from './personal';
+import { readSettings } from './settings';
 import { inTransaction, publicActor, type Actor, type ServiceDeps } from './types';
 
 /** The advisory lock namespace of the per-network limit (pg_advisory_xact_lock(7406, hashtext(network))). */
@@ -84,7 +85,7 @@ export async function submitPublicRequest(deps: PublicRequestDeps, input: Public
   }
   if (!deps.mailer.configured || !deps.signing.signer) fail('unavailable', UNAVAILABLE);
 
-  const created = await inTransaction(deps, publicActor(input.email, { ip, userAgent: deps.userAgent }), async (ctx): Promise<{ id: string; token: string } | null> => {
+  const created = await inTransaction(deps, publicActor(input.email, { ip, userAgent: deps.userAgent }), async (ctx): Promise<{ id: string; token: string; approvalRequired: boolean } | null> => {
     if (ip) {
       // One network at a time, so parallel submissions cannot pass the limit together.
       const net = await ctx.tx<{ net: string }[]>`select network(set_masklen(${ip}::inet, case when family(${ip}::inet) = 6 then 64 else 32 end))::text as net`;
@@ -120,14 +121,14 @@ export async function submitPublicRequest(deps: PublicRequestDeps, input: Public
     // The address is not confirmed yet: the append-only log does not keep
     // it (or the client address); the row has both until the cleanup job.
     await audit(ctx.tx, { actor: PUBLIC_FORM_ACTOR, action: 'public_request.received', targetType: 'public_request', targetId: id, ip: null, userAgent: null, requestId: ctx.requestId ?? null });
-    return { id, token };
+    return { id, token, approvalRequired: !(await readSettings(ctx.tx)).personalAutoApprove };
   });
   if (!created) return;
   const url = `${deps.config.publicUrl}/verify?token=${created.token}`;
   try {
     await mailOrUnavailable(
       deps.mailer,
-      confirmationMail({ to: input.email, url, publicUrl: deps.config.publicUrl, approvalRequired: !deps.config.personal.autoApprove }),
+      confirmationMail({ to: input.email, url, publicUrl: deps.config.publicUrl, approvalRequired: created.approvalRequired }),
       deps.log,
       'The confirmation link',
     );

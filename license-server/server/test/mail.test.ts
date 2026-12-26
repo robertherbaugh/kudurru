@@ -149,6 +149,18 @@ describe('branded portal mail', () => {
     expect(blocked.html).toContain('The address is on the blocklist.');
   });
 
+  test('why a request waits: the setting by its name on the System page, or the fact about the person', () => {
+    for (const [reason, why] of [
+      ['auto_approve_off', 'Every personal key needs an admin\'s approval ("Approve automatically" is off on the System page).'],
+      ['daily_cap', 'Today\'s number of automatic personal keys is reached ("New keys a day" on the System page).'],
+      ['withdrawn_history', 'A license of this person was withdrawn before.'],
+      ['blocked', 'The address is on the blocklist.'],
+      ['rejected_before', 'An earlier request from this address, or from another member of the same customer, was rejected.'],
+    ] as const) {
+      expect(reviewNeededMail({ ...review, request: { ...review.request, reason } }).text).toContain(`Why:        ${why}\n`);
+    }
+  });
+
   test('names, descriptions, certifications, notes and URL attributes are escaped without changing their plain text', () => {
     const hostile = '<img src=x onerror="alert(1)"> & \'quoted\'';
     const messages = [

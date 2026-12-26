@@ -53,6 +53,8 @@ export const MAX_DEVICES = 100_000;
 export const CONFIRM_TTL_HOURS = 24;
 /** An invite link to a customer's licenses works this many days. */
 export const INVITE_TTL_DAYS = 14;
+/** The most automatic personal keys a day the portal's settings may allow (portal_settings check). */
+export const MAX_AUTO_APPROVE_PER_DAY = 1_000_000;
 /** A one-click approval link in an admin's mail works this many days (and once). */
 export const APPROVAL_LINK_TTL_DAYS = 7;
 

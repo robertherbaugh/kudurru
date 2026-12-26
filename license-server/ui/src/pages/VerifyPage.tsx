@@ -3,10 +3,9 @@
 // next and confirms only on a click (mail scanners that open links must
 // not consume the token), then shows the outcome: usually a key was mailed
 // or renewed at once; a current key that is not due for renewal is mailed
-// again; a request that needs a review (each one with
-// PERSONAL_AUTO_APPROVE=false, which this page does not know beforehand)
-// waits for a license admin's approval. The key itself only ever goes by
-// mail.
+// again; a request that needs a review (each one while automatic approval
+// is off, which this page does not know beforehand) waits for a license
+// admin's approval. The key itself only ever goes by mail.
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';

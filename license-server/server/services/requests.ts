@@ -66,6 +66,10 @@ interface RequestListRow extends RequestRow {
   person_name: string | null;
   renews_id: string | null;
   renews_expires_at: Date | null;
+  earlier_at: Date | null;
+  earlier_by: string | null;
+  earlier_by_label: string | null;
+  earlier_note: string | null;
 }
 
 function requestDto(r: RequestListRow): LicenseRequest {
@@ -88,18 +92,22 @@ function requestDto(r: RequestListRow): LicenseRequest {
     createdAt: r.created_at.toISOString(),
     personCustomer: r.person_id ? { id: r.person_id, name: r.person_name ?? '', kind: 'person' } : null,
     renews: r.status === 'open' && r.renews_id && r.renews_expires_at ? { licenseId: r.renews_id, expiresOn: expiresOnOf(r.renews_expires_at) } : null,
+    earlierRejection: r.earlier_at ? { at: r.earlier_at.toISOString(), by: actorRef(r.earlier_by, r.earlier_by_label ?? ''), note: r.earlier_note ?? '' } : null,
   };
 }
 
 /**
  * The columns of requestDto: the request, its portal user, the person
- * customer approval would use and the license it would renew (that
- * customer's newest active personal license; approvals.ts renewalTarget).
+ * customer approval would use, the license it would renew (that
+ * customer's newest active personal license; approvals.ts renewalTarget)
+ * and, for an open request, the newest rejection of its address (every one
+ * came before it: an address has one open request at a time).
  */
 function selectRequests(q: Queryable, where: Fragment, tail: Fragment): Promise<RequestListRow[]> {
   return q<RequestListRow[]>`
     select r.*, u.name as user_name, u.email as user_email, p.id as person_id, p.name as person_name,
-           rl.id as renews_id, rl.expires_at as renews_expires_at
+           rl.id as renews_id, rl.expires_at as renews_expires_at,
+           er.decided_at as earlier_at, er.decided_by as earlier_by, er.decided_by_label as earlier_by_label, er.decision_note as earlier_note
       from license_requests r
       left join users u on u.id = r.requested_by
       left join lateral (
@@ -112,6 +120,11 @@ function selectRequests(q: Queryable, where: Fragment, tail: Fragment): Promise<
          where l.customer_id = p.id and l.plan = 'personal' and l.status = 'active'
          order by l.created_at desc, l.id desc limit 1
       ) rl on true
+      left join lateral (
+        select e.decided_at, e.decided_by, e.decided_by_label, e.decision_note from license_requests e
+         where r.status = 'open' and e.status = 'rejected' and e.requester_email = r.requester_email
+         order by e.decided_at desc, e.id desc limit 1
+      ) er on true
      ${where} ${tail}`;
 }
 
@@ -236,8 +249,14 @@ function viaDetails(via: DecisionVia | undefined): JsonObject {
   return via ? { via: via.via, sentTo: via.sentTo } : {};
 }
 
-/** POST /requests/:id/reject (and the approval link): closes the request and mails the note to the requester. */
+/**
+ * POST /requests/:id/reject (and the approval link): closes the request and
+ * mails the note to the requester. Under the personal-flow lock, as
+ * approveRequest: a request of the same person at the same moment comes
+ * wholly before the rejection or sees it (personal.ts rejectedBefore).
+ */
 export async function rejectRequest(ctx: ServiceCtx, id: string, note: string, via?: DecisionVia): Promise<void> {
+  await lockPersonalFlow(ctx);
   const req = await lockOpenRequest(ctx, id);
   const by = actorColumns(ctx.actor);
   await ctx.tx`

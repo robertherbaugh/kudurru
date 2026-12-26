@@ -4,7 +4,8 @@
 //    the requester's email (LicenseRequest.personCustomer, which the server
 //    would use anyway), else a new person customer made from the request;
 //    or another existing person customer (never an organization: approving
-//    never adds the requester to one);
+//    never adds the requester to one). An earlier rejection of the person
+//    stands above it, with its note;
 // 2. Key: the licensee printed on the key and its expiry (UTC). For a
 //    renewal (LicenseRequest.renews, with the default customer) only the
 //    expiry: the renewed key keeps its licensee, and the proposed expiry is
@@ -29,7 +30,7 @@ import { useCatalog, useRouteMutation } from '../api/hooks';
 import { utcDateTime, utcDay } from '../lib/dates';
 import { defaultExpiry, renewalBase, termBounds, termPresets } from '../lib/terms';
 import { nameError } from '../lib/validate';
-import { PERSONAL_COVERS } from '../lib/words';
+import { earlierRejectionWords, PERSONAL_COVERS } from '../lib/words';
 import { useNotify } from '../ui/components/Feedback';
 import { ReviewRow, Wizard, WizardDialog, type WizardStep } from '../ui/components/Wizard';
 import { DEVICES_LABEL } from './DevicesField';
@@ -249,6 +250,8 @@ function ApproveWizard({ request: r, onClose }: { request: LicenseRequest; onClo
     },
   ];
 
+  const earlier = earlierRejectionWords(r);
+  const notice = earlier ? <Banner status="warning" title={earlier.title} description={earlier.note} /> : null;
   const error = fe.summary ? <Banner status="error" title="The request was not approved" description={fe.summary} /> : null;
-  return <Wizard label="Approve request" steps={steps} finishLabel="Approve and send key" onFinish={approve} isFinishing={m.isPending} error={error} />;
+  return <Wizard label="Approve request" steps={steps} finishLabel="Approve and send key" onFinish={approve} isFinishing={m.isPending} notice={notice} error={error} />;
 }

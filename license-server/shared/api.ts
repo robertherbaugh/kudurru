@@ -210,8 +210,8 @@ export type OrderFormStatus = 'draft' | 'sent' | 'accepted' | 'executed' | 'decl
 /** Which `ee/` modules an Order Form includes (Schedule A "Included Enterprise modules"). */
 export type OrderFormModules = 'all' | 'named' | 'none';
 
-/** Why a personal request waits for a person instead of getting a key at once. */
-export type ReviewReason = 'auto_approve_off' | 'daily_cap' | 'withdrawn_history' | 'blocked';
+/** Why a personal request waits for a person instead of getting a key at once (services/personal.ts). */
+export type ReviewReason = 'auto_approve_off' | 'daily_cap' | 'withdrawn_history' | 'blocked' | 'rejected_before';
 
 /** Where a personal request came from. */
 export type RequestSource = 'web' | 'portal';
@@ -324,7 +324,7 @@ export interface Catalog {
   };
   /** Today as the server sees it (UTC); date presets count from it. */
   today: ExpiresOn;
-  /** Every personal key waits for an admin's approval (PERSONAL_AUTO_APPROVE=false). False, the default: a key is signed at once, and only the exceptions wait (ReviewReason). */
+  /** Every personal key waits for an admin's approval (PortalSettings.personalAutoApprove is off). False, the default: a key is signed at once, and only the exceptions wait (ReviewReason). */
   approvalRequired: boolean;
 }
 
@@ -761,6 +761,8 @@ export interface LicenseRequest {
   personCustomer: CustomerRef | null;
   /** The person's active personal license that approving renews (instead of issuing a new one), or null (open requests only). */
   renews: { licenseId: string; expiresOn: ExpiresOn } | null;
+  /** The newest rejection of a request from this address, whatever the review reason (open requests only); null with rejected_before: another member of the customer was rejected. For admins: no customer-facing answer or mail has it. */
+  earlierRejection: { at: Instant; by: ActorRef | null; note: string } | null;
 }
 
 /** GET /api/v1/requests query. */
@@ -1131,14 +1133,15 @@ export type AuditAction =
   | 'order_form.voided'
   | 'order_form.licensed'
   | 'blocklist.added'
-  | 'blocklist.removed';
+  | 'blocklist.removed'
+  | 'settings.updated';
 
 /**
  * Every kind of record an event is about: the one list the audit API
  * validates its targetType filter against and the Audit page offers.
  * Member events target their customer (details.email names the member).
  */
-export const AUDIT_TARGET_TYPES = ['user', 'customer', 'license', 'request', 'public_request', 'business_request', 'order_form', 'blocked_email'] as const;
+export const AUDIT_TARGET_TYPES = ['user', 'customer', 'license', 'request', 'public_request', 'business_request', 'order_form', 'blocked_email', 'settings'] as const;
 
 /** The kind of record an event is about. */
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
@@ -1222,7 +1225,29 @@ export interface ApprovalResult {
   outcome?: 'issued' | 'renewed';
 }
 
-/** GET /api/v1/system: the read-only System page (no secrets). */
+/**
+ * The settings of the portal itself, stored in the database and changed on
+ * the System page (settings.write); everything else the portal runs with is
+ * the operator's configuration.
+ */
+export interface PortalSettings {
+  /** Personal keys, new and renewed, are signed at once; off: every one waits for an admin. */
+  personalAutoApprove: boolean;
+  /** While personalAutoApprove is on: beyond this many automatic new keys a day (UTC), requests wait for an admin. */
+  personalAutoApproveMaxPerDay: number;
+  /** Null until somebody changes a setting. */
+  updatedAt: Instant | null;
+  updatedBy: ActorRef | null;
+}
+
+/** PATCH /api/v1/settings: only the given settings change (at least one; an unknown field is refused). */
+export interface UpdateSettingsBody {
+  personalAutoApprove?: boolean;
+  /** An integer from 0 to MAX_AUTO_APPROVE_PER_DAY. */
+  personalAutoApproveMaxPerDay?: number;
+}
+
+/** GET /api/v1/system: what the portal runs with (no secrets). */
 export interface SystemInfo {
   devMode: boolean;
   signing: {
@@ -1260,13 +1285,11 @@ export interface SystemInfo {
     origins: string[];
     limitPerIpPerHour: number;
     limitPerEmailPerDay: number;
-    personalAutoApprove: boolean;
-    personalAutoApproveMaxPerDay: number;
   };
   issuing: { maxPerActorPerDay: number };
-  /** Who approves personal keys: automatic (the default) or required; the mail recipients of the requests that wait. */
+  settings: PortalSettings;
+  /** Who approves personal keys: the mail recipients of the requests that wait. */
   approval: {
-    required: boolean;
     /** ADMIN_NOTIFY_EMAIL, or when unset the enabled license admins and superadmins with a verified email. */
     recipients: string[];
     /** True when ADMIN_NOTIFY_EMAIL is unset and the recipients are the admin users. */
@@ -1356,6 +1379,7 @@ export type RouteTypes = {
   userDelete: Wire<None, None, void>;
   auditList: Wire<AuditQuery, None, AuditPage>;
   system: Wire<None, None, SystemInfo>;
+  settingsUpdate: Wire<None, UpdateSettingsBody, PortalSettings>;
 };
 
 /** The query parameters of a route. */

@@ -102,10 +102,9 @@ your machine to deploy.
    `PUBLIC_URL`, a required setting is missing, or an `example.org`
    placeholder remains in the resolved deployment variables.
 
-   Free personal keys are approved automatically by default. Set the GitHub
-   variable `PERSONAL_AUTO_APPROVE` to `false` to make every one wait for a
-   license admin; `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` (50) is the number of
-   automatic new keys a day before requests wait.
+   Free personal keys are approved automatically by default, up to 50 new ones
+   a day. That is a setting of the portal, not a GitHub variable: a superadmin
+   changes it on the System page after the deployment.
 
    `ADMIN_NOTIFY_EMAIL` decides who receives each personal-key request that
    waits and its one-click approval link. It is unset by default, so mail goes to

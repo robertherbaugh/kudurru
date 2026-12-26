@@ -73,14 +73,14 @@ test('a superadmin reaches the System page', async () => {
 });
 
 test('the System page says when approval is required, warns when nobody is mailed about new requests, and names a configured list', async () => {
-  const first = renderApp({ route: '/system', me: superMe, handlers: { system: () => ({ ...systemInfo, approval: { required: false, recipients: [], fromAdmins: true } }) } });
+  const first = renderApp({ route: '/system', me: superMe, handlers: { system: () => ({ ...systemInfo, approval: { recipients: [], fromAdmins: true } }) } });
   expect(await screen.findByText('Nobody is mailed about new requests')).toBeInTheDocument();
   first.unmount();
   renderApp({
     route: '/system',
     me: superMe,
     handlers: {
-      system: () => ({ ...systemInfo, publicForm: { ...systemInfo.publicForm, personalAutoApprove: false }, approval: { required: true, recipients: ['licenses@kudurru.io'], fromAdmins: false } }),
+      system: () => ({ ...systemInfo, settings: { ...systemInfo.settings, personalAutoApprove: false }, approval: { recipients: ['licenses@kudurru.io'], fromAdmins: false } }),
     },
   });
   const approval = await screen.findByRole('region', { name: 'Approval' });

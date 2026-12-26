@@ -130,12 +130,6 @@ export interface Config {
     limitPerIpPerHour: number;
     limitPerEmailPerDay: number;
   };
-  personal: {
-    /** PERSONAL_AUTO_APPROVE: true (the default) signs personal keys without an admin's approval; false: every personal key waits for one. */
-    autoApprove: boolean;
-    /** With autoApprove: beyond this many automatic personal keys a day, requests wait for an admin. */
-    autoApproveMaxPerDay: number;
-  };
   issuing: {
     maxPerActorPerDay: number;
   };
@@ -205,8 +199,6 @@ export const CONFIG_VARS = [
   { name: 'PUBLIC_FORM_ORIGINS', default: 'https://kudurru.io', description: 'Exact origins of the public form (comma list); - disables the public routes' },
   { name: 'PUBLIC_LIMIT_PER_IP_PER_HOUR', default: '5', description: 'Public form requests per IPv4 address or IPv6 /64 per hour (personal and business requests counted apart)' },
   { name: 'PUBLIC_LIMIT_PER_EMAIL_PER_DAY', default: '3', description: 'Public form requests per email per day (silent 202 beyond; personal and business requests counted apart)' },
-  { name: 'PERSONAL_AUTO_APPROVE', default: 'true', description: "true signs personal keys and renewals without an admin's approval; false makes every one wait for it" },
-  { name: 'PERSONAL_AUTO_APPROVE_MAX_PER_DAY', default: '50', description: 'With automatic approval: beyond this many automatic personal keys a day, requests wait for approval' },
   { name: 'ISSUE_MAX_PER_ACTOR_PER_DAY', default: '50', description: 'Admin signatures per actor per 24 h (429 issuing_quota)' },
   { name: 'LOG_LEVEL', default: 'info', description: 'debug, info, warn or error' },
 ] as const satisfies readonly ConfigVar[];
@@ -476,10 +468,6 @@ export function loadConfig(env: Env): Config {
       origins: origins === '-' ? [] : parseOrigins(origins),
       limitPerIpPerHour: int('PUBLIC_LIMIT_PER_IP_PER_HOUR', need('PUBLIC_LIMIT_PER_IP_PER_HOUR'), 1, 1_000_000),
       limitPerEmailPerDay: int('PUBLIC_LIMIT_PER_EMAIL_PER_DAY', need('PUBLIC_LIMIT_PER_EMAIL_PER_DAY'), 1, 1_000_000),
-    },
-    personal: {
-      autoApprove: bool('PERSONAL_AUTO_APPROVE', need('PERSONAL_AUTO_APPROVE')),
-      autoApproveMaxPerDay: int('PERSONAL_AUTO_APPROVE_MAX_PER_DAY', need('PERSONAL_AUTO_APPROVE_MAX_PER_DAY'), 0, 1_000_000),
     },
     issuing: {
       maxPerActorPerDay: int('ISSUE_MAX_PER_ACTOR_PER_DAY', need('ISSUE_MAX_PER_ACTOR_PER_DAY'), 1, 1_000_000),

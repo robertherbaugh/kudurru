@@ -1,12 +1,13 @@
 // The free personal key (design spec §6 "Personal keys"): one decision tree
 // for the kudurru.io form (source web, after the mailed confirmation) and
 // the portal (source portal, signed in with an IdP-verified email), and the
-// portal's own renewal. By default (PERSONAL_AUTO_APPROVE=true) a key is
-// signed and mailed here at once, and only the exceptions below wait for an
-// admin's approval (requests.ts approveRequest, from the Requests page or
-// the one-click link of the approvers' mail, approvals.ts). With
-// PERSONAL_AUTO_APPROVE=false nothing is signed here: every key, new or
-// renewed, waits. requestPersonalKey, in order:
+// portal's own renewal. With automatic approval, a setting of the portal
+// (settings.ts) that is on by default, a key is signed and mailed here at
+// once, and only the exceptions below wait for an admin's approval
+// (requests.ts approveRequest, from the Requests page or the one-click link
+// of the approvers' mail, approvals.ts). With the setting off nothing is
+// signed here: every key, new or renewed, waits. requestPersonalKey, in
+// order:
 //
 // 1. the email is blocked → an open request (review reason blocked);
 // 2. the person customer (the oldest customer of kind person with a member
@@ -15,14 +16,16 @@
 // 3. the person customer holds an active personal license (the newest):
 //    within RENEW_WINDOW_DAYS of its expiry, in grace or expired → renewed
 //    at once to PERSONAL_TERM_DAYS after the later of today and the current
-//    expiry, or without automatic approval an open request
-//    (auto_approve_off) whose approval renews it; otherwise the current key
-//    is mailed again (resent; nothing is signed, so it never waits). A
-//    hand-signed import whose terms break the personal policy is never
-//    renewed on its own: it is sent again too (with a log line);
-// 4. today's automatic keys reached PERSONAL_AUTO_APPROVE_MAX_PER_DAY → an
-//    open request (daily_cap); PERSONAL_AUTO_APPROVE is off → an open
-//    request (auto_approve_off);
+//    expiry, or an open request whose approval renews it when an earlier
+//    request of the person, or of another member of their customer, was
+//    rejected (rejected_before) or automatic approval is off
+//    (auto_approve_off); otherwise the current key is mailed again
+//    (resent; nothing is signed, so it never waits). A hand-signed import
+//    whose terms break the personal policy is never renewed on its own: it
+//    is sent again too (with a log line);
+// 4. an earlier request was rejected (as in 3), automatic approval is off
+//    or today's automatic keys reached the setting's number → an open
+//    request (rejected_before, auto_approve_off, daily_cap);
 // 5. otherwise the person customer is created when missing (member row for
 //    the email: linked to the requesting user from the portal, an invite
 //    link from the form) and a key is issued (personal, 3 nodes, every
@@ -30,19 +33,19 @@
 //
 // An open request mails the requester ("waiting for approval") and every
 // approver (approvals.ts notifyApprovers: the details, and a one-click
-// approve link except for blocked and withdrawn_history). All of it runs in
+// approve link only for auto_approve_off and daily_cap). All of it runs in
 // the caller's transaction under one advisory lock (so two requests cannot
 // create two person customers or pass the daily cap together) with the
 // customer and license rows locked; mail goes after the commit (a failure
 // is logged; the key stays in the portal and an admin can email it again).
 // At most one request per address is open: a second request while one
 // waits is the same request (pending_review), and mails nobody. When the
-// second one gets an automatic key instead (approval was required before,
-// or the daily cap was reached), the key answers the first one too: it is
-// closed as approved by "automatic approval" (settleOpenRequest), so
+// second one gets an automatic key instead (automatic approval was off
+// before, or the daily cap was reached), the key answers the first one too:
+// it is closed as approved by "automatic approval" (settleOpenRequest), so
 // nobody approves a request that is answered and signs a second key.
 
-import type { Attestation, PersonalRequestResult, RequestSource, ReviewReason } from '../../shared/api';
+import type { Attestation, PersonalRequestResult, PortalSettings, RequestSource, ReviewReason } from '../../shared/api';
 import { PERSONAL_MAX_NODES, RENEW_WINDOW_DAYS } from '../../shared/catalog';
 import { DAY_SECONDS, expiresOnOf, todayUtc } from '../../shared/dates';
 import { newId } from '../db/ids';
@@ -66,6 +69,7 @@ import {
   type LicenseRow,
 } from './licenses';
 import { ensureMember } from './members';
+import { readSettings } from './settings';
 import { actorColumns, requireSigner, type Actor, type ServiceCtx } from './types';
 
 /** A personal key request, validated. */
@@ -128,6 +132,41 @@ export async function personalReviewReason(ctx: Pick<ServiceCtx, 'tx'>, emails: 
   return null;
 }
 
+/**
+ * Whether an admin rejected a request of the address, or of another member
+ * of the customer whose key it would be, and no personal key was signed for
+ * the rejected address since. A key that was (the approval of a later
+ * request, or an admin's issue or renewal) ends it: a personal license of a
+ * customer with the address among its members, or with the address on its
+ * attestation. Time does not. A key's issued_at has whole seconds (its iat),
+ * so a key of the rejection's second counts as later.
+ */
+async function rejectedBefore(ctx: Pick<ServiceCtx, 'tx'>, email: string, customerId: string | null): Promise<boolean> {
+  const rows = await ctx.tx<{ one: number }[]>`
+    select 1 as one from license_requests r
+     where r.status = 'rejected'
+       and (r.requester_email = ${email}
+            or r.requester_email in (select c.email from customer_members c where c.customer_id = ${customerId}))
+       and not exists (
+         select 1 from license_keys k join licenses l on l.id = k.license_id
+          where l.plan = 'personal' and k.issued_at >= date_trunc('second', r.decided_at)
+            and (l.attestation->>'email' = r.requester_email
+                 or exists (select 1 from customer_members m where m.customer_id = l.customer_id and m.email = r.requester_email)))
+     limit 1`;
+  return rows.length > 0;
+}
+
+/**
+ * Why a key that could be signed for this address (and its customer, when
+ * there is one) now, new or renewed, waits for an admin all the same, or
+ * null. The daily cap, for new keys only, comes after it. A request and the
+ * portal's Renew ask the same question, so neither is a way around the other.
+ */
+async function waitReason(ctx: Pick<ServiceCtx, 'tx'>, settings: PortalSettings, email: string, customerId: string | null): Promise<ReviewReason | null> {
+  if (await rejectedBefore(ctx, email, customerId)) return 'rejected_before';
+  return settings.personalAutoApprove ? null : 'auto_approve_off';
+}
+
 /** The customer's newest active personal license, locked, or null. */
 export async function lockNewestActivePersonal(ctx: Pick<ServiceCtx, 'tx'>, customerId: string): Promise<LicenseRow | null> {
   const row = maybeOne(
@@ -158,8 +197,8 @@ const AUTOMATIC_APPROVAL: Actor = { kind: 'system', label: 'automatic approval' 
 
 /**
  * Closes the address's open request, if any, as approved with the key just
- * signed for it: it waited because approval was required or the daily cap
- * was reached, and the person asked again. Without this an admin would find
+ * signed for it: it waited because automatic approval was off or the daily
+ * cap was reached, and the person asked again. Without this an admin would find
  * a request that is answered already, and approving it would sign a second
  * key. The key mail of the caller tells the requester.
  */
@@ -176,7 +215,7 @@ async function settleOpenRequest(ctx: ServiceCtx, email: string, licenseId: stri
 }
 
 /** Opens a request that waits for an admin (or finds the one already open for the address) and mails the requester and the approvers. */
-async function openRequest(ctx: ServiceCtx, req: PersonalRequest, reason: ReviewReason): Promise<PersonalRequestResult> {
+async function openRequest(ctx: ServiceCtx, settings: PortalSettings, req: PersonalRequest, reason: ReviewReason): Promise<PersonalRequestResult> {
   const id = newId('request');
   const inserted = await ctx.tx<{ id: string }[]>`
     insert into license_requests (id, kind, source, requested_by, requester_email, name, use_description, attestation, review_reason, status, created_at)
@@ -196,7 +235,7 @@ async function openRequest(ctx: ServiceCtx, req: PersonalRequest, reason: Review
     details: { email: req.email, source: req.source, reviewReason: reason, ...(req.renewalOf ? { renewalOf: req.renewalOf } : {}) },
   });
   if (ctx.mailer.configured) {
-    const waiting = reviewWaitingMail({ to: req.email, name: req.name, renewal: req.renewalOf !== undefined, approvalRequired: !ctx.config.personal.autoApprove, publicUrl: ctx.config.publicUrl });
+    const waiting = reviewWaitingMail({ to: req.email, name: req.name, renewal: req.renewalOf !== undefined, approvalRequired: !settings.personalAutoApprove, publicUrl: ctx.config.publicUrl });
     ctx.afterCommit(() => ctx.mailer.send(waiting, ctx.log));
   }
   await notifyApprovers(ctx, { id, name: req.name, email: req.email, use: req.use, source: req.source, attestation: req.attestation, reason });
@@ -206,17 +245,19 @@ async function openRequest(ctx: ServiceCtx, req: PersonalRequest, reason: Review
 /** The decision tree of spec §6 "Personal keys" (see the top of this file). */
 export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest): Promise<PersonalRequestResult> {
   await lockPersonalFlow(ctx);
+  const settings = await readSettings(ctx.tx);
 
   // 1. Blocked addresses always wait for a person. 2. So does a withdrawn
   // license in the person's history.
   const person = await lockPersonCustomer(ctx, req.email);
   const review = await personalReviewReason(ctx, [req.email], person?.id ?? null);
-  if (review) return openRequest(ctx, req, review);
+  if (review) return openRequest(ctx, settings, req, review);
+  const waits = await waitReason(ctx, settings, req.email, person?.id ?? null);
 
   const linkUserId = req.source === 'portal' ? (req.requestedBy ?? null) : null;
 
   // 3. An active personal license: renew it in the window (at once, or
-  // after an admin's approval when that is required), else send it again.
+  // after an admin's approval when it waits), else send it again.
   if (person) {
     const license = await lockNewestActivePersonal(ctx, person.id);
     if (license) {
@@ -225,7 +266,7 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
       if (renewal === null && isRenewable(exp, ctx.now)) {
         ctx.log.warn('personal renewal refused by the policy: the key is sent again', { licenseId: license.id });
       }
-      if (renewal !== null && !ctx.config.personal.autoApprove) return openRequest(ctx, { ...req, renewalOf: license.id }, 'auto_approve_off');
+      if (renewal !== null && waits) return openRequest(ctx, settings, { ...req, renewalOf: license.id }, waits);
       if (renewal !== null) {
         requireSigner(ctx);
         const inviteUrl = await ensureMember(ctx, person.id, req.email, { linkUserId, invite: req.source === 'web' });
@@ -244,9 +285,9 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
     }
   }
 
-  // 4. Approval required, or today's cap of automatic keys reached: an admin decides.
-  if (!ctx.config.personal.autoApprove) return openRequest(ctx, req, 'auto_approve_off');
-  if ((await autoApprovedToday(ctx)) >= ctx.config.personal.autoApproveMaxPerDay) return openRequest(ctx, req, 'daily_cap');
+  // 4. It waits, or today's cap of automatic keys is reached: an admin decides.
+  if (waits) return openRequest(ctx, settings, req, waits);
+  if ((await autoApprovedToday(ctx)) >= settings.personalAutoApproveMaxPerDay) return openRequest(ctx, settings, req, 'daily_cap');
 
   // 5. Issue.
   requireSigner(ctx);
@@ -271,12 +312,13 @@ export async function requestPersonalKey(ctx: ServiceCtx, req: PersonalRequest):
  * (member of its customer, personal plan, active, within the renew window,
  * in grace or expired), with a fresh non-commercial certification, as step
  * 3 does: by default the key is renewed and mailed to `req.email` at once
- * (and closes the renewal request that waited for it, if any); with
- * PERSONAL_AUTO_APPROVE=false it opens a request (auto_approve_off; name =
+ * (and closes the renewal request that waited for it, if any); after a
+ * rejection (of this or another member address) or without automatic
+ * approval it opens a request (rejected_before, auto_approve_off; name =
  * the licensee, use "Renewal of <license id>") whose approval renews this
  * license and mails the key. 404 for a license they cannot see; 409
  * conflict when it cannot be renewed here (blocked address, withdrawn
- * history, outside the window or the policy, or, with approval required, a
+ * history, outside the window or the policy, or, when it would wait, a
  * license an approval would not renew).
  */
 export async function renewMyLicense(ctx: ServiceCtx, licenseId: string, userId: string, req: Pick<PersonalRequest, 'email' | 'attestation'>): Promise<PersonalRequestResult> {
@@ -288,6 +330,7 @@ export async function renewMyLicense(ctx: ServiceCtx, licenseId: string, userId:
   );
   if (!visible) fail('not_found', 'There is no such license.');
   await lockPersonalFlow(ctx);
+  const settings = await readSettings(ctx.tx);
   const row = await lockLicense(ctx, licenseId);
   if (row.status === 'withdrawn') fail('license_withdrawn', 'This license is withdrawn and cannot be renewed.');
   if (row.plan !== 'personal') fail('conflict', 'Only free personal keys are renewed here. For a business license, write to us.');
@@ -305,11 +348,12 @@ export async function renewMyLicense(ctx: ServiceCtx, licenseId: string, userId:
   }
   const renewal = personalRenewal(termsOf(row), exp, ctx.now);
   if (renewal === null) fail('conflict', 'This key does not match the rules of a free personal key, so it cannot be renewed here. Write to us to renew it.');
-  if (!ctx.config.personal.autoApprove) {
+  const waits = await waitReason(ctx, settings, req.email, row.customer_id);
+  if (waits) {
     // An approval renews the newest active personal license of the
     // address's person customer: ask only for a renewal it would carry out.
     if ((await renewalTarget(ctx.tx, req.email))?.licenseId !== row.id) fail('conflict', 'This key cannot be renewed here. Write to us to renew it.');
-    return openRequest(ctx, { name: row.licensee, email: req.email, use: `Renewal of ${row.id}`, attestation: req.attestation, source: 'portal', requestedBy: userId, renewalOf: row.id }, 'auto_approve_off');
+    return openRequest(ctx, settings, { name: row.licensee, email: req.email, use: `Renewal of ${row.id}`, attestation: req.attestation, source: 'portal', requestedBy: userId, renewalOf: row.id }, waits);
   }
   requireSigner(ctx);
   const renewed = await renewLicenseRow(ctx, row, renewal, { via: 'portal', attestedAt: req.attestation.at });

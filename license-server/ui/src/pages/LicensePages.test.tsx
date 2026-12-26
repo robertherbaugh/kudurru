@@ -92,6 +92,7 @@ describe('customer license page', () => {
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Renew' }));
     const dialog = await screen.findByRole('dialog', { name: 'Renew your personal key' });
+    expect(within(dialog).getByText(/for 30 days after\. A few renewals need a review first; we then tell you by email\.$/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('checkbox', { name: ATTESTATION_STATEMENT }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Renew' }));
     await waitFor(() => expect(api.callsTo('myLicenseRenew')).toHaveLength(1));

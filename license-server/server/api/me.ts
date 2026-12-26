@@ -80,7 +80,7 @@ export const meHandlers: PartialHandlerMap = {
   },
 
   // Every renewal certifies eligible community use again ({"noncommercial": true});
-  // the answer is the outcome: renewed, or pending_review (PERSONAL_AUTO_APPROVE=false).
+  // the answer is the outcome: renewed, or pending_review when an admin decides.
   myLicenseRenew: async (ctx) => {
     const p = requirePrincipal(ctx);
     if (!hasBody(ctx.req)) throw new HttpError(400, 'invalid', 'Certify again that you use kudurru only for eligible community purposes: send {"noncommercial": true}.', { fields: ['noncommercial'] });

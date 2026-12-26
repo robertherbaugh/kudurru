@@ -780,7 +780,7 @@ interface MyLicenseRow extends LicenseRow {
   renewal_needs_review: boolean;
 }
 
-/** `renewal`: the person may renew it now (with PERSONAL_AUTO_APPROVE=false that asks an admin; personal.ts renewMyLicense). */
+/** `renewal`: the person may renew it now (at once, or by asking an admin; personal.ts renewMyLicense). */
 function myLicenseDto(r: MyLicenseRow, now: Date): MyLicense {
   const renewal = r.status === 'active' && !r.renewal_needs_review ? personalRenewal(termsOf(r), unixSeconds(r.expires_at), now) : null;
   return {

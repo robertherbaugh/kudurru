@@ -6,8 +6,7 @@
 // together, admin groups without claim rules under DEFAULT_ROLE=customer,
 // http issuers, PUBLIC_URL beyond an origin, TRUSTED_PROXIES CIDRs,
 // PUBLIC_FORM_ORIGINS exact origins, ADMIN_NOTIFY_EMAIL plain addresses),
-// none of which echoes a secret. Personal keys are approved automatically by
-// default.
+// none of which echoes a secret.
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,7 +34,6 @@ describe('loadConfig', () => {
     expect(c.session).toEqual({ idleTimeoutMs: 30 * 60_000, lifetimeMs: 12 * 3_600_000 });
     expect(c.mail).toEqual({ smtpUrl: null, from: 'kudurru license portal <licenses@kudurru.io>', replyTo: 'hello@kudurru.io', adminNotify: [] });
     expect(c.publicForm).toEqual({ enabled: true, origins: ['https://kudurru.io'], limitPerIpPerHour: 5, limitPerEmailPerDay: 3 });
-    expect(c.personal).toEqual({ autoApprove: true, autoApproveMaxPerDay: 50 });
     expect(c.issuing).toEqual({ maxPerActorPerDay: 50 });
     expect(c.signing).toMatchObject({ keyFile: null, keyEnv: null, kid: null, required: false });
     expect(c.signing.trustedKeysDir.endsWith(join('internal', 'license', 'keys'))).toBe(true);
@@ -248,12 +246,6 @@ describe('startup refusals', () => {
     for (const bad of ['admin@example.org; ops@example.org', 'Admin <admin@example.org>', 'admin', 'a@b@example.org']) {
       expect(refusal({ ADMIN_NOTIFY_EMAIL: bad })).toContain('ADMIN_NOTIFY_EMAIL:');
     }
-  });
-
-  test('PERSONAL_AUTO_APPROVE: on by default and when empty, off only when it says so', () => {
-    for (const env of [{}, { PERSONAL_AUTO_APPROVE: '' }, { PERSONAL_AUTO_APPROVE: 'true' }]) expect(loadConfig({ ...required, ...env }).personal.autoApprove).toBe(true);
-    expect(loadConfig({ ...required, PERSONAL_AUTO_APPROVE: 'false' }).personal).toEqual({ autoApprove: false, autoApproveMaxPerDay: 50 });
-    expect(refusal({ PERSONAL_AUTO_APPROVE: 'manual' })).toContain('PERSONAL_AUTO_APPROVE must be true or false');
   });
 
   test('the dev and compose settings load', () => {

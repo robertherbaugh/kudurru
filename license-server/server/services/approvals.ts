@@ -13,8 +13,9 @@
 // (auto_approve_off, daily_cap), a link ${PUBLIC_URL}/approve?token=<token>:
 // 32 random bytes per recipient, only the SHA-256 stored
 // (request_approval_links), APPROVAL_LINK_TTL_DAYS days, single use. A
-// blocked address or a withdrawn license in the history gets no link: a
-// signed-in license admin decides those in the portal.
+// blocked address, a withdrawn license in the history or an earlier
+// rejection gets no link: a signed-in license admin decides those in the
+// portal, with what the portal knows about them in view.
 //
 // The link page decides through requests.ts (previewApproval,
 // decideApproval): the link row and the request row locked, the link marked

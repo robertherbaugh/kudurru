@@ -10,7 +10,8 @@
 // contain it. Order Forms live in memory for the session: create, edit,
 // send, revise, countersign, void, and the customer's accept and decline
 // change them (no gap or hash is computed: sending sets the fixture hash).
-import type { AcceptOrderFormBody, CreateOrderFormBody, CustomerDetail, DeclineOrderFormBody, LicenseDetail, MyOrderForm, OrderForm, OrderFormTerms } from '@shared/api';
+// So do the portal's settings, changed on the System page.
+import type { AcceptOrderFormBody, CreateOrderFormBody, CustomerDetail, DeclineOrderFormBody, LicenseDetail, MyOrderForm, OrderForm, OrderFormTerms, UpdateSettingsBody } from '@shared/api';
 import { orderFormDocument, orderFormGaps, withTermDefaults } from '@shared/orderForms';
 import { apiError, createFetchMock, reply } from './api';
 import * as f from './fixtures';
@@ -58,6 +59,7 @@ export function startDevMock(): void {
     licenseId: o.licenseId,
   });
   const admin = { id: me.user.id, label: `${me.user.name} (${me.user.email ?? ''})` };
+  let settings = f.systemInfo.settings;
   const mock = createFetchMock({
     authConfig: () => ({ displayName: 'Sign in with Dex', devMode: true }),
     authMe: () => (signedIn ? me : apiError(401, 'unauthenticated', 'Sign in first')),
@@ -65,7 +67,7 @@ export function startDevMock(): void {
       signedIn = false;
       return reply(204);
     },
-    catalog: () => f.catalog({ signing: { available: true, kid: 'dev-1', testKey: true } }),
+    catalog: () => f.catalog({ signing: { available: true, kid: 'dev-1', testKey: true }, approvalRequired: !settings.personalAutoApprove }),
     myLicenses: () => ({ items: [f.myLicense, { ...f.myLicense, id: 'lic_withdrawn', state: 'withdrawn' }] }),
     myLicense: ({ params }) => (params.id === 'lic_withdrawn' ? { ...f.myWithdrawnDetail, id: 'lic_withdrawn' } : { ...f.myLicenseDetail, renewal: { expiresOn: '2028-10-11' } }),
     myRequests: () => ({ items: [] }),
@@ -118,7 +120,7 @@ export function startDevMock(): void {
     memberAdd: ({ body }) => ({ member: { ...customer.members[0], email: (body as { email: string }).email, status: 'invited', user: null }, inviteUrl: 'http://localhost:5174/invites/abcdefghijklmnop' }),
     memberInvite: () => ({ member: customer.members[0], inviteUrl: 'http://localhost:5174/invites/qrstuvwxyz' }),
     memberRemove: () => reply(204),
-    requestsList: () => ({ items: [f.openRequest, f.renewalRequest] }),
+    requestsList: () => ({ items: [f.rejectedBeforeRequest, f.openRequest, f.renewalRequest] }),
     requestApprove: () => ({ request: { ...f.openRequest, status: 'approved' }, license: f.licenseDetail }),
     requestReject: () => ({ request: { ...f.openRequest, status: 'rejected' } }),
     businessRequestsList: ({ query }) => ({ items: [f.openBusinessRequest, f.issuedBusinessRequest].filter((r) => !query.get('status') || r.status === query.get('status')) }),
@@ -156,7 +158,8 @@ export function startDevMock(): void {
     userRevokeSessions: () => ({ revoked: 1 }),
     userDelete: () => reply(204),
     auditList: () => ({ items: f.auditEvents }),
-    system: () => f.systemInfo,
+    system: () => ({ ...f.systemInfo, settings }),
+    settingsUpdate: ({ body }) => (settings = { ...settings, ...(body as UpdateSettingsBody), updatedAt: now(), updatedBy: admin }),
   });
   window.fetch = mock.fetch;
 }

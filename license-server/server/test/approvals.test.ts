@@ -1,6 +1,6 @@
 // Approval before a personal key is cut (the owner's request of
 // 2026-10-13; services/approvals.ts, requests.ts previewApproval and
-// decideApproval), with PERSONAL_AUTO_APPROVE=false (a request the automatic
+// decideApproval), with automatic approval off (a request the automatic
 // path leaves to an admin goes the same way): the path from the kudurru.io
 // form (confirm → waiting for approval → the approvers' mail with a link
 // each → the /approve page's preview → approve → the key mailed, never
@@ -28,7 +28,7 @@ import { signingUnavailable, type SigningState } from '../licensing/types';
 import { MemoryLogger, silentLogger } from '../log';
 import { call, callJson, makeTestApp, type TestApp } from './call';
 import { describeDb, hasDb, useTestDb as fileDatabase } from './db';
-import { createUser, signInAs, testConfig } from './fixtures';
+import { createUser, setSettings, signInAs, testConfig } from './fixtures';
 
 const handlers = mergeHandlers(publicHandlers, approvalHandlers, requestHandlers);
 // One fresh database for this file (useTestDb, renamed: it is not a React hook).
@@ -36,13 +36,14 @@ const t = fileDatabase();
 let signing: SigningState;
 let app: TestApp;
 
-/** testConfig (approval required, ADMIN_NOTIFY_EMAIL=admin@example.org) without the per-network form limit in the way. */
+/** testConfig (ADMIN_NOTIFY_EMAIL=admin@example.org) without the per-network form limit in the way. */
 function config(overrides: Parameters<typeof testConfig>[0] = {}): Config {
   return testConfig({ ...overrides, publicForm: { limitPerIpPerHour: 10_000, limitPerEmailPerDay: 100 } });
 }
 
 beforeAll(async () => {
   if (!hasDb) return;
+  await setSettings(t.db, { personalAutoApprove: false });
   signing = await loadSigning(testConfig(), silentLogger);
   app = makeTestApp({ handlers, db: t.db, signing, config: config() });
 });

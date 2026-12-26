@@ -48,9 +48,11 @@ the host) with an email address below and the password
 
 Mail the server sends lands in Mailpit: http://localhost:8025.
 
-The first two free personal keys of a day (UTC) are signed at once; later
-requests wait for an approval, so both ways can be tried
-(`PERSONAL_AUTO_APPROVE_MAX_PER_DAY=2` in `compose.yaml` and `server.env`).
+Free personal keys are signed at once, up to 50 new ones a day (UTC). To try
+a request that waits for an approval, sign in as the superadmin and press
+"Change" under "Approval" on the System page: lower "New keys a day" (0 makes
+every new key wait) or turn "Approve automatically" off. The database keeps
+the change. The e2e suite sets the number itself and leaves it so.
 
 ## A server on the host
 

@@ -19,7 +19,7 @@ import { requestPersonalKey } from '../services/personal';
 import { inTransaction, publicActor } from '../services/types';
 import { callJson, makeTestApp, type TestApp } from './call';
 import { describeDb, hasDb, settle, useTestDb as fileDatabase } from './db';
-import { createCustomer, createUser, GOLDEN, signInAs, testConfig, type TestSession, type TestUser } from './fixtures';
+import { createCustomer, createUser, GOLDEN, setSettings, signInAs, testConfig, type TestSession, type TestUser } from './fixtures';
 
 // One fresh database for this file (useTestDb, renamed: it is not a React hook).
 const t = fileDatabase();
@@ -32,6 +32,8 @@ const PERSONAL_REFUSAL = 'A personal key always covers 100 managed devices and c
 
 beforeAll(async () => {
   if (!hasDb) return;
+  // Every request for a personal key waits for an approval.
+  await setSettings(t.db, { personalAutoApprove: false });
   signing = await loadSigning(testConfig(), silentLogger);
   app = makeTestApp({ handlers, db: t.db, signing });
   admin = await signInAs(t.db, await createUser(t.db, { roles: ['license_admin'], name: 'Ada Admin' }));

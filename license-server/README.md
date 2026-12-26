@@ -14,13 +14,12 @@ and ask for a free personal key; license admins issue, renew, change and
 withdraw licenses, approve personal keys, answer business requests and
 draft Order Forms, which the customer's authorized contacts accept in the
 portal ("Order Forms" below);
-superadmins manage and delete users and see the audit trail and the
-configuration. The kudurru.io form requests free personal keys and sends
-business requests without an account. By default
-(`PERSONAL_AUTO_APPROVE=true`) a free personal key is signed and mailed at
-once, up to a number a day; the few requests that need a review wait until
-a license admin approves them, usually with one click from a mail
-("Approving personal keys" below).
+superadmins manage and delete users, change the portal's settings and see
+the audit trail and the configuration. The kudurru.io form requests free
+personal keys and sends business requests without an account. By default a
+free personal key is signed and mailed at once, up to a number a day; the
+few requests that need a review wait until a license admin approves them,
+usually with one click from a mail ("Approving personal keys" below).
 
 The portal issues and delivers keys and has a Downloads page for every
 signed-in user. Downloads links to public GitHub Releases and GHCR packages
@@ -67,7 +66,7 @@ Hosting on Cloudflare Containers: [cloudflare/README.md](cloudflare/README.md).
 | `server/licensing/` | The JWS signer that matches `license.Sign` byte for byte, the keyring and the issuing policy |
 | `server/services/`, `server/api/` | Customers, members, licenses, personal and public key requests, business requests, Order Forms, users, the block list, audit and system pages; `api/` holds the thin handlers |
 | `server/mail/` | SMTP (nodemailer), mail texts and the shared branded HTML layout |
-| `server/migrations/` | The schema; `0002` grants the runtime role exactly what the code uses (`0003` adds the approval links' table, `0004` deleting users, `0005` the business requests' table, `0006` the Order Forms' table and number sequence, each with its grant; `0007` adds the device numbers of licenses and business requests, which need none) |
+| `server/migrations/` | The schema; `0002` grants the runtime role exactly what the code uses (`0003` adds the approval links' table, `0004` deleting users, `0005` the business requests' table, `0006` the Order Forms' table and number sequence, each with its grant; `0007` adds the device numbers of licenses and business requests, which need none; `0008` adds the portal's settings, one row, with its grant) |
 | `server/test/` | `bun test` against Postgres; the Go golden vectors and node oracle in `golden/` |
 | `ui/` | The UI (Vite, React 19, Astryx 0.6.8); `ui/src/ui/` is the kit copied from `dashboard/src`, each file marked with where it came from |
 | `e2e/` | Playwright: every role, the kudurru.io form and the one-click approval through Dex and Mailpit; every key handed out is judged by the node's own code |
@@ -193,8 +192,8 @@ migration:
 - `license_portal_app` is the only role the serving container holds.
   Migration `0002` grants it exactly what the server's SQL uses; `0003`
   adds the approval links' table, `0004` deleting users, `0005` the
-  business requests' table and `0006` the Order Forms' table. `0007` adds
-  columns only, which the grants cover:
+  business requests' table, `0006` the Order Forms' table and `0008` the
+  portal's settings. `0007` adds columns only, which the grants cover:
 
 | Table | Runtime privileges |
 |---|---|
@@ -202,6 +201,7 @@ migration:
 | `customers`, `licenses`, `license_keys`, `license_requests`, `business_requests`, `order_forms` | SELECT, INSERT, UPDATE |
 | `sessions`, `customer_members`, `public_key_requests`, `request_approval_links` | SELECT, INSERT, UPDATE, DELETE |
 | `oidc_logins`, `blocked_emails` | SELECT, INSERT, DELETE |
+| `portal_settings` | SELECT, UPDATE (the migration inserts its one row) |
 | `audit_events` | SELECT, INSERT (and USAGE on `audit_events_id_seq`) |
 | `order_form_number_seq` | USAGE (the next Order Form No.) |
 | `schema_migrations` | SELECT |
@@ -276,7 +276,7 @@ confirmed request, for a new key or for the renewal of one in its last 30
 days, in grace or expired, gets the key by mail at once, with an invite
 link to the portal. The page never shows the key; it says "Your free
 personal key is ready". A request that needs a review, and every request
-with `PERSONAL_AUTO_APPROVE=false`, waits for a license admin (below): the
+while automatic approval is off, waits for a license admin (below): the
 page says "Your request is waiting for approval", a mail says so too, and
 the key goes out once an admin approves it. The Community License
 eligibility certification is recorded with the license, or with the request
@@ -399,20 +399,34 @@ out, disable them instead (and remove them at the identity provider).
 
 ## Approving personal keys
 
-By default (`PERSONAL_AUTO_APPROVE=true`) nobody has to approve a personal
-key: a new key or a renewal from the kudurru.io form, from the portal's
-"Request a free personal key", or from the portal's "Renew" on a personal
-license (with a fresh community-use certification) is signed and mailed at
-once. These requests still wait for a license admin:
+Two settings of the portal decide whether somebody has to approve a personal
+key. A superadmin changes them on the System page ("Approval", Change);
+license admins see them there:
 
-- a new key beyond `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` automatic ones today
-  (UTC; 50 by default, renewals do not count);
+- **Approve automatically**, on by default;
+- **New keys a day**, 50 by default (0 to 1,000,000).
+
+They are stored in the database, not in the environment. A change counts from
+the next request on, without a restart, and the audit trail records it as
+`settings.updated` with the old and the new value.
+
+With automatic approval on, a new key or a renewal from the kudurru.io form,
+from the portal's "Request a free personal key", or from the portal's "Renew"
+on a personal license (with a fresh community-use certification) is signed and
+mailed at once. These requests still wait for a license admin:
+
 - a request from a blocked address;
-- a request from a person with a withdrawn license.
+- a request from a person with a withdrawn license;
+- a request from a person whose earlier request was rejected, or from another
+  member of the same customer, until a personal key is signed for them: a
+  license admin approves a later request, or issues or renews their key. Time
+  does not end it;
+- a new key beyond the "New keys a day" already approved automatically today
+  (UTC; renewals do not count).
 
-The portal's "Renew" refuses the last two instead and asks the person to
-write to us. With `PERSONAL_AUTO_APPROVE=false` every new key and every
-renewal waits, and the portal's button reads "Request renewal".
+The portal's "Renew" refuses the first two instead and asks the person to
+write to us. With automatic approval off every new key and every renewal
+waits, and the portal's button reads "Request renewal".
 
 A request that waits is on the Requests page, and the requester gets a mail
 saying it waits for approval. A second request while one is open is the
@@ -427,7 +441,10 @@ Approving renews the person's active personal key (to 365 days after the
 later of today and its current expiry) or issues a new one (personal, 3
 nodes, 100 managed devices, all features available to Personal, 365 days)
 and mails it to the requester; rejecting needs a note, which is mailed to
-the requester.
+the requester. When the same address was rejected before, the Requests page
+shows the date and the note of that rejection with the open request; when it
+was another member of the customer, the page says that. The requester is not
+told why a request waits.
 
 - **Who is told.** Each address in `ADMIN_NOTIFY_EMAIL` (a comma list), or,
   when it is unset, every enabled license admin and superadmin with a
@@ -453,24 +470,27 @@ the requester.
   enabled admin whose verified sign-in email that is, or else as
   `approval link (<address>)`. `ISSUE_MAX_PER_ACTOR_PER_DAY` counts for
   that admin, or else for the address.
-- **No link for doubtful requests.** A request from a blocked address, or
-  from a person with a withdrawn license, gets the mail too, saying why,
-  but without the one-click link: a license admin decides on the Requests
-  page, signed in.
+- **No link for doubtful requests.** A request from a blocked address, from a
+  person with a withdrawn license or after a rejection gets the mail too,
+  saying why, but without the one-click link: a license admin decides on the
+  Requests page, signed in.
 - **What automatic approval relies on.** The key goes only to an address the
   person confirmed (the mailed link, or the identity provider's verified
   email in the portal), and one address holds one personal key: asking
   again sends the same one. The form's limits per network and address, the
   honeypot and the daily cap hold the number of keys down. Two addresses
-  are two people to the portal, and a rejection does not block an address:
-  when the person asks again, the key may be automatic.
+  are two people to the portal unless they are members of the same customer:
+  a rejection does not hold for another address that the portal does not know
+  to belong to the person.
 
 ## Configuration
 
 Environment variables; every secret also as `<NAME>_FILE` (a file whose
 trimmed content is the value). `server/config.ts` `CONFIG_VARS` is the
 source of this table (`server/test/readme.test.ts` keeps them in step) and
-the System page shows the non-secret part.
+the System page shows the non-secret part. The approval of personal keys is
+not configured here: it is a setting on the System page ("Approving personal
+keys" above).
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -514,8 +534,6 @@ the System page shows the non-secret part.
 | `PUBLIC_FORM_ORIGINS` | `https://kudurru.io` | Exact origins of the public form (comma list); `-` disables the public routes |
 | `PUBLIC_LIMIT_PER_IP_PER_HOUR` | `5` | Public form requests per IPv4 address or IPv6 /64 per hour (personal and business requests counted apart) |
 | `PUBLIC_LIMIT_PER_EMAIL_PER_DAY` | `3` | Public form requests per email per day (silent 202 beyond; personal and business requests counted apart) |
-| `PERSONAL_AUTO_APPROVE` | `true` | `true` signs personal keys and renewals without an admin's approval; `false` makes every one wait for it |
-| `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` | `50` | With automatic approval: beyond this many automatic personal keys a day, requests wait for approval |
 | `ISSUE_MAX_PER_ACTOR_PER_DAY` | `50` | Admin signatures per person per 24 h (429 `issuing_quota`); approvals through a link that names no single admin count for its address |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
@@ -564,7 +582,8 @@ in the database. An upgrade is: migrate, deploy, check `/readyz`.
   link is deleted (30 days after it expires) it still shows the request's
   name, email and use to whoever holds it. Its routes are rate limited per
   client address. It never shows the key (the key goes to the requester by
-  mail). A blocked address or a withdrawn history never gets a link.
+  mail). A blocked address, a withdrawn history or an earlier rejection never
+  gets a link.
 - An approval through a link sent to an address that is not one license
   admin's verified sign-in email is recorded as `approval link (<address>)`
   and has a quota of `ISSUE_MAX_PER_ACTOR_PER_DAY` of its own for each
@@ -575,7 +594,7 @@ in the database. An upgrade is: migrate, deploy, check `/readyz`.
 - Issuing has a per-person daily quota (people only, see above); the public
   form has per-network and per-address limits, a honeypot and email
   confirmation. Personal keys are signed without an admin by default, at
-  most `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` new ones a day, never for a
-  blocked address or a person with a withdrawn license, and never before
-  the address is confirmed; `PERSONAL_AUTO_APPROVE=false` makes each one
-  wait for an admin.
+  most 50 new ones a day, never for a blocked address, a person with a
+  withdrawn license or one whose earlier request was rejected, and never
+  before the address is confirmed. Only a superadmin changes the number or
+  makes each key wait for an admin, and the change is audited.

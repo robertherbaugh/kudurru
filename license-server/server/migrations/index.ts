@@ -11,6 +11,7 @@ import userDelete from './0004_user_delete.sql' with { type: 'text' };
 import businessRequests from './0005_business_requests.sql' with { type: 'text' };
 import orderForms from './0006_order_forms.sql' with { type: 'text' };
 import devices from './0007_devices.sql' with { type: 'text' };
+import portalSettings from './0008_portal_settings.sql' with { type: 'text' };
 
 export interface Migration {
   /** The number in the file name; schema_migrations.version. */
@@ -28,4 +29,5 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 5, name: '0005_business_requests', sql: businessRequests },
   { version: 6, name: '0006_order_forms', sql: orderForms },
   { version: 7, name: '0007_devices', sql: devices },
+  { version: 8, name: '0008_portal_settings', sql: portalSettings },
 ];

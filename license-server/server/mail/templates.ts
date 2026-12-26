@@ -10,9 +10,10 @@
 // link to the portal. A personal request that waits for an admin mails the
 // requester ("waiting for approval") and each approver: the details, the
 // terms approval signs and, unless the request needs a signed-in admin
-// (blocked, withdrawn history), a one-click approve link of their own. A
-// business request from the form mails the requester ("we have your
-// request") and each approver (the details and a link to the Requests page).
+// (blocked, withdrawn history, rejected before), a one-click approve link
+// of their own. A business request from the form mails the requester ("we
+// have your request") and each approver (the details and a link to the
+// Requests page).
 // An Order Form mails its authorized contacts when it is sent (with an
 // invite link for a contact without portal access), executed (the signed
 // copy attached) or withdrawn, and the approvers when a contact accepts or
@@ -84,7 +85,7 @@ export interface ConfirmationMail {
   /** ${PUBLIC_URL}/verify?token=<token> */
   url: string;
   publicUrl: string;
-  /** Every personal key waits for an admin's approval (PERSONAL_AUTO_APPROVE=false); else the key follows the confirmation, exceptions aside. */
+  /** Every personal key waits for an admin's approval (automatic approval is off); else the key follows the confirmation, exceptions aside. */
   approvalRequired: boolean;
 }
 
@@ -227,7 +228,7 @@ export interface ReviewWaitingMail {
   name: string;
   /** The request asks to renew a key (the portal's Renew), not for a new one. */
   renewal?: boolean;
-  /** Every personal key waits for an admin (PERSONAL_AUTO_APPROVE off); else only this request does (blocked, withdrawn history, daily cap). */
+  /** Every personal key waits for an admin (automatic approval is off); else only this request does, and the mail does not say why. */
   approvalRequired: boolean;
   publicUrl: string;
 }
@@ -253,10 +254,11 @@ export function reviewWaitingMail(m: ReviewWaitingMail): MailMessage {
 }
 
 const REVIEW_REASONS: Record<ReviewReason, string> = {
-  auto_approve_off: "Every personal key needs an admin's approval (PERSONAL_AUTO_APPROVE is off).",
-  daily_cap: "Today's number of automatic personal keys is reached (PERSONAL_AUTO_APPROVE_MAX_PER_DAY).",
+  auto_approve_off: 'Every personal key needs an admin\'s approval ("Approve automatically" is off on the System page).',
+  daily_cap: 'Today\'s number of automatic personal keys is reached ("New keys a day" on the System page).',
   withdrawn_history: 'A license of this person was withdrawn before.',
   blocked: 'The address is on the blocklist.',
+  rejected_before: 'An earlier request from this address, or from another member of the same customer, was rejected.',
 };
 
 /** The sentence an admin reads for a review reason. */
@@ -285,7 +287,7 @@ export interface ReviewNeededMail {
    * approved today; approval later moves the expiry).
    */
   terms: { nodes: number; expiresOn: string; holdsUntil: string | null };
-  /** ${PUBLIC_URL}/approve?token=<token> (this recipient's own link); null: a signed-in admin decides (blocked, withdrawn history). */
+  /** ${PUBLIC_URL}/approve?token=<token> (this recipient's own link); null: a signed-in admin decides (blocked, withdrawn history, rejected before). */
   approveUrl: string | null;
   publicUrl: string;
 }

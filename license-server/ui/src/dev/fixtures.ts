@@ -2,7 +2,7 @@
 // person per role, the catalog on a fixed day (2026-10-12, UTC; automatic
 // approval, the default), licenses in each shape the pages render
 // (personal and business, current and withdrawn), a customer, requests
-// that wait (a new key and a renewal), Order Forms in each state the pages act on
+// that wait (a new key, a renewal and one after a rejection), Order Forms in each state the pages act on
 // (a draft with gaps, one with managed devices, sent, accepted, executed;
 // the customer's view), the preview of a one-click approval link,
 // users, audit events and the System page. Every object is typed by
@@ -173,6 +173,20 @@ export const openRequest: LicenseRequest = {
   createdAt: '2026-10-11T12:00:00.000Z',
   personCustomer: null,
   renews: null,
+  earlierRejection: null,
+};
+
+/** A request that waits because an earlier one of the same person was rejected. */
+export const rejectedBeforeRequest: LicenseRequest = {
+  ...openRequest,
+  id: 'req_again',
+  requesterEmail: 'lin@example.org',
+  name: 'Lin Chen',
+  use: 'DNS for my family',
+  reviewReason: 'rejected_before',
+  attestation: { source: 'kudurru.io form', at: '2026-10-12T07:30:00.000Z', statement: 'I agree', license: 'LicenseRef-Kudurru-Community', email: 'lin@example.org' },
+  createdAt: '2026-10-12T07:30:00.000Z',
+  earlierRejection: { at: '2026-10-08T14:20:00.000Z', by: actor, note: 'You wrote that the key is for your company. Please ask for a business license on kudurru.io.' },
 };
 
 /** A business request from the kudurru.io form that waits for a license admin. */
@@ -212,7 +226,7 @@ export const issuedBusinessRequest: BusinessRequest = {
   createdAt: '2026-10-09T11:00:00.000Z',
 };
 
-/** A portal renewal that waits because approval was required (PERSONAL_AUTO_APPROVE=false): approving renews lic_example12 (expires 2026-10-30, inside the renew window). */
+/** A portal renewal that waits because approval was required (automatic approval was off): approving renews lic_example12 (expires 2026-10-30, inside the renew window). */
 export const renewalRequest: LicenseRequest = {
   ...openRequest,
   id: 'req_renew',
@@ -288,9 +302,10 @@ export const systemInfo: SystemInfo = {
   },
   sessions: { idleTimeoutSeconds: 1800, lifetimeSeconds: 43200 },
   mail: { configured: true, from: 'kudurru license portal <licenses@kudurru.io>', replyTo: 'hello@kudurru.io', adminNotify: null },
-  publicForm: { enabled: true, origins: ['http://localhost:8792'], limitPerIpPerHour: 5, limitPerEmailPerDay: 3, personalAutoApprove: true, personalAutoApproveMaxPerDay: 50 },
+  publicForm: { enabled: true, origins: ['http://localhost:8792'], limitPerIpPerHour: 5, limitPerEmailPerDay: 3 },
   issuing: { maxPerActorPerDay: 50 },
-  approval: { required: false, recipients: ['admin@example.org', 'superadmin@example.org'], fromAdmins: true },
+  settings: { personalAutoApprove: true, personalAutoApproveMaxPerDay: 50, updatedAt: null, updatedBy: null },
+  approval: { recipients: ['admin@example.org', 'superadmin@example.org'], fromAdmins: true },
   policy: { ...POLICY },
   build: { version: 'dev', commit: 'dev', builtAt: null },
 };
