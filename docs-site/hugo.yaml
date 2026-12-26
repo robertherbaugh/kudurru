@@ -84,21 +84,29 @@ cascade:
   - {weight: 6, target: {path: /guide/dashboard/denylist}}
   - {weight: 7, target: {path: /guide/dashboard/groups}}
   - {weight: 8, target: {path: /guide/dashboard/clients}}
-  - {weight: 9, target: {path: /guide/dashboard/policies}}
-  - {weight: 10, target: {path: /guide/dashboard/policy-details}}
-  - {weight: 11, target: {path: /guide/dashboard/requests}}
-  - {weight: 12, target: {path: /guide/dashboard/upstreams}}
-  - {weight: 13, target: {path: /guide/dashboard/zones}}
-  - {weight: 14, target: {path: /guide/dashboard/nodes}}
-  - {weight: 15, target: {path: /guide/dashboard/settings}}
-  - {weight: 16, target: {path: /guide/dashboard/tools}}
-  - {weight: 17, target: {path: /guide/dashboard/import}}
-  - {weight: 18, target: {path: /guide/dashboard/diagnosis}}
-  - {weight: 19, target: {path: /guide/dashboard/license}}
-  - {weight: 20, target: {path: /guide/dashboard/access}}
-  - {weight: 21, target: {path: /guide/dashboard/identity}}
-  - {weight: 22, target: {path: /guide/dashboard/audit}}
+  - {weight: 9, target: {path: /guide/dashboard/devices}}
+  - {weight: 10, target: {path: /guide/dashboard/policies}}
+  - {weight: 11, target: {path: /guide/dashboard/policy-details}}
+  - {weight: 12, target: {path: /guide/dashboard/requests}}
+  - {weight: 13, target: {path: /guide/dashboard/upstreams}}
+  - {weight: 14, target: {path: /guide/dashboard/zones}}
+  - {weight: 15, target: {path: /guide/dashboard/nodes}}
+  - {weight: 16, target: {path: /guide/dashboard/settings}}
+  - {weight: 17, target: {path: /guide/dashboard/tools}}
+  - {weight: 18, target: {path: /guide/dashboard/import}}
+  - {weight: 19, target: {path: /guide/dashboard/diagnosis}}
+  - {weight: 20, target: {path: /guide/dashboard/license}}
+  - {weight: 21, target: {path: /guide/dashboard/access}}
+  - {weight: 22, target: {path: /guide/dashboard/identity}}
+  - {weight: 23, target: {path: /guide/dashboard/audit}}
   - {weight: 20, description: "Add a block list or restore a site that a list blocks.", target: {path: /guide/filtering}}
+  - {weight: 25, description: "Install the agent on a laptop, so your filtering applies at home, in a café and on a phone hotspot.", walkthrough: true, target: {path: /guide/devices}}
+  - {weight: 1, stepLabel: "Before you start", target: {path: /guide/devices/before-you-start}}
+  - {weight: 2, stepLabel: "Add a laptop", target: {path: /guide/devices/add-laptop}}
+  - {weight: 3, stepLabel: "Away from home", target: {path: /guide/devices/away-from-home}}
+  - {weight: 4, stepLabel: "Colors", target: {path: /guide/devices/status-colors}}
+  - {weight: 5, stepLabel: "Pause and sign in", target: {path: /guide/devices/pause-and-sign-in}}
+  - {weight: 6, stepLabel: "Remove", target: {path: /guide/devices/remove-device}}
   - {weight: 30, description: "Choose Kubernetes relays or a Linux host, create a scope and check a client lease.", walkthrough: true, target: {path: /guide/dhcp}}
   - {weight: 80, description: "Configure the LoadBalancer, router relay and required trusted relays, then test a lease.", walkthrough: true, target: {path: /guide/dhcp/kubernetes}}
   - {weight: 1, stepLabel: "Plan addresses", target: {path: /guide/dhcp/kubernetes/plan}}
@@ -144,6 +152,8 @@ cascade:
   - {weight: 3, target: {path: /deploy/helm}}
   - {weight: 4, target: {path: /deploy/kustomize}}
   - {weight: 5, target: {path: /deploy/runbooks}}
+  - {weight: 6, target: {path: /deploy/devices}}
+  - {weight: 7, target: {path: /deploy/device-agent}}
   - {weight: 1, target: {path: /architecture/query-path}}
   - {weight: 2, target: {path: /architecture/policies-and-blocking}}
   - {weight: 3, target: {path: /architecture/block-lists}}
@@ -153,6 +163,11 @@ cascade:
   - {weight: 7, target: {path: /architecture/deployment}}
   - {weight: 8, target: {path: /architecture/access}}
   - {weight: 9, target: {path: /architecture/observability}}
+  - {weight: 10, target: {path: /architecture/devices}}
+  - {weight: 11, target: {path: /architecture/licensing}}
+  - {weight: 12, target: {path: /architecture/dhcp}}
+  - {weight: 13, target: {path: /architecture/integrations}}
+  - {weight: 14, target: {path: /architecture/central-stopped-source-rollups}}
   - {weight: 1, target: {path: /project/changelog}}
   - {weight: 2, target: {path: /project/security}}
   - {weight: 3, target: {path: /project/contributing}}
@@ -181,12 +196,13 @@ module:
     - {source: ../docs/guide/admin/README.md, target: content/guide/admin/_index.md}
     - {source: ../docs/guide/first-steps/README.md, target: content/guide/first-steps/_index.md}
     - {source: ../docs/guide/filtering/README.md, target: content/guide/filtering/_index.md}
+    - {source: ../docs/guide/devices/README.md, target: content/guide/devices/_index.md}
     - {source: ../docs/guide/dhcp/README.md, target: content/guide/dhcp/_index.md}
     - {source: ../docs/guide/dhcp/kubernetes/README.md, target: content/guide/dhcp/kubernetes/_index.md}
     - {source: ../docs/guide/local-dns/README.md, target: content/guide/local-dns/_index.md}
     - source: ../docs/guide
       target: content/guide
-      files: ['! README.md', '! dashboard/README.md', '! admin/README.md', '! first-steps/README.md', '! filtering/README.md', '! dhcp/README.md', '! dhcp/kubernetes/README.md', '! local-dns/README.md', '! images/**']
+      files: ['! README.md', '! dashboard/README.md', '! admin/README.md', '! first-steps/README.md', '! filtering/README.md', '! devices/README.md', '! dhcp/README.md', '! dhcp/kubernetes/README.md', '! local-dns/README.md', '! images/**']
 
     - {source: ../docs/guide/images, target: static/guide/images}
 

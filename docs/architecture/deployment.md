@@ -45,6 +45,17 @@ startup failure leaves DNS/API running for setup repair, while file-owned
 failures remain fatal. See [DHCP deployment](../deploy/dhcp.md) for host
 networking, capabilities, adoption and conflict recovery.
 
+[Managed devices](devices.md), laptops with the Kudurru Agent, are off by default and work with
+every shape. They need one TCP port that they reach from outside, 8443, or a proxy or
+edge that is already there:
+
+| Shape | How a device reaches it |
+|---|---|
+| One container, also with the edge | port 8443 of the container, published by the Compose files; the dnsdist edge is not in that way |
+| Kubernetes | `dns.devices.enabled` puts the port on the DNS Service, or on a Service of its own, `<fullname>-devices`, in front of the kudurru pods when there is a separate edge |
+| Any shape with an edge | `edge.devices` lets DNS of devices pass the edge; the agent API then needs a proxy to the API server, in the chart `agentIngress` |
+| Compose HA, enrolled SQLite | each node has the port; the settings list one endpoint per node, and the agent takes the one that answers |
+
 Licensing ([how it works](licensing.md)): more than one node, and the dnsdist
 and keepalived edge, need a license key; a free personal key covers 3 nodes.
 DNS answering never depends on a key. Every kudurru container (server,
@@ -91,7 +102,10 @@ backend eligibility described below; a flush alone cannot isolate client policy.
   keepalived when `vip.provider: keepalived`. `kube-vip` and `metallb` only
   add annotations to the dns Service.
 - A NetworkPolicy (optional) admits `:5353` only from edge pods and `:8082`
-  only from kudurru and edge pods.
+  only from kudurru and edge pods. The port of the devices listener is open to
+  everybody, because laptops come from anywhere.
+- `agentIngress` is a second, separate Ingress that routes only
+  `/kudurru-agent/v1/`. It may be public where the dashboard is not.
 - Dashboard/API traffic can use a standard Ingress or a Traefik
   IngressRoute (`ingress.kind`). Traefik routes directly to pods with
   `nativeLB: false` and uses the `kudurru_instance` affinity cookie by
@@ -143,7 +157,7 @@ flowchart TD
     START(["explicit edge run"]) --> HOST["defaults → node file → environment<br/>→ explicitly supplied flags"]
     HOST --> MEM["backends: configured list,<br/>or an EndpointSlice (ready endpoints)"]
     MEM --> CRED["new console key, API key,<br/>dashboard password (per start)"]
-    CRED --> REN["render dnsdist.yml:<br/>resolver and authoritative pools uncached<br/>add TLV 0xE0 (and the client ID in TLV 0xE1 when enabled),<br/>refuse XFR/NOTIFY/UPDATE<br/>health check TXT health.kudurru.internal."]
+    CRED --> REN["render dnsdist.yml:<br/>resolver and authoritative pools uncached<br/>add TLV 0xE0 (and the client ID in TLV 0xE1 or the<br/>device credential in TLV 0xE2 when enabled),<br/>refuse XFR/NOTIFY/UPDATE<br/>health check TXT health.kudurru.internal."]
     REN --> CHK{"dnsdist --check-config"}
     CHK -- "fails" --> KEEP["keep the running config"]
     CHK -- "ok" --> SWAP["swap files atomically,<br/>write the API key to /run/kudurru"]
@@ -180,6 +194,14 @@ backend's `/internal/zones` on `:8082`. The poll needs the internal credentials
 (`KUDURRU_ENCRYPTION_KEY[_FILE]` or `--internal-token-file`); the shipped
 chart, Kustomize and Compose files mount the backend's encryption key into
 the edge for this.
+
+With `edge.devices: allow` or `only` (`--devices`) the first rule of the file is
+`kudurru-device`. A Lua function looks at the `Authorization` header and the path of a DoH or
+DoH3 request, passes a credential of the right form to kudurru in TLV `0xE2` or `0xE1`, and
+takes the query out of the packet cache. A broken credential gets 403, and so does a request
+without one when the value is `only`. The edge verifies nothing and knows no device; it
+needs the PROXYv2 secret, which a sidecar edge does not have. With `off` the file is the
+same as before, byte for byte ([devices](devices.md#through-an-edge-or-a-proxy)).
 
 Both pools start uncached, including standalone rendered configurations and
 supervisor restarts. Configured cache sizes request supervised qualification.

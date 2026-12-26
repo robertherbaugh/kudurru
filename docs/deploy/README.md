@@ -21,10 +21,11 @@ What works on which deployment shape, and what each refusal key means: [capabili
 The optional central database for the audit log, query log and statistics of every node: [postgres.md](postgres.md).
 Sending the query log to ClickHouse, Grafana Loki or log lines next to the local database: [query-log-sinks.md](query-log-sinks.md).
 OpenTelemetry traces of DNS queries, with dnsdist TRACEPARENT: [tracing.md](tracing.md).
-Blocked services and safe search, and the runtime catalogue URL: [blocked-services.md](blocked-services.md).
+Blocked services and safe search, and the runtime catalog URL: [blocked-services.md](blocked-services.md).
 Allowlist, Denylist and switching single entries of any list off: [allowlist.md](allowlist.md).
 The block page (blocked names open a page explaining the block, with a Request access form administrators answer on the Requests page): [blocking-page.md](blocking-page.md).
 The optional DHCPv4 server, included since v0.1.0: [dhcp.md](dhcp.md).
+Laptops that keep this DNS on every network, with the Kudurru Agent: [devices.md](devices.md).
 
 More pages, by task:
 
@@ -40,6 +41,8 @@ More pages, by task:
 | Rewrite, filter and check forwarded answers (DNS64, rebinding protection) | [response-processing.md](response-processing.md) |
 | Limit client networks and refuse query types | [dns-controls.md](dns-controls.md) |
 | Match clients by MAC address, hostname or client ID | [client-identity.md](client-identity.md) |
+| Enroll laptops, one or a fleet: addresses, approval, single sign-on, Intune, Group Policy, strict mode | [devices.md](devices.md) |
+| Install, check and remove the Kudurru Agent on a laptop | [device-agent.md](device-agent.md) |
 | Run Cloudflare, UniFi and webhook integrations on SQLite, and Cloudflare and UniFi on Kubernetes | [integrations.md](integrations.md) |
 | Create, replace and delete role bindings; role bindings on Kubernetes | [rolebindings.md](rolebindings.md) |
 | Move the identity data of a Kubernetes installation to v0.2 | [iam-upgrade.md](iam-upgrade.md) |
@@ -80,6 +83,11 @@ Both run `.github/workflows/publish.yml`, which runs goreleaser
   (rendered from the charts and Kustomize tree at the exact release tag,
   including RC tags), all covered by `checksums.txt`, which is cosign-signed,
   plus GitHub build provenance;
+- the [Kudurru Agent](device-agent.md) for laptops: deb and rpm packages, and archives for
+  linux, darwin and windows (`kudurru-agent_<version>_<os>_<arch>`), covered by the
+  same `checksums.txt`. `.github/workflows/agent-installers.yml` adds the Windows
+  installers a few minutes later, with `checksums-installers.txt`. The files for Windows
+  and macOS are previews;
 - the Helm charts at `oci://ghcr.io/robertherbaugh/charts/kudurru` and
   `.../kudurru-crds`, cosign-signed.
 
@@ -100,6 +108,19 @@ cosign verify ghcr.io/robertherbaugh/kudurru:0.2.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+Verify the checksums of a release (`checksums.txt`, `checksums.txt.sig` and
+`checksums.txt.pem` are files of its release page), then a file against them:
+
+```sh
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity-regexp '^https://github\.com/robertherbaugh/kudurru/\.github/workflows/publish\.yml@refs/heads/release(-candidate)?$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+sha256sum --ignore-missing -c checksums.txt
+```
+
+For `checksums-installers.txt` the workflow in the identity is `agent-installers\.yml`.
+These commands have not been run against a published release of the agent yet.
+
 ## Ports
 
 | Port | Protocol | Purpose |
@@ -109,6 +130,7 @@ cosign verify ghcr.io/robertherbaugh/kudurru:0.2.0 \
 | 853 | tcp / udp | DNS over TLS / DNS over QUIC |
 | 443 | tcp / udp | DNS over HTTPS / HTTP/3 |
 | 8080 | tcp | API and UI |
+| 8443 | tcp | [managed devices](devices.md) (optional, `listeners.devices`); also udp with `http3` |
 | 8081 | tcp | ops: `/healthz/startup`, `/healthz/ready`, `/healthz/live` (no auth) |
 | 8082 | tcp | internal node-to-node listener (always TLS) |
 | 8084 | tcp | edge supervisor readiness |

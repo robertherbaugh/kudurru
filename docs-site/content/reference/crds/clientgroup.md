@@ -36,6 +36,20 @@ ClientGroupSpec defines which clients belong to the group.
 | `spec.clients[].mac` | `string` | MAC matches through an inventory source such as UniFi (v0.2). |
 | `spec.clients[].name` | `string` |  |
 | `spec.clients[].nameGlob` | `string` |  |
+| `spec.devices` | `object` | Devices are the settings of the kudurru agent on managed devices that belong to this group. Absent means every default. They reach the devices that are already enrolled without a license. |
+| `spec.devices.failMode` | `string` | FailMode is what the device does while the server cannot be reached: open (the default) uses the DNS of the network it is in, with a visible warning; closed answers no names.<br>One of: `open`, `closed` |
+| `spec.devices.internalDomains` | `[]string` | InternalDomains are names below these suffixes that the device asks the DNS of its VPN or of its current network, for example corp.example. List only names that are useless without the VPN or the office network: in a foreign network its DNS server sees them.<br>Items: at most 100 |
+| `spec.devices.maxPause` | `string` | MaxPause is the longest pause a user of the device may ask for: 0 to 24h, 1h by default. 0 forbids it.<br>Length: at most 32<br>Validation: maxPause must be between 0s and 24h (`duration(self) >= duration('0s') && duration(self) <= duration('24h')`) |
+| `spec.devices.notice` | `string` | Notice is a text of at most 500 characters that the agent shows with what this server records.<br>Length: at most 500 |
+| `spec.devices.portalBypass` | `string` | PortalBypass is how long the sign-in page of a public Wi-Fi may use the network's DNS while failMode is closed: 0 to 30m, 5m by default. 0 forbids it. Without effect while failMode is open.<br>Length: at most 32<br>Validation: portalBypass must be between 0s and 30m (`duration(self) >= duration('0s') && duration(self) <= duration('30m')`) |
+| `spec.devices.privateZones` | `string` | PrivateZones decides about zones with queryAccess allowOnlyPrivate: follow (the default) refuses a device that asks from a public address, allow answers it. Explicit access lists and deny always apply.<br>One of: `follow`, `allow` |
+| `spec.devices.protected` | `boolean` | Protected asks for the removal code before the agent can be stopped, paused or removed. It guards against curiosity, not against an administrator of the device. |
+| `spec.devices.strict` | `boolean` | Strict makes the agent block other plain DNS and DNS over TLS that leaves the device. |
+| `spec.devices.trustedNetworks` | `[]object` | TrustedNetworks are networks whose own DNS is used, such as an office that is already filtered.<br>Items: at most 20 |
+| `spec.devices.trustedNetworks[].name` | `string` | **Required.** Name is shown to the user of the device.<br>Length: 1 to 64 |
+| `spec.devices.trustedNetworks[].spki` | `string` | **Required.** SPKI is the pin of the host's key: sha256/ and the base64 SHA-256 of its SubjectPublicKeyInfo.<br>Pattern: `^sha256/[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$` |
+| `spec.devices.trustedNetworks[].url` | `string` | **Required.** URL is an https URL of a host that answers only inside this network. If it can be reached from the Internet, any network can pass for this one.<br>Pattern: `^https://[^/?#@\s]+(/[^?#\s]*)?$`<br>Length: at most 2048 |
+| `spec.devices.updateChannel` | `string` | UpdateChannel is stored for a later version and has no effect yet.<br>One of: `stable`, `beta`, `manual` |
 | `spec.rateLimitExempt` | `boolean` | RateLimitExempt skips UDP per-prefix rate limiting for clients selected into this group by the winning identification tier. A true value in any tied group wins; groups in lower tiers do not contribute. This does not grant authentication or bypass DNS policy, ACLs or message validation. Typed writes include false so SSA can clear the last spec field without turning the required spec object into null. |
 | `spec.sources` | `object` | ClientGroupSources lets an integration add members (v0.2). |
 | `spec.sources.integrationRef` | `object` | ObjectRef points at another kudurru object. Namespace is omitted for cluster-scoped kinds and for same-namespace references. |

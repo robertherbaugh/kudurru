@@ -235,11 +235,13 @@ Open **System** > **License**. The page shows the license of the node:
 
 - the state of the key, the plan and the date that the key ends;
 - the number of nodes in use and the limit of nodes;
+- the number of managed devices in use and their limit;
 - the limit of policies (without a key, one policy: the policy `default`);
 - each feature, with the text **Included** or **Needs a key**.
 
-The page is read-only. You put a key on a node with the command line or the
-environment of the node. [Chapter 13](13-license.md) shows how.
+On a node with its own data directory, paste a key in **License key** and click
+**Save key**. For other nodes, put the key in the configuration.
+[Chapter 13](13-license.md) shows both ways.
 
 A banner at the top of each page tells you about a key that is invalid,
 expired or close to its end. The banner also tells you if the cluster has

@@ -83,6 +83,30 @@ failure. On code changes, the required `sinks` CI job uses this flag
 with digest-pinned ClickHouse 25.8 and Loki 3.7.9 and reports the actual
 server versions. If either server is unavailable, the job and `ci-ok` fail.
 
+[Managed devices and the Kudurru Agent](docs/architecture/devices.md) have two sides,
+and a change of the protocol needs both. The specification is
+[dev-docs/device-agent.md](dev-docs/device-agent.md); code cites its sections.
+
+```sh
+make agent-test                    # the agent, the protocol and the import boundaries
+make agent-size                    # all agent programs for all systems, and their size budget
+hack/agent-server-e2e.sh           # the real agent with the real server (Docker, about 8 minutes)
+hack/agent-server-e2e.sh TestHome  # one of its tests
+hack/agent-linux-e2e.sh            # the agent with systemd-resolved, resolv.conf and systemd
+test/e2e/devices-container.sh      # the server's side with curl, as Docker runs it
+go test -timeout 30m -run 'Device|Kube' ./cmd/kudurru/   # the server's side in one process
+```
+
+The scripts need Docker and change nothing on the machine that runs them. The tests of
+`ee/agent/systemtest` install the agent for real; they run on Windows and macOS, on a
+machine that can be thrown away. `KUDURRU_DEVICES_SCALE=10000` turns on the measurements
+of `TestDevicesScale`.
+
+`make dashboard-e2e` can fail with `net::ERR_NETWORK_CHANGED`. Chromium says so when a
+network interface of the machine comes or goes, for example that of a container that
+starts at the same time. It is no defect of the page: run the suite without other
+Docker work beside it.
+
 Go 1.27 is required. `CGO_ENABLED=0` is a release requirement; do not add cgo dependencies.
 
 Module downloads go through `hack/go-modules.sh`, which retries a transient
@@ -120,8 +144,10 @@ before the next promotion, which runs the same suites.
 ### Pinned DNS interoperability
 
 The separate `pinned-interop` workflow is informational, not part of `ci-ok`.
-On a disposable Linux host with Docker, passwordless `sudo`, `jq`, and a C
-compiler for the dnsdist race tests, reproduce the suites one at a time:
+On a disposable Linux host with the Docker programs, passwordless `sudo`, `jq`, and a C
+compiler for the dnsdist race tests, reproduce the suites one at a time. The script
+refuses while the bridge `docker0` exists, because its own daemon would delete it: stop
+the Docker of the host and remove the bridge first (`sudo ip link del docker0`).
 
 ```sh
 hack/lab-dockerd.sh knot .context/interop-knot
@@ -165,6 +191,7 @@ Compose secrets and data.
 - `ee/integration` is the only way to add outbound sinks (Cloudflare) or inbound sources (UniFi). Integrations never run on the query path.
 - `internal/rbac/permissions.yaml` is the single source for roles, Kubernetes ClusterRoles and the docs table. Every API route declares its permission; a lint fails the build otherwise.
 - Every API operation also has a line in two reviewed tables in `internal/api`: `followerOperations` (`follower.go`: what an enrolled follower does with a mutation) and `operationRefusals` (`refusals.go`: the `501`/`503` key it answers on each deployment shape). Every such key has a row in `refusalKeys` that names its anchor in [docs/deploy/capabilities.md](docs/deploy/capabilities.md). `TestRefusalInventoryNamesEveryOperation` fails for a new route without a line, and the refusal inventory walks (`TestRunServeRefusalInventory*` and `TestRootMemberRefusalInventoryClosedMembers` in `cmd/kudurru`, the enrolled process tests in `test/e2e`) send every operation to each shape and fail for an answer the tables do not declare, a refusal without a hint, or a durable refusal with `Retry-After`. For the refusals a probe does not reach, `TestRefusalEmittersExplainThemselves` reads `internal/api` and fails for each `501` or `503` without a hint that `hintlessRefusals` (`refusal_emitters_test.go`) does not list with its number of call sites; list only an internal fault there, and give a deployment limit a hint.
+- `internal/deviceproto` and `internal/devicecred` are the only packages that the server and the Kudurru Agent share (`internal/version` aside). `internal/boundary` holds that, the modules the agent may link, and that the query path of devices needs no license. A new module of the agent gets its line there and in [NOTICE](NOTICE).
 - `internal/config/schema.go` describes every settings key. Keys flagged `hostOnly` can never be set through the API.
 
 Deferred features have seams documented in [design-record.md §13.1](dev-docs/design-record.md#131-v010--stone). Land a deferred feature by filling its seam, not by adding a parallel path.

@@ -119,6 +119,9 @@ Use these tools in this order:
 | A statistics page says that the result is partial. | A node did not answer. | Open **Nodes** and find the node. Check its health. |
 | The node shows **readiness unknown**. | The node is not reachable from the node that you use. | Check the network between the nodes (port 8082). |
 | A node starts with an error about the data. | A newer version wrote the data. | Use the newer version. You cannot go back to an older one. |
+| **Devices** says that laptops cannot reach this server. | A different program uses port 8443. | Stop that program, or set `listeners.devices.address`. See [Managed devices](../../deploy/devices.md#something-does-not-work). |
+| **Add a device** says that this server does not answer. | The container does not publish port 8443, or a firewall blocks it. | [Open port 8443 on the node](../devices/before-you-start.md#2-open-port-8443-on-the-node). |
+| A laptop with the agent is not protected. | The laptop cannot reach your server, or the server refuses it. | Run `kudurru-agent doctor` on the laptop. See [What the colors mean](../devices/status-colors.md#find-out-why). |
 | The dashboard is slow with a large query log. | The log has many rows. | Use filters. Delete old rows with **Purge…**. |
 
 ## Get more help

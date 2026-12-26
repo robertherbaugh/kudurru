@@ -103,6 +103,7 @@ and rollups for long-term views; the privacy mode is applied at ingest.
 | 8081 | tcp | health, no authentication |
 | 8082 | tcp | node-to-node, always TLS |
 | 8084 | tcp | edge supervisor readiness |
+| 8443 | tcp | [laptops with the Kudurru Agent](/deploy/devices/), when you turn them on |
 | 9153 | tcp | Prometheus metrics |
 
 The complete list, with the external-dns webhook port, is in

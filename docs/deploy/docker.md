@@ -10,7 +10,7 @@ plus `objects.d/`, the API and UI on :8080.
 mkdir -p kudurru/secrets && cd kudurru
 openssl rand -base64 32 > secrets/encryption_key
 openssl rand -base64 18 > secrets/admin_password
-docker run -d --name kudurru --restart unless-stopped \
+docker run -d --name kudurru --hostname dns1 --restart unless-stopped \
   -p 53:53/udp -p 53:53/tcp -p 8080:8080 \
   -v kudurru-data:/var/lib/kudurru \
   -v "$PWD/secrets:/run/secrets:ro" \
@@ -19,6 +19,11 @@ docker run -d --name kudurru --restart unless-stopped \
   ghcr.io/robertherbaugh/kudurru:0.2.0 serve
 dig @127.0.0.1 example.com
 ```
+
+`--hostname` names the node; without it the name is the ID of the container and changes
+with each new one. For [managed devices](devices.md), laptops that use this server on every
+network, add `-p 8443:8443`. If another program has that port, often a network controller,
+publish `9443:8443`.
 
 The image's entrypoint is the `kudurru` CLI and it has no default command,
 so pass `serve` (the compose files set `command: [serve]`). Without it the
@@ -100,6 +105,16 @@ accepts PROXYv2 from loopback, so the query log keeps the real client
 address. Every release publishes the `kudurru-dnsdist` image; the supervisor
 needs a license key with the edge entitlement (free for eligible personal use).
 
+### Managed devices
+
+Laptops with the Kudurru Agent need TCP port 8443. The Compose files have the line for it
+behind a `#`, because a host where another program has the port could not start the container.
+Take the `#` away and run `docker compose up -d`. If the port is taken, write
+`"9443:8443/tcp"` and use `:9443` in the addresses. Set
+`KUDURRU_NODE__NAME: dns1` in `environment` of the kudurru service, so that the laptops
+show a name. In `single-edge` the port goes to kudurru itself, past
+dnsdist. Setup: [devices.md](devices.md#docker-compose-and-linux-packages).
+
 ### Persistence and backups
 
 By default everything lives in the `kudurru-data` volume: `state.db` (objects, users,
@@ -120,8 +135,9 @@ before enabling them, and back up all selected volumes in one stopped window.
 
 `kudurru backup --out objects.yaml` exports the objects (zones, record sets,
 lists, client groups, policies) online and `kudurru restore -f objects.yaml`
-re-applies them; it does not include users, tokens, the audit trail or the
-query log, so keep the volume backup above for those.
+re-applies them; it does not include users, tokens, managed devices, the audit
+trail or the query log, so keep the volume backup above for those. Keep the
+encryption key with it: [laptops recognize the server by both](runbooks.md#backups-and-managed-devices).
 
 ### Metrics
 
@@ -146,6 +162,9 @@ sudo sed -i 's|^#KUDURRU_ENCRYPTION_KEY_FILE=|KUDURRU_ENCRYPTION_KEY_FILE=|' /et
 sudo systemctl enable --now kudurru
 kudurru health --ready
 ```
+
+The dashboard is on :8080, and laptops with the Kudurru Agent use TCP port 8443 once
+[managed devices](devices.md) are on: open it in the firewall of the host.
 
 If systemd-resolved holds :53 on the host, disable its stub listener
 (`DNSStubListener=no` in `/etc/systemd/resolved.conf`) first.

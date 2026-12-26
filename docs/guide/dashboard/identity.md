@@ -34,15 +34,15 @@ sends a change twice:
 
 The lists name who manages each entry, and the rows follow it:
 
-- A local account or a service account of another manager (the configuration
-  file, `objects.d`, the bootstrap or the system) shows its change actions
-  disabled with the reason. A service account's **Tokens…** stays available.
+- A local account or a service account can have another manager: the configuration
+  file, `objects.d`, the bootstrap or the system. Its change actions are then
+  disabled, with the reason. A service account's **Tokens…** stays available.
 - A role binding of another manager shows its actions disabled with the
   reason. A role binding of `kudurru.yaml` (`rbac.bindings`) shows no actions.
 - An identity provider of `kudurru.yaml` shows its actions disabled with the
   reason. An IdentityProvider object of another manager keeps its actions on
-  the row: its dialog says **Managed elsewhere** when it opens, or the server
-  refuses the change, and nothing is changed.
+  the row. Its dialog says **Managed elsewhere** when it opens, or the server
+  refuses the change. Nothing is changed.
 
 Change these where they are declared, and the built-in `admin` with
 `kudurru admin` on the host.

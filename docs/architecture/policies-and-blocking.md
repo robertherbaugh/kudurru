@@ -48,9 +48,16 @@ are used. A client in an IP group and a CIDR group belongs to the IP group
 only. Two groups that claim the same address in the same tier both apply
 (and the index reports a `Tie`).
 
+A [managed device](devices.md) never gets that far. Its credential names one
+group, and nothing about the network it is on is looked at:
+
 ```mermaid
 flowchart TD
-    C(["client address<br/>(after PROXYv2)"]) --> IP{"exact IP<br/>in a group?"}
+    Q(["query"]) --> DEV{"credential of a<br/>managed device?"}
+    DEV -- "valid" --> DG["the one group of the device<br/>(default when it is missing or disabled)"]
+    DEV -- "not valid" --> DR["refused by control"]
+    DEV -- "none" --> C["client address<br/>(after PROXYv2)"]
+    C --> IP{"exact IP<br/>in a group?"}
     IP -- "yes" --> G["those groups"]
     IP -- "no" --> MAC{"MAC?"}
     MAC -- "yes" --> G
@@ -111,10 +118,9 @@ The diagram below describes ordinary list evaluation. The transferred RPZ
 adapter inserts ordered feed evaluation after explicit allow/allow-only and
 before ordinary denies, rewrites and safe search. It uses one resolved response
 for both RPZ and ordinary answer inspection; required unavailable feeds fail
-closed. The complete SQLite runtime mounts the adapter; the Kubernetes store
-does not evaluate RPZ sources. See
-[transferred RPZ](block-lists.md#transferred-rpz-foundation) for that flow and
-its current implementation boundary.
+closed. Both store drivers mount the adapter. On Kubernetes it binds the lists
+of the request's own policy decision to the node's feeds. See
+[transferred RPZ](block-lists.md#transferred-rpz-foundation) for that flow.
 
 ```mermaid
 flowchart TD
@@ -160,6 +166,9 @@ policy's `blockMode`, else `blocking.defaultResponse`:
 | `customIP` | the list's or the configured address | NODATA |
 | `blockPage` | the block page addresses (zeroIP when none is set) | NODATA |
 | `refused` | REFUSED | REFUSED |
+
+A [managed device](devices.md) gets `zeroIP` in place of `blockPage`: the page has an
+address of the home network, and it knows its visitors by their address.
 
 The TTL is the policy's `blockTTL`, else `blocking.blockTTL`, else 10
 minutes. When the client sent EDNS, the answer carries EDE 15 (or 17 for
@@ -295,8 +304,8 @@ are fetched and compiled.
 The identify stage captures one immutable inventory snapshot before matching.
 It supplies normalized MACs, hostnames and tags to the policy and modifier
 engines. Group IDs are policy membership, not inventory tags. The fixed order
-is exact IP, MAC, longest nonzero CIDR, exact hostname, hostname glob, ClientID,
-catch-all CIDR, then default group. All matches within a tier join; in
+is managed device, exact IP, MAC, longest nonzero CIDR, exact hostname, hostname
+glob, ClientID, catch-all CIDR, then default group. All matches within a tier join; in
 particular, multiple MAC addresses cannot make group selection depend on order.
 A known-empty inventory result stays empty for that query and its dependencies.
 

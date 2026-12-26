@@ -115,10 +115,13 @@ match only when kudurru gets that identity from a source:
   device can send the ID of another device.
 - **MAC address:** A DNS query does not contain a MAC address. kudurru gets
   the MAC address of a device from an inventory source, for example a UniFi
-  integration, or from the device's current lease when the kudurru DHCP
-  server gave it its address. Without such a source for the device, the
+  integration. If the kudurru DHCP server gave the device its address, kudurru
+  uses the MAC address of the current lease. Without such a source for the device, the
   matcher matches nothing. `kudurru inventory` lists the devices and MAC
   addresses that kudurru knows.
+
+A laptop with the kudurru agent needs no matcher. It belongs to the group in its
+device record on each network. See [Laptops](../devices/README.md).
 
 Not every installation has these sources. Read [Client identity and transport
 IDs](../../deploy/client-identity.md) before you use these kinds.

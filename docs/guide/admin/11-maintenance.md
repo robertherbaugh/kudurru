@@ -10,14 +10,14 @@ some tasks you have the role Admin.
 
 | Item | Where | Back up with |
 |---|---|---|
-| The data volume (objects, users, tokens, audit log, query log, lists) | `/var/lib/kudurru` | A copy of the volume |
+| The data volume (objects, users, tokens, managed devices, audit log, query log, lists) | `/var/lib/kudurru` | A copy of the volume |
 | The encryption key | `secrets/encryption_key` | A copy in a safe place |
 | `kudurru.yaml` and `objects.d/` | `/etc/kudurru` | A copy of the files |
 | The objects only | The API | `kudurru backup` |
 
 The command `kudurru backup` saves zones, record sets, lists, client groups
-and policies. It does not save users, tokens, the audit log or the query
-log. Use the volume copy for these.
+and policies. It does not save users, tokens, managed devices, the audit log
+or the query log. Use the volume copy for these.
 
 ## Back up
 
@@ -104,6 +104,20 @@ the key on the node before you restore (Chapter 13).
 
 CAUTION: If the encryption key is not the same, kudurru cannot read the
 stored secrets.
+
+### Check your laptops after a restore
+
+A laptop with the kudurru agent knows your server by its data and by its encryption
+key. If you restore both, the laptop finds the server again by itself.
+
+An old copy brings back the devices that you revoked after you made the copy. It
+does not contain the devices that you added after that time.
+
+1. Open **Filtering** > **Devices**.
+2. Revoke each device that must not use your server.
+3. For a laptop that is not in the list, [add it again](../devices/add-laptop.md).
+4. For a laptop that is in the list but not protected, open its page and click
+   **Reconnect**.
 
 ## Upgrade
 
@@ -241,6 +255,9 @@ account. Sign in with the password only. Then set up a new authenticator.
 Do not replace the encryption key without a plan. If you replace it
 without the old key, kudurru cannot read the stored secrets. Follow the
 [key rotation runbook](../../deploy/runbooks.md#rotating-the-encryption-key).
+
+Laptops with the kudurru agent also need the old key for some time. Each laptop learns
+the new key when it uses your server. Keep the old key until each laptop did that.
 
 ## Monitor kudurru
 

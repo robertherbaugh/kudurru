@@ -27,12 +27,16 @@ Use **Add target** in the editor for another value in the same record.
 Secondary, forward and stub zone records come from elsewhere and are read-only.
 For a managed zone, edit its file or Kubernetes resource.
 
-When the banner says the list shows what this node serves, **Edit** saves a
-row into the record set that stores it, which the row names, including a
-client-group view of another namespace. A row that no single record set stores
-(the SOA and apex NS, names from dynamic updates or DHCP, or a record stored in
-several record sets) has **Edit** disabled with the reason; **Delete** still
-removes it.
+When the banner says the list shows what this node serves, each row names the
+record set that stores it. **Edit** saves the row into that record set, also for a
+client-group view of another namespace. For some rows **Edit** is disabled with the
+reason, because no single record set stores them:
+
+- The SOA and apex NS
+- Names from dynamic updates or DHCP
+- A record that several record sets store
+
+**Delete** still removes such a row.
 
 ## Import or export a zone
 

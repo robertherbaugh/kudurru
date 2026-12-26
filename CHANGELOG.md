@@ -6,7 +6,68 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ## [Unreleased]
 
+### Added
+
+- **Managed devices.** A laptop or desktop with the new **Kudurru Agent** uses
+  this server as its DNS on every network, with the policies of its client
+  group. An administrator creates a link under Devices in the dashboard, or with
+  `kudurru devices add`, and gives it to the agent on the laptop. Each device has a
+  credential of its own, so it keeps its policy behind any router, is one client
+  in the query log, and can be disabled or revoked at once, on an open connection
+  too. Off by default ([guide](docs/deploy/devices.md),
+  [how it works](docs/architecture/devices.md), D431 to D442).
+- The **Kudurru Agent** for Linux (deb, rpm, archive), and as a preview for Windows
+  (installer, not signed yet) and macOS (archive, command line). It steers the DNS of the
+  system, follows the laptop between networks and says "Protected" only when the
+  server has confirmed this device. When the server is away the client group decides
+  between the DNS of the network with a warning (the default) and no DNS at all
+  (`spec.devices` of the `ClientGroup`). It gives the original DNS settings back when it is
+  removed, and in the default mode also when it is killed. It reports to this server only, sends nothing to the
+  project, does not update itself, and runs nothing that a server sends. The preview for Windows and macOS has not
+  run on a real machine yet.
+- A listener for devices on TCP port 8443 with DNS over HTTPS and the agent API, nothing
+  else, so one forwarded port is enough and the dashboard stays inside. Its certificate comes
+  from the encryption key, and the link pins it: no public certificate is needed.
+  Helm: `dns.devices` and a separate `agentIngress`. The dnsdist edge passes devices on
+  with `edge.devices`.
+- Devices work through every node: SQLite followers forward an enrollment to the primary,
+  Kubernetes replicas write it themselves and keep serving enrolled devices while the
+  API server is away, and static twins read devices from files
+  (`kudurru devices provision --offline`).
+- License keys can carry a number of devices. A free personal key covers 100, also one
+  that exists already. Existing business, enterprise and trial keys gain none. Devices that are
+  enrolled keep working when a key ends (D438).
+- The License page takes a key: `PUT /api/v1/license` checks it and stores it in the data
+  directory, without a restart (D443). Not on Kubernetes and static nodes, where the key
+  is part of the configuration.
+- License portal: a number of devices on licenses, requests and Order Forms, and in the
+  request form of the website. A form with devices cannot be sent before the terms for
+  devices are published.
+
+### Changed
+
+- The roles `viewer` and `zone-admin` may see and add their own devices (`devices.own`). It does
+  nothing until an administrator turns on enrollment in the browser. `auditor` reads the list
+  of devices, `operator` manages them.
+- The SQLite store has schema 10. The step changes no table. As with every schema change, members
+  of a cluster refuse the images of another version while they are upgraded and go on
+  serving their last one; an older kudurru does not open the upgraded `state.db`, so keep a
+  backup to go back.
+- The images name port 8443. The Compose files have a line for it behind a `#`: take the `#` away
+  before you add a laptop. Another program may use that port on the host already, often the
+  controller of a network vendor; publish `9443:8443` then.
+- `GET /api/v1/clients` adds up the rows of one client. Until now an address that the query log
+  had seen under two names showed only the larger of the two counts.
+- A DNS over HTTPS path or a TLS server name that looks like a device credential
+  (`kdd-`, 12 characters, a hyphen and more) is no client ID any more.
+- License portal: the database migration 0007 runs at start. An older portal must not run against the
+  database afterwards.
+
 ### Fixed
+
+- Signing in again after a session ended works at once. The old cookie of the browser made the
+  sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first
+  sign-in (nodes with SQLite).
 
 - Preserve pending query-log rollup repairs across restarts so late previous-hour
   writes stay visible to summaries and client counts (#122).

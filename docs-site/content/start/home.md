@@ -18,6 +18,7 @@ Follow the [First steps walkthrough](/guide/first-steps/) for installation,
 | <a id="4-blocking"></a>Block ads and trackers | [Add a block list](/guide/filtering/add-list/) |
 | Fix a blocked site | [Allow a blocked site](/guide/filtering/allow-site/) |
 | <a id="3-point-the-network-at-it"></a>Let kudurru assign IPv4 addresses | [Set up DHCP](/guide/dhcp/) |
+| Keep your filtering on a laptop away from home | [Laptops](/guide/devices/) |
 | Keep a device at a fixed address | [Reserve an address](/guide/dhcp/reservations/) |
 | <a id="6-names-for-your-own-devices"></a>Name a device on the network | [Create a local DNS name](/guide/local-dns/create-name/) |
 

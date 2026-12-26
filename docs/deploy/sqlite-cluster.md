@@ -443,6 +443,8 @@ member's data under a new term when you also name the lost term with
   deliberately.
 - `kudurru cluster status`, `kudurru nodes` and the Nodes page do not list
   the members of an enrolled cluster (see [Check the members](#3-check-the-members)).
+- [Managed devices](devices.md#sqlite-cluster) are administered on the primary. Laptops
+  can use every member, and each member needs its own copy of the license key.
 - A follower does not apply its own `objects:` and `objectsDir` files; file
   objects are loaded by the primary only.
 - The process-level tests run all members on one machine

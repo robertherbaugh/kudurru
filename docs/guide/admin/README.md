@@ -34,6 +34,7 @@ command line, the guide shows the command.
 | Block advertisements | [Chapter 4](04-lists-and-domains.md#create-a-block-list) |
 | Allow one site that a list blocks | [Chapter 4](04-lists-and-domains.md#allow-a-name) |
 | Give children different rules | [Chapter 5](05-groups-clients-policies.md) |
+| Filter a laptop on every network | [Keep your filtering on a laptop](../devices/README.md) |
 | Block a service, for example YouTube | [Chapter 5](05-groups-clients-policies.md#block-services) |
 | See why a name was blocked | [Chapter 3](03-watch-the-network.md#find-out-why-a-name-was-blocked) |
 | Answer a user who asks for a site | [Chapter 6](06-access-requests.md#answer-a-request) |

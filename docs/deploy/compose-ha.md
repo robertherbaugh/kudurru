@@ -125,6 +125,15 @@ afterwards is not supported in 0.2.0. Zone serials are
 `max(prev+1, unix_now)` on each twin, close but not identical: external
 secondaries should transfer from one named node.
 
+## Managed devices
+
+Laptops with the Kudurru Agent use port 8443 of kudurru on each host, not the VIP and
+not dnsdist: the containers use the host's network, so there is nothing to publish. List
+every host in `devices.endpoints` of `kudurru.yaml`, and make each device with
+`kudurru devices provision --offline` as a file in `objects.d`
+([devices.md](devices.md#static-nodes)). The laptops notice by themselves when a host is
+away.
+
 ## Audit log, query log and statistics of all nodes
 
 Each node keeps its own audit log and query log, and its dashboard shows

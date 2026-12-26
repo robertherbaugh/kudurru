@@ -19,6 +19,7 @@ before you change the network.
 | Start using the app | [First steps](first-steps/README.md) |
 | Learn a dashboard page | [Page-by-page guide](dashboard/README.md) |
 | Block ads or fix a blocked site | [Filtering](filtering/README.md) |
+| Keep your filtering on a laptop away from home | [Laptops](devices/README.md) |
 | Set up DHCP and reserve addresses | [DHCP setup](dhcp/README.md) |
 | Set up Kubernetes DHCP with a router relay | [Kubernetes DHCP walkthrough](dhcp/kubernetes/README.md) |
 | Give a device a local DNS name | [Local DNS](local-dns/README.md) |

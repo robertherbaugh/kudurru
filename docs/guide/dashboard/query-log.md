@@ -18,6 +18,9 @@
 
 *Figure 1. The matched rule explains a blocked answer.*
 
+A laptop with the kudurru agent has the name `device:` and its device name in
+**Client**, for example `device:danas-laptop`. It has the same name on each network.
+
 Use **Status** to select **Blocked** or **Errors**. Use **Since** and **Until**
 to narrow the time. `*.example.com` matches subdomains in **Domain**.
 Click **Clear filters** to start again. The page URL preserves the filters.

@@ -51,6 +51,7 @@ what client groups and the query log are about.
 | One pod per node on the host network | `hostNetwork.enabled=true` |
 | One node and no CRDs | [`mode=standalone`](/deploy/helm/#modestandalone) |
 | dnsdist in front (DoT/DoH/DoQ, packet cache) | [Edge](/deploy/helm/#edge-dnsdist): `edge.enabled=true` |
+| Laptops that keep this DNS on every network | [Managed devices](/deploy/helm/#managed-devices): `dns.devices.enabled=true` |
 | DNS that starts before the control plane | `priorityClassName`, `persistence.local.enabled` |
 
 ## Objects and settings

@@ -466,7 +466,8 @@ production acquisition and strict parser against all 13 root letters. No
 running node is taken from `AddPend` to `Valid` in real time.
 
 Mixed versions (D370). Members exchange anchor history only inside complete
-images, and every image exchange requires the exact store schema (9) and the
+images, and every image exchange requires the exact store schema (10; it was 9
+before managed devices) and the
 exact required-feature list; a member with a different schema or list refuses
 the image as incompatible and keeps its own last image. The inner formats
 (pure format 1 and recovery format 2, owner envelope format 1, local carrier

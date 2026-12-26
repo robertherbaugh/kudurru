@@ -27,6 +27,7 @@ to check. Screenshots show demo data.
 | **Denylist** | [Block a domain](denylist.md) |
 | **Groups** and **Group details** | [Group devices and assign policies](groups.md) |
 | **Clients** and **Client details** | [Find a device and check its rules](clients.md) |
+| **Devices** and device details | [Manage laptops with the agent](devices.md) or [add your first laptop](../devices/README.md) |
 | **Policies** | [Create a policy](policies.md) |
 | **Policy details** | [Change rules and test the result](policy-details.md) |
 | **Requests** and **Request details** | [Review and answer an access request](requests.md) |
