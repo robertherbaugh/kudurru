@@ -34,6 +34,24 @@ type Observer struct {
 	// Capture returns the logging owner from the original DNS serving lease.
 	// A missing/invalid capture never falls back to current operational state.
 	Capture func(*pipeline.Request) (querylog.Collector, error)
+	// Decide resolves the policy decision of a request the ingress stage
+	// answered before the identify stage ran (identify.Stage.Decide). Nil, or
+	// a nil decision, logs the query.
+	Decide func(*pipeline.Request) *policy.Decision
+}
+
+// excluded reports whether the client's policy keeps req out of the query
+// log. It resolves a missing decision only for a collector that is enabled:
+// nothing else would log the event.
+func (o *Observer) excluded(req *pipeline.Request, collector querylog.Collector) bool {
+	d := policy.FromRequest(req)
+	if d == nil && o.Decide != nil {
+		if c, ok := collector.(interface{ Enabled() bool }); ok && !c.Enabled() {
+			return false
+		}
+		d = o.Decide(req)
+	}
+	return d.QueryLogOff()
 }
 
 // Observe implements pipeline.Observer.
@@ -175,7 +193,9 @@ func (o *Observer) Observe(req *pipeline.Request, resp *pipeline.Response, err e
 	ev.Flags.Cached = status == pipeline.StatusCached || status == pipeline.StatusCachedStale
 	ev.Flags.Stale = status == pipeline.StatusCachedStale
 	ev.Flags.Prefetch = status == pipeline.StatusPrefetchRefresh
-	if retainer, ok := collector.(querylog.WireRetainer); ok && retainer.RetainsWire() {
+	// An excluded event is still enqueued: see querylog.Event.Excluded.
+	ev.Excluded = o.excluded(req, collector)
+	if retainer, ok := collector.(querylog.WireRetainer); ok && !ev.Excluded && retainer.RetainsWire() {
 		ev.Wire = captureWire(req, resp)
 	}
 	collector.Enqueue(ev)

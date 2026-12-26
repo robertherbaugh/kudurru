@@ -38,11 +38,10 @@ Use it only for a closed set of sites, for example for young children.
 | **Block response** | The answer for a blocked name |
 | **Block TTL** | How long a client can keep the blocked answer. The default is 10 minutes. |
 | **Upstream group** | The [upstream group](upstreams.md) for the permitted queries of these clients |
-| **Log these clients' queries** | See the caution below |
+| **Log these clients' queries** | Off keeps the queries of these clients out of the query log, the statistics and all additional destinations |
 
-CAUTION: **Log these clients' queries** has no effect in this release. kudurru records the queries also
-when the switch is off. To exclude clients, use the setting
-[`querylog.exclude.clients`](query-log.md#record-less).
+A change of **Log these clients' queries** has no effect on old rows. To exclude clients without a policy,
+use the setting [`querylog.exclude.clients`](query-log.md#record-less).
 
 The step also has rewrites, DNS64 and IPv6 filters. See [Response processing](../../deploy/response-processing.md).
 

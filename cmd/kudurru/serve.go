@@ -1037,7 +1037,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		defer stopTracer()
 		logger.Info("query tracing enabled", "sampleRate", cfg.Tracing.SampleRate, "slowThreshold", cfg.Tracing.SlowThreshold.Std().String(), "acceptTraceparent", cfg.Tracing.AcceptTraceparent)
 	}
-	loggingObserver := &logstage.Observer{Node: cfg.Node.Name, Collector: qlAsync, Metrics: dnsMetrics}
+	loggingObserver := &logstage.Observer{Node: cfg.Node.Name, Collector: qlAsync, Metrics: dnsMetrics, Decide: idStage.Decide}
 	chain.Observe(loggingObserver)
 	logger.Info("pipeline ready", "stages", chain.Stages(), "upstreamGroups", upSet.Groups())
 
@@ -1210,6 +1210,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		loggingObserver.Capture = func(req *pipeline.Request) (querylog.Collector, error) {
 			return servingdns.Component[*querylog.Captured](req, "logging")
 		}
+		qlLogs.bindPolicy(excludedByPolicy(idStage, servingdns.Capture(complete.publisher)))
 		checker.Register("serving", complete.ready)
 		zoneReads, err = servingbuild.NewDiagnostics(complete.publisher, time.Now)
 		if err != nil {
@@ -1267,6 +1268,9 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		zoneNotifyCommand = complete.ZoneNotifyCommand
 		tsigKeyReads, tsigKeyCommand = complete.TSIGKeyReads, complete.TSIGKeyCommand
 		catalogSource.Read = servingbuild.NewCatalogueReads().Catalogue
+	}
+	if complete == nil {
+		qlLogs.bindPolicy(excludedByPolicy(idStage, nil))
 	}
 	if kubeTSIGManaged != nil {
 		tsigKeyReads, tsigKeyCommand = kubeTSIGManaged.reads, kubeTSIGManaged.command

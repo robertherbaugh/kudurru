@@ -60,6 +60,10 @@ import (
 //     date rows in the far past or future.
 //   - Messages with this node's own identity, with an identity the listener
 //     does not accept or from an ignored client are dropped and counted.
+//   - An event of a client whose policy sets queryLog: false is marked
+//     (querylog.Event.Excluded) and the collector drops it. A message names
+//     its client by address only, so a ClientGroup that matches a client ID
+//     does not apply here.
 //   - Every recorded event carries Origin, so no dnstap sink sends it again.
 
 // Frame results of kudurru_querylog_dnstap_frames_total.
@@ -172,6 +176,10 @@ type ListenOptions struct {
 	Dedup *querylog.DedupIndex
 	// Self reports whether an identity is one this node sends with.
 	Self func(identity string) bool
+	// Excluded reports whether the policy of client at a time sets queryLog:
+	// false. It runs on the ingest loop and must not block; nil excludes
+	// nothing. client is invalid when the message named no address.
+	Excluded func(client netip.Addr, at time.Time) bool
 	// Node is the Node of every event.
 	Node    string
 	Metrics *ListenMetrics
@@ -936,6 +944,7 @@ func (l *Listener) record(it *ingest) {
 }
 
 func (l *Listener) enqueue(ev *querylog.Event) {
+	ev.Excluded = l.o.Excluded != nil && l.o.Excluded(ev.Client, ev.Time)
 	if l.o.Collector.Enqueue(ev) {
 		l.frames[ResultRecorded].Inc()
 	} else {

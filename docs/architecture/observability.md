@@ -16,7 +16,7 @@ In all cases, a DNS answer does not wait for a record.
 ```mermaid
 flowchart LR
     Q["Answer sent"] --> W["Queue:<br/>10,000 queries"]
-    W --> P["Remove excluded names,<br/>apply the privacy mode"]
+    W --> P["Remove excluded clients<br/>and names, apply the privacy mode"]
     P --> L["Live view"]
     P --> D[("querylog.db")]
     P --> S["Up to 8 additional<br/>destinations"]
@@ -28,6 +28,8 @@ It also names the list and the rule that decided. The [query log page](../guide/
 
 - **Load.** If the queue is full, kudurru drops the record and counts it. The client still gets its answer.
 - **Privacy.** kudurru applies the privacy mode before it saves the query. You cannot get the removed data back.
+- **Excluded clients.** A policy can keep the queries of its clients out of the log, the statistics and all destinations.
+  The setting `querylog.exclude.clients` does the same without a policy.
 - **Nodes.** Each node records the queries that it answered. **All nodes** in the dashboard asks each node.
   If a node does not answer, the result is not complete, and the dashboard tells you.
 

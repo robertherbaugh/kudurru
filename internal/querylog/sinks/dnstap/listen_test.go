@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"encoding/json"
 	"encoding/pem"
 	"log/slog"
 	"math/big"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/robertherbaugh/kudurru/internal/config"
@@ -836,4 +838,76 @@ func TestListenDedupWindowUsesTheClampedTime(t *testing.T) {
 	if dedup.Len() != 0 {
 		t.Fatalf("index still holds %d queries", dedup.Len())
 	}
+}
+
+// TestListenPolicyExclusion: the client's policy sets queryLog: false. The
+// native event is marked, so it only reaches the dedup index, and still
+// cancels the front end's message about the same query. An answer the front
+// end gave itself (unforwardedIdentities) is marked by the listener, which
+// asks with the client address and the event time. Neither becomes a row.
+func TestListenPolicyExclusion(t *testing.T) {
+	stored := &storedEvents{}
+	collector := querylog.NewAsync(stored, 0, 1, 10*time.Millisecond, slog.New(slog.DiscardHandler))
+	dedup := querylog.NewDedupIndex(0, 0)
+	collector.SetDedup(dedup)
+	at := time.Now().Add(-time.Second).Truncate(time.Microsecond)
+	var mu sync.Mutex
+	asked := map[netip.Addr]time.Time{}
+	f := startListener(t, config.DnstapListener{UnforwardedIdentities: []string{"edge-1"}}, dnstap.ListenOptions{Collector: collector, Dedup: dedup, Excluded: func(addr netip.Addr, when time.Time) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		asked[addr] = when
+		return addr == client
+	}})
+	collector.Enqueue(&querylog.Event{Time: at, Client: client, ClientPort: 40000, Name: "answered.example.", QType: dns.TypeA, QClass: dns.ClassINET, Excluded: true})
+	waitFor(t, "the native query in the index", func() bool { return dedup.Len() == 1 })
+	s := dialSender(t, f.addr)
+	_, relayed := clientMessages(t, "answered.example.", 1, 40000, at)
+	_, cached := clientMessages(t, "cached.example.", 2, 40001, at)
+	_, other := clientMessages(t, "other.example.", 3, 40002, at)
+	logged := netip.MustParseAddr("192.168.1.21")
+	other.QueryAddress = logged.AsSlice()
+	s.send("edge-relay", relayed)
+	s.send("edge-1", cached)
+	s.send("edge-1", other)
+	waitFor(t, "the messages", func() bool {
+		return f.count(dnstap.ResultDuplicate) == 1 && f.count(dnstap.ResultRecorded) == 2
+	})
+	if err := collector.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := stored.names(); len(got) != 1 || got[0] != "other.example." {
+		t.Fatalf("stored %v, want only the client whose queries are logged", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 2 || !asked[client].Equal(at) || !asked[logged].Equal(at) {
+		t.Fatalf("asked for %v, want both clients at %v", asked, at)
+	}
+}
+
+// storedEvents is a primary sink that keeps the names it was given.
+type storedEvents struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+func (*storedEvents) Name() string { return "stored" }
+func (*storedEvents) Open(context.Context, json.RawMessage, prometheus.Registerer) error {
+	return nil
+}
+func (*storedEvents) Flush(context.Context) error { return nil }
+func (*storedEvents) Close() error                { return nil }
+func (s *storedEvents) Write(batch []*querylog.Event) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ev := range batch {
+		s.seen = append(s.seen, ev.Name)
+	}
+	return nil
+}
+func (s *storedEvents) names() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.seen...)
 }

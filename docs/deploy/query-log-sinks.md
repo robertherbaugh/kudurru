@@ -15,7 +15,7 @@ A node can also [receive dnstap](#dnstap-listen) from a DNS server in front of i
 ## Before you start
 
 - You need the permission `settings.write`.
-- Decide how much a destination can see. A sink gets the queries after `querylog.privacy` and `querylog.exclude.*`.
+- Decide how much a destination can see. A sink gets the queries after `querylog.privacy` and `querylog.exclude.*`. It gets no queries of clients whose policy turns off the query log.
 - Make a [credential](#credentials) that is only for this destination.
 
 ## Add a sink
@@ -224,7 +224,7 @@ A message contains the question and the response code, but no answer records. It
 `tcp:` has no encryption.
 
 CAUTION: With `raw: true`, the collector gets the full DNS messages and the real client addresses.
-`querylog.privacy` has no effect on this sink. Only `querylog.exclude.*` still applies.
+`querylog.privacy` has no effect on this sink. Only `querylog.exclude.*` and a policy that turns off the query log still apply.
 
 Only the `admin` role can turn on `raw`, because it needs the permission `querylog.raw`. The audit log records the change.
 
