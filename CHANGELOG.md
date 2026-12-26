@@ -45,6 +45,22 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   won again more often than every 10 minutes, or Kudurru keeps restarting.
   Each Integration still runs this at most once per interval (#132).
 
+- The Helm value `externalDNS.webhook.enabled: true` now turns on the
+  external-dns webhook listener. Before, it only opened the port, and
+  external-dns got a refused connection unless
+  `config.node.externalDNS.webhook.enabled` was also set (#308). If you
+  already set the Helm value, check these effects before you upgrade:
+  - With a license that includes integrations, the listener starts on
+    `:8888` (`externalDNS.webhook.port`). It has no authentication unless
+    `config.node.externalDNS.webhook.tokenFile` is set, so any client that can
+    reach the port can write records. The chart's NetworkPolicy is off by
+    default, and when it is on, an empty `networkPolicy.apiFrom` allows all
+    sources.
+  - Without such a license, the node logs a warning and keeps serving without
+    the listener.
+  - With `cluster.role: static`, kudurru refuses to start, because that role
+    does not allow the webhook. Set the Helm value to `false`.
+
 ### Security
 
 - Refresh the dependencies for the release. Trivy (all severities) and
