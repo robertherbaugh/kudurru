@@ -581,8 +581,12 @@ externalZones:
 
 externalDNS:
   webhook:
-    # -- Serve the external-dns webhook provider contract on every replica
-    # (§5.6) at externalDNS.webhook.listen. The key lands with the API package.
+    # -- Turn on the external-dns webhook listener on every replica (§5.6), and
+    # open its port in the pod and the API Service. It needs a license key that
+    # includes integrations; without one the node logs a warning and serves
+    # without the listener. The listener has no authentication unless
+    # config.node.externalDNS.webhook.tokenFile is set: until then, any client
+    # that can reach the port can write records.
     enabled: false
     port: 8888
 

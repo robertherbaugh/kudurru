@@ -156,7 +156,7 @@ externalDNS:
     tokenFile: /run/secrets/external-dns-token
 ```
 
-With Helm, set two values. The first opens the port, and the second turns on the listener:
+With Helm, one value opens the port and turns on the listener. Set the token file in `config.node`:
 
 ```yaml
 externalDNS:
@@ -166,7 +166,6 @@ config:
   node:
     externalDNS:
       webhook:
-        enabled: true
         tokenFile: /run/secrets/external-dns-token
 ```
 

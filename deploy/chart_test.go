@@ -404,8 +404,13 @@ var chartCases = []chartCase{
 		}
 	}},
 	{name: "external-dns-webhook", values: "externalDNS: {webhook: {enabled: true}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
-		if !strings.Contains(r.nodeFile(t), "listen: :8888") {
-			t.Errorf("node file lacks externalDNS.webhook.listen")
+		if w := r.config(t).ExternalDNS.Webhook; !w.Enabled || w.Listen != ":8888" {
+			t.Errorf("webhook = %+v", w)
+		}
+	}},
+	{name: "external-dns-webhook-token", values: "externalDNS: {webhook: {enabled: true}}\nconfig: {node: {externalDNS: {webhook: {tokenFile: /run/secrets/external-dns/token}}}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		if w := r.config(t).ExternalDNS.Webhook; !w.Enabled || w.Listen != ":8888" || w.TokenFile != "/run/secrets/external-dns/token" {
+			t.Errorf("webhook = %+v", w)
 		}
 	}},
 	{name: "existing-secrets", values: "auth: {encryptionKeySecret: my-key, encryptionKeyPreviousSecret: my-old-key, bootstrapAdminSecret: my-admin, bootstrapToken: {enabled: true, existingSecret: my-token}}\nedge: {enabled: true, existingSecret: my-proxy}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
