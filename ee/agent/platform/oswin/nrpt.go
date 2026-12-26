@@ -88,6 +88,7 @@ func (r rules) own() (rule, bool) {
 
 // ruleStore is what the steering needs of the system.
 type ruleStore interface {
+	// read also brings back a place that a killed process has left hidden.
 	read(place) (rules, error)
 	// write makes the rule, and its place when that is missing.
 	write(place, rule) error
@@ -257,6 +258,9 @@ func (t *table) undo() error {
 	t.want, t.wrote, t.told = nil, nil, nil
 	entries := t.journal.Entries()
 	var problems, unknown []error
+	if _, err := t.reg.read(policy); err != nil { // first, because it may bring the place back
+		problems = append(problems, fmt.Errorf("the name resolution rules of the group policy cannot be read: %w", err))
+	}
 	noted := map[place]bool{}
 	for _, e := range slices.Backward(entries) {
 		p := local

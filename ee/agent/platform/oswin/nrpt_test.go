@@ -3,6 +3,7 @@ package oswin
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/netip"
 	"reflect"
@@ -23,6 +24,8 @@ type memory struct {
 	places map[place]map[string]rule // a missing place is a missing key
 	client map[string]string         // what the DNS client has read: rule and place to servers
 	mute   bool                      // it does not tell the life of a key
+	admin  bool                      // the process is not the system account, so it hides the group policy
+	hidden map[string]rule           // the place of the group policy meanwhile
 	fail   error
 	deaf   error // the DNS client cannot be told
 	steps  int
@@ -40,6 +43,9 @@ func (m *memory) step() {
 func (m *memory) read(at place) (rules, error) {
 	if m.fail != nil {
 		return rules{}, m.fail
+	}
+	if at == policy {
+		m.settle()
 	}
 	keys, exists := m.places[at]
 	r := rules{exists: exists}
@@ -86,6 +92,20 @@ func (m *memory) tell(at place) error {
 	if m.deaf != nil {
 		return m.deaf
 	}
+	if at == policy && m.admin {
+		if m.hidden != nil && m.places[policy] != nil {
+			return errors.New("the name is taken")
+		}
+		if m.hidden == nil && m.places[policy] != nil {
+			m.hidden = m.places[policy]
+			delete(m.places, policy)
+		}
+		m.step()
+		m.load()
+		m.step()
+		m.settle()
+		return nil
+	}
 	// Seen on Windows Server 2025: with a place of the group policy, even an empty one, only
 	// a message about the group policy counts.
 	if _, exists := m.places[policy]; !exists || at == policy {
@@ -93,6 +113,13 @@ func (m *memory) tell(at place) error {
 	}
 	m.step()
 	return nil
+}
+
+func (m *memory) settle() {
+	if m.hidden != nil && m.places[policy] == nil {
+		m.places[policy] = m.hidden
+	}
+	m.hidden = nil
 }
 
 // load is the DNS client that reads the rules.
@@ -403,6 +430,30 @@ func TestPolicyCameUnnoticed(t *testing.T) {
 	}
 }
 
+// TestPolicyWrittenAnew: a process was killed while it hid the place of the group policy, and
+// Windows wrote the rules anew before anybody looked. Those count; the old ones never return.
+func TestPolicyWrittenAnew(t *testing.T) {
+	m := newMemory()
+	m.admin = true
+	m.places[policy] = map[string]rule{vpnRule.ID: vpnRule}
+	dir := t.TempDir()
+	if err := (&table{reg: m, journal: journalIn(dir)}).steer(stubAddr, true); err != nil {
+		t.Fatal(err)
+	}
+	m.hidden = m.places[policy]
+	newer := vpnRule
+	newer.Servers = "10.0.0.9"
+	m.places[policy] = map[string]rule{newer.ID: newer}
+	x := &table{reg: m, journal: journalIn(dir)}
+	if err := x.release(); err != nil || m.hidden != nil || m.places[policy][newer.ID].Servers != newer.Servers || m.client[ruleID] != "" {
+		t.Errorf("rules %+v, hidden %+v, client %v, %v", m.places, m.hidden, m.client, err)
+	}
+	delete(m.places, policy)
+	if others := x.others(); others != nil {
+		t.Errorf("rules of the past are back: %+v", others)
+	}
+}
+
 // TestClient: what the DNS client hears, and in which order. Every step is tried, the place of
 // the group policy always comes back, and a client that does not run needs nothing else.
 func TestClient(t *testing.T) {
@@ -451,8 +502,12 @@ func TestKilledAtEveryStep(t *testing.T) {
 		"local rule":   {local: {vpnRule.ID: vpnRule}},
 		"group policy": {policy: {vpnRule.ID: vpnRule}, local: {}},
 	}
-	for name, start := range starts {
-		t.Run(name, func(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		admin bool
+	}{{"nothing", false}, {"empty key", false}, {"local rule", false}, {"group policy", false}, {"group policy", true}} {
+		start := starts[c.name]
+		t.Run(fmt.Sprintf("%s, administrator %v", c.name, c.admin), func(t *testing.T) {
 			run := func(m *memory, dir string) (dead bool) {
 				defer func() {
 					if r := recover(); r != nil {
@@ -472,6 +527,7 @@ func TestKilledAtEveryStep(t *testing.T) {
 			}
 			for at := 1; ; at++ {
 				m, dir := newMemory(), t.TempDir()
+				m.admin = c.admin
 				m.places = (&memory{places: start}).clone()
 				before := m.clone()
 				m.killAt = at
@@ -486,8 +542,8 @@ func TestKilledAtEveryStep(t *testing.T) {
 				if err := (&table{reg: m, journal: journalIn(dir)}).release(); err != nil {
 					t.Fatalf("step %d: %v", at, err)
 				}
-				if !reflect.DeepEqual(m.places, before) || m.client[ruleID] != "" {
-					t.Errorf("step %d left %+v, client %v", at, m.places, m.client)
+				if !reflect.DeepEqual(m.places, before) || m.hidden != nil || m.client[ruleID] != "" {
+					t.Errorf("step %d left %+v, hidden %+v, client %v", at, m.places, m.hidden, m.client)
 				}
 			}
 		})

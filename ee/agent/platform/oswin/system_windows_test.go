@@ -37,6 +37,7 @@ func userHive(t *testing.T) *hive {
 		for _, k := range []string{`\local\` + ruleID, `\local\` + vpnRule.ID, `\policy\` + ruleID, `\policy\` + vpnRule.ID, `\local`, `\policy`, ``} {
 			_ = registry.DeleteKey(registry.CURRENT_USER, base+k)
 		}
+		_ = (&hive{root: registry.CURRENT_USER}).removeAll(base + `\policy` + hidden)
 	}
 	clean()
 	t.Cleanup(clean)
@@ -132,6 +133,38 @@ func TestHiveHides(t *testing.T) {
 		t.Fatal(err)
 	}
 	same("after the end of the process")
+
+	// Windows writes the rules anew while they are hidden. Those count, whether the process
+	// goes on or was killed, and the old ones do not return with the end of the policy.
+	old := vpnRule
+	old.Servers = "192.0.2.99"
+	for _, dead := range []bool{false, true} {
+		if err := h.write(policy, old); err != nil {
+			t.Fatal(err)
+		}
+		back, err := h.hide()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.write(policy, vpnRule); err != nil {
+			t.Fatal(err)
+		}
+		if !dead {
+			if err := back(); err != nil {
+				t.Errorf("back beside new rules: %v", err)
+			}
+		}
+		same("written anew")
+		if left, err := h.there(h.paths[policy] + hidden); err != nil || left {
+			t.Errorf("killed %v: the hidden rules are still there: %v, %v", dead, left, err)
+		}
+	}
+	if err := errors.Join(h.remove(policy, vpnRule.ID), h.removeEmpty(policy)); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := h.read(policy); err != nil || now.exists {
+		t.Errorf("after the end of the policy: %+v, %v", now, err)
+	}
 }
 
 func newSystem(t *testing.T) *system {

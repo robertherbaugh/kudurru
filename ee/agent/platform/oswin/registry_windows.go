@@ -19,6 +19,7 @@ var (
 	advapi32           = windows.NewLazySystemDLL("advapi32.dll")
 	procRegCreateKeyEx = advapi32.NewProc("RegCreateKeyExW")
 	procRegRenameKey   = advapi32.NewProc("RegRenameKey")
+	procRegDeleteTree  = advapi32.NewProc("RegDeleteTreeW")
 	ntdll              = windows.NewLazySystemDLL("ntdll.dll")
 	procNtQueryKey     = ntdll.NewProc("NtQueryKey")
 	userenv            = windows.NewLazySystemDLL("userenv.dll")
@@ -57,13 +58,12 @@ func missing(err error) bool {
 }
 
 func (h *hive) read(at place) (rules, error) {
-	open := func() (registry.Key, error) {
-		return registry.OpenKey(h.root, h.paths[at], registry.ENUMERATE_SUB_KEYS|registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if at == policy {
+		if err := h.settle(); err != nil {
+			return rules{}, err
+		}
 	}
-	parent, err := open()
-	if missing(err) && at == policy && h.rename(h.paths[at]+hidden, h.paths[at]) == nil {
-		parent, err = open() // a process that hid it was killed before it brought it back
-	}
+	parent, err := registry.OpenKey(h.root, h.paths[at], registry.ENUMERATE_SUB_KEYS|registry.QUERY_VALUE|registry.WOW64_64KEY)
 	if missing(err) {
 		return rules{}, nil
 	}
@@ -240,12 +240,50 @@ func (h *hive) hide() (back func() error, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("the DNS client of Windows cannot be told that the group policy has changed: %w", err)
 	}
-	return func() error {
-		if err := h.rename(at+hidden, at); err != nil {
-			return fmt.Errorf("the rules of the group policy could not go back from %q to %q: %w", at+hidden, at, err)
-		}
-		return nil
-	}, nil
+	return h.settle, nil
+}
+
+// settle ends what hide began, also for a process that was killed before it could: the place
+// of the group policy gets its name back. When Windows has written the rules anew meanwhile,
+// those count, and the hidden ones are of the past.
+func (h *hive) settle() error {
+	at := h.paths[policy]
+	if there, err := h.there(at + hidden); err != nil || !there {
+		return err
+	}
+	there, err := h.there(at)
+	if err == nil && there {
+		err = h.removeAll(at + hidden)
+	} else if err == nil {
+		err = h.rename(at+hidden, at)
+	}
+	if err != nil && !missing(err) { // else another process was faster
+		return fmt.Errorf("the rules of the group policy could not go back from %q to %q: %w", at+hidden, at, err)
+	}
+	return nil
+}
+
+func (h *hive) there(path string) (bool, error) {
+	k, err := registry.OpenKey(h.root, path, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if missing(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, k.Close()
+}
+
+// removeAll deletes a key with all that is in it.
+func (h *hive) removeAll(path string) error {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	if code, _, _ := procRegDeleteTree.Call(uintptr(h.root), uintptr(unsafe.Pointer(name))); code != 0 { //nolint:gosec // G103: the arguments of the call
+		return windows.Errno(code)
+	}
+	return nil
 }
 
 // rename gives a key another name in the same key.
