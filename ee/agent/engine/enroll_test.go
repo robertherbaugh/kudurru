@@ -31,6 +31,29 @@ func (w *world) fails(limit time.Duration, text string) {
 	}
 }
 
+// TestEnrollmentSaysWhoIsAtFault: a problem of this computer, or an answer that makes no
+// sense, is not blamed on the network. Both are tried again.
+func TestEnrollmentSaysWhoIsAtFault(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		w.start()
+		w.machine.SetMachineID("")
+		w.request(w.server.Link(w.server.Token(agenttest.TokenOptions{})))
+		says := func(text string) {
+			w.t.Helper()
+			w.wait(2*time.Minute, text, func(s ipc.Status) bool { return s.Enrolling && strings.Contains(s.EnrollError, text) })
+		}
+		says("This computer does not tell its identity")
+		w.server.SetIntercept(func(rw http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			rw.Header().Set("Content-Type", "application/json")
+			_, _ = rw.Write([]byte("[]"))
+		})
+		w.machine.SetMachineID("this-machine")
+		says("does not understand the answer of the server")
+		w.server.SetIntercept(nil)
+		w.until(5*time.Minute, ipc.StateProtected)
+	})
+}
+
 // TestLostEnrollReply: the server has enrolled the machine and the reply is lost. The
 // token is used up for everybody else, but the agent finds out that it was itself.
 func TestLostEnrollReply(t *testing.T) {

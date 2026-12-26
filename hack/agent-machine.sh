@@ -122,8 +122,10 @@ up() {
 		docker run -d --name "$name" --label kudurru.agent.machine=container --privileged --cgroupns=private \
 			--tmpfs /run --tmpfs /run/lock "$image" >/dev/null
 		if ready "$name" 30; then
-			# Docker mounts a file there; the test wants what an installation has.
-			docker exec "$name" sh -c 'umount /etc/resolv.conf && ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf'
+			# Docker mounts a file there; the test wants what an installation has. The
+			# restart makes systemd-resolved forget the servers in that file.
+			docker exec "$name" sh -c 'umount /etc/resolv.conf && ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf &&
+				systemctl restart systemd-resolved'
 			echo container
 			return
 		fi

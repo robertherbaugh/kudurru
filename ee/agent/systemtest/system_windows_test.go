@@ -61,7 +61,8 @@ var other person
 func makePerson(w *world) {
 	w.t.Helper()
 	dir := filepath.Join(folder(w.t, windows.FOLDERID_Public), "kudurru-agent-test")
-	other = person{password: "Kx7!" + rand.Text(), public: dir}
+	// With more than 14 characters "net user" asks a question.
+	other = person{password: "Kx7!" + rand.Text()[:10], public: dir}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
@@ -395,7 +396,10 @@ func TestWindows(t *testing.T) {
 	part := func(name string, f func(t *testing.T)) {
 		step(t, name, func(sub *testing.T) {
 			w.t = sub
-			defer func() { w.t = t }()
+			defer func() {
+				w.explain(state)
+				w.t = t
+			}()
 			f(sub)
 		})
 	}
@@ -754,7 +758,10 @@ func TestWindowsInstaller(t *testing.T) {
 	part := func(name string, f func(t *testing.T)) {
 		step(t, name, func(sub *testing.T) {
 			w.t = sub
-			defer func() { w.t = t }()
+			defer func() {
+				w.explain(state)
+				w.t = t
+			}()
 			f(sub)
 		})
 	}

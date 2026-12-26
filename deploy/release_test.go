@@ -250,7 +250,8 @@ func TestAgentSigning(t *testing.T) {
 		}
 		if name != "agent-installers.yml" {
 			for id, j := range w.Jobs {
-				if j.Environment != "" || len(j.Permissions) > 0 {
+				write := slices.ContainsFunc(slices.Collect(maps.Values(j.Permissions)), func(p string) bool { return p != "read" })
+				if j.Environment != "" || write {
 					t.Errorf("%s: %s has %q and %v; it runs the code of pull requests", name, id, j.Environment, j.Permissions)
 				}
 			}

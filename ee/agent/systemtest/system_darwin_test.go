@@ -114,7 +114,10 @@ func TestMac(t *testing.T) {
 	part := func(name string, f func(t *testing.T)) {
 		step(t, name, func(sub *testing.T) {
 			w.t = sub
-			defer func() { w.t = t }()
+			defer func() {
+				w.explain(state)
+				w.t = t
+			}()
 			f(sub)
 		})
 	}

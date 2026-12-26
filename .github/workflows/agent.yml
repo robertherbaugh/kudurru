@@ -155,6 +155,9 @@ jobs:
       run:
         shell: bash
     steps:
+      # The tests compare files of the repository, so they need them as they are.
+      - name: Keep the line ends
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -170,6 +173,7 @@ jobs:
       - name: Tests
         run: go test -count=1 ./ee/agent/...
       - name: Tests of the adapter that change the system
+        if: ${{ !cancelled() }}
         env:
           KUDURRU_AGENT_SYSTEM_TESTS: "1"
         run: go test -count=1 -v -p 1 -timeout 20m ./ee/agent/platform/oswin ./ee/agent/ipc ./ee/agent/store ./ee/agent/cmd/...
@@ -208,6 +212,7 @@ jobs:
       - name: Tests
         run: go test -count=1 ./ee/agent/...
       - name: System test
+        if: ${{ !cancelled() }}
         run: |
           go build -o "$RUNNER_TEMP/kudurru-agent" ./ee/agent/cmd/kudurru-agent
           go test -c -o "$RUNNER_TEMP/system.test" ./ee/agent/systemtest

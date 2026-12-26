@@ -93,6 +93,20 @@ func newServer(t *testing.T) *agenttest.Server {
 // link is an enrollment link for one device after the other.
 func link(s *agenttest.Server) string { return s.Link(s.Token(agenttest.TokenOptions{MaxUses: 100})) }
 
+// explain shows the log of the service after a failure. It names no secret, and the ones
+// of this test end with it.
+func (w *world) explain(state string) {
+	if !w.t.Failed() {
+		return
+	}
+	b, err := os.ReadFile(filepath.Join(state, "logs", "agent.log")) //nolint:gosec // G304: a fixed place
+	if err != nil {
+		w.t.Logf("the service has no log: %v", err)
+		return
+	}
+	w.t.Logf("the end of the service's log:\n%s", b[max(0, len(b)-32<<10):])
+}
+
 type result struct {
 	out  string
 	code int

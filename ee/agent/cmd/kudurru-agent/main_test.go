@@ -514,7 +514,7 @@ func TestUnsupported(t *testing.T) {
 	if err := m.serve(t.Context(), func(func(context.Context) error) {}); !errors.Is(err, platform.ErrNotSupported) {
 		t.Errorf("run: %v", err)
 	}
-	if _, err := m.Install(t.Context(), cli.InstallOptions{}); !errors.Is(err, platform.ErrNotSupported) {
+	if _, err := m.Install(t.Context(), cli.InstallOptions{AllowServer: true}); !errors.Is(err, platform.ErrNotSupported) {
 		t.Errorf("install: %v", err)
 	}
 }

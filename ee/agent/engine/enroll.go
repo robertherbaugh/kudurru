@@ -27,6 +27,9 @@ const (
 	spreadTime = time.Minute
 )
 
+// errMachine is joined to the error of a system that does not tell its identity.
+var errMachine = errors.New("this computer has no identity")
+
 // errTokenNew is joined to the answer of a server that does not know a link which may be
 // only a few seconds old.
 var errTokenNew = errors.New("the server does not know the link yet")
@@ -233,6 +236,10 @@ func (a *Agent) later(p store.Pending, err error) (time.Duration, bool) {
 func enrollSentence(err error) string {
 	e := (*apiError)(nil)
 	switch {
+	case errors.Is(err, errMachine):
+		return "This computer does not tell its identity, which an enrollment needs. It is tried again."
+	case errors.Is(err, errReply):
+		return "This agent does not understand the answer of the server. It is tried again."
 	case errors.Is(err, errTokenNew):
 		return "The server does not know this link yet. It is tried again."
 	case errors.Is(err, errAgentOld):
@@ -349,8 +356,7 @@ func final(err error) bool {
 func (a *Agent) enrollNew(ctx context.Context, p store.Pending) (time.Duration, bool) {
 	machine, err := a.os.MachineID()
 	if err != nil {
-		a.log.Error("the machine has no ID", "error", err)
-		return a.later(p, err)
+		return a.later(p, errors.Join(errMachine, err))
 	}
 	body := deviceproto.EnrollRequest{
 		Activation: deviceproto.ActivationToken,
@@ -490,7 +496,7 @@ func (a *Agent) poll(ctx context.Context, p store.Pending) (time.Duration, bool)
 func (a *Agent) complete(ctx context.Context, p store.Pending, c *deviceproto.Config) (time.Duration, bool) {
 	machine, err := a.os.MachineID()
 	if err != nil {
-		return a.later(p, err)
+		return a.later(p, errors.Join(errMachine, err))
 	}
 	bundle := p.Bundle
 	bundle.Token, bundle.Credential, bundle.ExpiresAt = "", "", 0

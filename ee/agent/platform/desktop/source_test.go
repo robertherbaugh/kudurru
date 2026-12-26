@@ -27,7 +27,9 @@ func TestSource(t *testing.T) {
 		if err != nil || len(found) == 0 {
 			t.Fatalf("%s: %v", pattern, err)
 		}
-		paths = append(paths, found...)
+		for _, f := range found {
+			paths = append(paths, filepath.ToSlash(f))
+		}
 	}
 	dlls, macs := 0, 0
 	for _, path := range paths {

@@ -141,9 +141,10 @@ func control(c syscall.RawConn, f func(windows.Handle) error) error {
 
 // Dial sends through one interface, whatever the routes say. Nothing else is needed to
 // get past the agent's own steering: that concerns names, and this takes an address.
+// Loopback, where another resolver of this machine may be, is on none of the interfaces.
 func (s *system) Dial(ctx context.Context, link int, network string, to netip.AddrPort) (net.Conn, error) {
 	d := net.Dialer{}
-	if link != 0 {
+	if link != 0 && !to.Addr().IsLoopback() {
 		d.Control = func(network, _ string, c syscall.RawConn) error {
 			return control(c, func(h windows.Handle) error {
 				const unicastIF = 31                 // IP_UNICAST_IF and IPV6_UNICAST_IF

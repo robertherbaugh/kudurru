@@ -257,10 +257,10 @@ func (s *system) Listen(ctx context.Context, at netip.AddrPort) (net.PacketConn,
 	return pc, l, err
 }
 
-// Dial sends through one interface, whatever the routes say.
+// Dial sends through one interface, whatever the routes say. Loopback is on none of them.
 func (s *system) Dial(ctx context.Context, link int, network string, to netip.AddrPort) (net.Conn, error) {
 	d := net.Dialer{}
-	if link != 0 {
+	if link != 0 && !to.Addr().IsLoopback() {
 		d.Control = func(network, _ string, c syscall.RawConn) error {
 			var inner error
 			err := c.Control(func(fd uintptr) {

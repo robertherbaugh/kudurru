@@ -150,7 +150,8 @@ func (m *Machine) SetNetwork(n platform.Network) {
 	m.emit(platform.EventNetwork)
 }
 
-// SetMachineID makes the machine a copy: the same disk in another computer.
+// SetMachineID makes the machine a copy: the same disk in another computer. Without an
+// ID it is a system that does not tell it.
 func (m *Machine) SetMachineID(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -508,6 +509,9 @@ func (o *OS) Open(sealed []byte) ([]byte, error) {
 func (o *OS) MachineID() (string, error) {
 	o.m.mu.Lock()
 	defer o.m.mu.Unlock()
+	if o.m.id == "" {
+		return "", errors.New("this machine does not tell its identity")
+	}
 	return o.m.id, nil
 }
 
