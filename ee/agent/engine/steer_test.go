@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -153,6 +154,44 @@ func TestBypassed(t *testing.T) {
 			t.Fatalf("findings = %+v", r.Findings)
 		}
 		w.machine.Hijack("")
+		w.until(2*time.Minute, ipc.StateProtected)
+	})
+}
+
+// refusing is a system where somebody else's setting keeps the agent from steering, although
+// some queries still arrive: the system has not noticed the new setting everywhere yet.
+type refusing struct {
+	platform.OS
+	on atomic.Bool
+}
+
+func (r *refusing) Steer(ctx context.Context, t platform.Target) error {
+	if r.on.Load() {
+		return errors.New("a rule of another program sends every name elsewhere")
+	}
+	return r.OS.Steer(ctx, t)
+}
+
+// TestRefusedSteering: the state keeps the name of the program that is in the way, also
+// after a probe that arrived at the agent all the same.
+func TestRefusedSteering(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		r := &refusing{}
+		w.wrap = func(o platform.OS) platform.OS { r.OS = o; return r }
+		w.start()
+		w.enroll()
+		r.on.Store(true)
+		w.machine.SetFindings(platform.Finding{Code: platform.FindingNRPTForeignCatchall, Severity: platform.SeverityError, Program: "Corporate DNS"})
+		w.machine.Change(fake.SettingDomains, "corp.example") // a look at the settings
+		w.until(10*time.Minute, ipc.StateBypassed)
+		for range 20 {
+			time.Sleep(10 * time.Second)
+			if s := w.wait(time.Second, "a status", func(ipc.Status) bool { return true }); s.State != ipc.StateBypassed || s.Message != "Another program (Corporate DNS) handles DNS." {
+				t.Fatalf("status = %+v", s)
+			}
+		}
+		r.on.Store(false)
+		w.machine.SetFindings()
 		w.until(2*time.Minute, ipc.StateProtected)
 	})
 }

@@ -283,7 +283,12 @@ func (a *Agent) prove(ctx context.Context) {
 			return
 		}
 		if a.arrives(ctx) {
-			a.change(func() { a.proven, a.bypassed, a.bypassWhy, a.owner = true, false, "", "" })
+			a.change(func() {
+				a.proven, a.bypassed = true, false
+				if a.steerErr == nil { // else steer knows who is in the way, and that has not changed
+					a.bypassWhy, a.owner = "", ""
+				}
+			})
 			return
 		}
 		if try == 1 {
