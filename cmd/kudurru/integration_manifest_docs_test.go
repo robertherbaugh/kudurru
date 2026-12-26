@@ -10,9 +10,10 @@ import (
 
 // Every reason for which the Kubernetes host refuses an Integration has its
 // own row in capabilities.md, and that row names the refused field. The store
-// table in integrations.md marks the same field as refused.
+// table in integrations.md marks the same field as refused. The fields without
+// effect are in one line of integrations-unifi.md.
 func TestKubernetesIntegrationLimitsDocumented(t *testing.T) {
-	// rows returns the table rows of one page that satisfy keep.
+	// rows returns the lines of one page that satisfy keep.
 	rows := func(path string, keep func(row string) bool) []string {
 		t.Helper()
 		page, err := os.ReadFile("../../docs/deploy/" + path) //nolint:gosec // G304: both paths are test constants.
@@ -21,7 +22,7 @@ func TestKubernetesIntegrationLimitsDocumented(t *testing.T) {
 		}
 		var out []string
 		for line := range strings.Lines(string(page)) {
-			if line = strings.TrimSpace(line); strings.HasPrefix(line, "|") && keep(line) {
+			if line = strings.TrimSpace(line); keep(line) {
 				out = append(out, line)
 			}
 		}
@@ -39,6 +40,9 @@ func TestKubernetesIntegrationLimitsDocumented(t *testing.T) {
 	}
 	refused := strings.Join(rows("integrations.md", func(row string) bool {
 		return strings.HasSuffix(row, "| Refused |")
+	}), "\n")
+	inert := strings.Join(rows("integrations-unifi.md", func(line string) bool {
+		return strings.Contains(line, "have no effect there")
 	}), "\n")
 	requireReason := func(reason string) string {
 		t.Helper()
@@ -63,6 +67,12 @@ func TestKubernetesIntegrationLimitsDocumented(t *testing.T) {
 			limits++
 			if row := requireReason(limit.Reason); row != "" && !names(row, limit.Field) {
 				t.Errorf("the capabilities.md row for %q does not name the refused field %q", limit.Reason, limit.Field)
+			}
+			if limit.Effect == "inert" {
+				if !names(inert, strings.TrimPrefix(limit.Field, "spec.unifi.push.")) {
+					t.Errorf("integrations-unifi.md does not say that %q has no effect on Kubernetes", limit.Field)
+				}
+				continue
 			}
 			if !names(refused, limit.Field) {
 				t.Errorf("no integrations.md row marks the field %q as refused on Kubernetes", limit.Field)

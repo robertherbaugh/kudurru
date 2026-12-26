@@ -14,6 +14,7 @@ Do not use it in production.
 - For local names, create a primary zone, for example `home`. It must accept record sets from the namespace of the integration.
 
 On Kubernetes, only client groups and client names are available. Local records and all writes are refused.
+The settings that only the writes use have no effect there: `dnsServers`, `networks`, and the filters of `mirrorRecords`.
 kudurru stores the names, addresses and MAC addresses in Secrets in its namespace. Limit who can read them.
 
 ## Read clients
