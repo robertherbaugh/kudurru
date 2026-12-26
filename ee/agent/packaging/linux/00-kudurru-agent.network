@@ -1,0 +1,7 @@
+# The link of the Kudurru Agent belongs to the agent. Without this, a .network file for
+# every link would make systemd-networkd refuse the DNS settings of the agent.
+[Match]
+Name=kudurru0
+
+[Link]
+Unmanaged=yes

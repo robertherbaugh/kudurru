@@ -42,6 +42,12 @@ const ProxyTLVSecret = 0xE0
 // honors it only next to a valid ProxyTLVSecret from a trusted peer.
 const ProxyTLVClientID = 0xE1
 
+// ProxyTLVDevice is the PROXYv2 TLV type carrying a device credential in its
+// header form, 60 bytes of ASCII exactly as the device sent it
+// (dev-docs/device-agent.md 5.13; internal/dnsserver/proxyproto.TLVTypeDevice).
+// kudurru honors it only next to a valid ProxyTLVSecret from a trusted peer.
+const ProxyTLVDevice = 0xE2
+
 // Pool names rendered into every dnsdist configuration.
 const (
 	PoolResolver      = "resolver"
@@ -255,6 +261,28 @@ type ClientIDs struct {
 // Enabled reports whether the edge derives any client ID.
 func (c ClientIDs) Enabled() bool { return c.Domain != "" || c.Paths }
 
+// DeviceMode says what the DoH and DoH3 frontends do with device credentials
+// (dev-docs/device-agent.md 5.6 and 5.13). The zero value is off.
+type DeviceMode string
+
+// The values of DeviceMode, the same as those of the setting edge.devices.
+const (
+	// DevicesOff looks at no Authorization header.
+	DevicesOff DeviceMode = "off"
+	// DevicesAllow forwards a well-formed credential of the Authorization header
+	// in TLV ProxyTLVDevice, answers a malformed one with HTTP 403 and serves
+	// everybody else as before. A device-shaped path component travels as a client
+	// ID in TLV ProxyTLVClientID; the backend recognizes it by its shape.
+	DevicesAllow DeviceMode = "allow"
+	// DevicesOnly also answers a request without any credential with HTTP 403.
+	// The other frontends (Do53, DoT, DoQ) are not affected.
+	DevicesOnly DeviceMode = "only"
+)
+
+// Enabled reports whether the edge forwards device credentials. A query with a
+// credential never uses the packet cache of the edge.
+func (m DeviceMode) Enabled() bool { return m == DevicesAllow || m == DevicesOnly }
+
 // EBPF is the opt-in kernel socket filter DynBlocks drops are pushed into.
 type EBPF struct {
 	Enabled                                   bool
@@ -289,6 +317,10 @@ type Topology struct {
 	// ClientIDs propagates DoT/DoQ server-name and DoH/DoH3 path client IDs
 	// to the backends (D389). It needs ProxyProtocolSecret.
 	ClientIDs ClientIDs
+	// Devices is the handling of device credentials on every DoH and DoH3
+	// frontend. A mode other than off needs ProxyProtocolSecret and at least one
+	// such frontend. With off the rendered files are the same as without this field.
+	Devices DeviceMode
 }
 
 // Dnstap is the dnstap output of an edge (D372): dnsdist logs every answer
@@ -622,6 +654,19 @@ func (t *Topology) Validate() error {
 				}
 			}
 		}
+	}
+	switch t.Devices {
+	case "", DevicesOff:
+	case DevicesAllow, DevicesOnly:
+		// Without the shared secret kudurru drops the TLV, and the device with it.
+		if t.ProxyProtocolSecret == "" {
+			add("devices need the proxy protocol secret: kudurru accepts a credential only from an edge that proves itself")
+		}
+		if !slices.ContainsFunc(t.Binds, func(b Bind) bool { return b.Protocol == DoH || b.Protocol == DoH3 }) {
+			add("devices need a DoH or DoH3 frontend: no other protocol carries a credential")
+		}
+	default:
+		add("devices: unknown mode %q (want off, allow or only)", t.Devices)
 	}
 	if d := t.Dnstap; d != nil {
 		if _, _, err := d.Transport(); err != nil {

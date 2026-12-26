@@ -28,6 +28,7 @@ import { accountManagerReason, FLOOR_LIMIT_TEXT, groupsError, passwordErrors, su
 import { ErrorBanner, useNotify } from '../Feedback';
 import { cleanList, StringListField } from '../fields/StringListField';
 import { TextField } from '../fields/TextField';
+import { OwnerDevicesNote } from '../devices/OwnerDevicesNote';
 import { FormDialog } from '../FormDialog';
 import { Panel } from '../layout/Page';
 import { RecoverAuthenticatorButton } from './Authenticators';
@@ -258,6 +259,7 @@ function DisableUserDialog({ user, enable, self, onClose }: { user: IamUser; ena
         <>
           <Text as="p">The account can no longer sign in. Its sessions end and its API tokens are deleted in the same commit; enabling it later restores none of them.</Text>
           <Banner status="warning" title="Permanent revocation record" description={`${FLOOR_LIMIT_TEXT}${self ? ` ${SELF_TEXT}` : ''}`} />
+          <OwnerDevicesNote owner={user.name} />
         </>
       )}
       {cmd.outcome}

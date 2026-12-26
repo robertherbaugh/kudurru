@@ -1,6 +1,8 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { setDeviceState } from '../mocks/devices';
+import { mockDB } from '../mocks/handlers';
 import { renderWithApp } from '../test/utils';
 import { Shell } from './Shell';
 
@@ -29,6 +31,12 @@ describe('Shell navigation', () => {
     const queries = within(nav).getByRole('link', { name: 'Query log' });
     expect(queries).toHaveTextContent('');
     expect(queries).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('shows how many devices wait for approval beside Devices', async () => {
+    setDeviceState(mockDB(), 'fleet');
+    const nav = await renderShell();
+    expect(await within(nav).findByTestId('devices-badge')).toHaveAccessibleName('1 device waits for approval');
   });
 
   it('reveals the collapsed nav on hover and lets the user pin it open', async () => {

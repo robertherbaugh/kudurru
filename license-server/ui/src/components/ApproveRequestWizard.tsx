@@ -22,15 +22,17 @@ import { VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useRef, useState } from 'react';
 import type { ApproveBody, LicenseRequest } from '@shared/api';
-import { ALL_FEATURES_LABEL, PERSONAL_MAX_NODES, PERSONAL_TERM_DAYS, planLabel } from '@shared/catalog';
+import { ALL_FEATURES_LABEL, devicesInWords, PERSONAL_MAX_NODES, PERSONAL_TERM_DAYS, planLabel } from '@shared/catalog';
 import { addDays, graceEndsOn, maxExpiresOn, todayUtc, type ExpiresOn } from '@shared/dates';
 import { firstField, useFieldErrors } from '../api/fieldErrors';
 import { useCatalog, useRouteMutation } from '../api/hooks';
 import { utcDateTime, utcDay } from '../lib/dates';
 import { defaultExpiry, renewalBase, termBounds, termPresets } from '../lib/terms';
 import { nameError } from '../lib/validate';
+import { PERSONAL_COVERS } from '../lib/words';
 import { useNotify } from '../ui/components/Feedback';
 import { ReviewRow, Wizard, WizardDialog, type WizardStep } from '../ui/components/Wizard';
+import { DEVICES_LABEL } from './DevicesField';
 import { WizardNavHandle, type WizardNav } from './WizardNavHandle';
 import { ChoiceCards } from '../ui/fields/ChoiceCards';
 import { CustomerField, type CustomerChoice } from '../ui/fields/CustomerField';
@@ -153,7 +155,7 @@ function ApproveWizard({ request: r, onClose }: { request: LicenseRequest; onClo
     {
       id: 'key',
       label: 'Key',
-      description: renews ? `A renewal of ${renews.licenseId}: ${PERSONAL_MAX_NODES} nodes, all features available to Personal.` : `A personal key: ${PERSONAL_MAX_NODES} nodes, all features available to Personal.`,
+      description: `${renews ? `A renewal of ${renews.licenseId}` : 'A personal key'}: ${PERSONAL_COVERS}, all features available to Personal.`,
       content: (
         <VStack gap={4}>
           {renews ? (
@@ -216,6 +218,7 @@ function ApproveWizard({ request: r, onClose }: { request: LicenseRequest; onClo
             )}
             <MetadataListItem label="Plan">{planLabel('personal')}</MetadataListItem>
             <MetadataListItem label="Nodes">{PERSONAL_MAX_NODES}</MetadataListItem>
+            <MetadataListItem label={DEVICES_LABEL}>{devicesInWords({ plan: 'personal', devices: null, features: null })}</MetadataListItem>
             <MetadataListItem label="Features">{ALL_FEATURES_LABEL}</MetadataListItem>
             <ReviewRow label="Expires (UTC)" step="key" what="expiry">
               {utcDay(expiresOn)}

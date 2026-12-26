@@ -1,7 +1,10 @@
 # Checks the kudurru.io website (website/) on every change that can affect it:
 # typecheck, the tests (pages, links, CSP, _headers), the build and
-# `wrangler deploy --dry-run`. Cloudflare Workers Builds deploys the site
-# from GitHub itself; this workflow holds no Cloudflare credentials.
+# `wrangler deploy --dry-run`. The tests also read the documents about
+# licensing and managed devices (no amount beside the word) and
+# internal/license/license.go (the free number of them). Cloudflare Workers
+# Builds deploys the site from GitHub itself; this workflow holds no
+# Cloudflare credentials.
 # website/README.md, "Deploying".
 name: website
 on:
@@ -11,9 +14,17 @@ on:
       - website/**
       - branding/**
       - docs/guide/images/**
+      - docs/enterprise.md
+      - docs/architecture/licensing.md
+      - docs/architecture/device*
+      - docs/deploy/device*
+      - docs/guide/admin/13-license.md
+      - docs/guide/devices/**
+      - dev-docs/device-agent*
       - VERSION
       - LICENSE
       - LICENSING.md
+      - internal/license/license.go
       - COMMERCIAL_LICENSE_AGREEMENT.md
       - .github/workflows/website.yml
   pull_request:
@@ -21,9 +32,17 @@ on:
       - website/**
       - branding/**
       - docs/guide/images/**
+      - docs/enterprise.md
+      - docs/architecture/licensing.md
+      - docs/architecture/device*
+      - docs/deploy/device*
+      - docs/guide/admin/13-license.md
+      - docs/guide/devices/**
+      - dev-docs/device-agent*
       - VERSION
       - LICENSE
       - LICENSING.md
+      - internal/license/license.go
       - COMMERCIAL_LICENSE_AGREEMENT.md
       - .github/workflows/website.yml
 permissions:

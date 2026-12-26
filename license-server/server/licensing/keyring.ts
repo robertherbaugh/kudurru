@@ -8,8 +8,8 @@
 // empty or unreadable trusted dir, a bad .pub file, both key forms set, the
 // env form outside dev mode, a key without a kid, a kid that is not in the
 // trusted dir, a seed that does not derive the trusted public key, and,
-// outside dev mode, a test kid (e2e-test, server-test-*) or a known test
-// public key (the golden key, the e2e key). No key configured is not an
+// outside dev mode, a test kid (e2e-test, e2e-test-2, server-test-*) or a known
+// test public key (the golden key, the e2e keys). No key configured is not an
 // error: the server runs and issuing answers 503 (signingUnavailable).
 //
 // The seed is read into a buffer, decoded without making a string of it,
@@ -24,15 +24,17 @@ import type { Logger } from '../log';
 import { cleanToken, importPublicKey, importSigningKey, signCompact } from './jws';
 import { signingReady, signingUnavailable, type Claims, type Keyring, type Signer, type SigningState } from './types';
 
-/** The kid of the e2e fixture key (internal/license/testkey.go), trusted only by -tags licensetest builds. */
-export const E2E_TEST_KID = 'e2e-test';
+/** The kids of the e2e fixture keys (internal/license/testkey.go), trusted only by -tags licensetest builds. */
+export const E2E_TEST_KIDS: ReadonlySet<string> = new Set(['e2e-test', 'e2e-test-2']);
 
-/** Public keys no production signer may have: the golden test key (server/test/golden) and the e2e fixture key. */
+/** Public keys no production signer may have: the golden test key (server/test/golden) and the e2e fixture keys. */
 export const TEST_PUBLIC_KEYS: ReadonlySet<string> = new Set([
   // server/test/golden/golden.json publicKey (kid server-test-1): its seed is public.
   '3M2ooVUquWRsKteU3aWtQJkw2PnBXM4FAp08cGXtCsA=',
   // internal/license/testkey.go (kid e2e-test).
   'RbzaQR8cNwJyeKs5uS9TJ7+iUQ0Flu1yge2RgHQlWjs=',
+  // internal/license/testkey.go (kid e2e-test-2, the fixture key with a device number).
+  'U4zIMjYUZxXpE/hVbH7K+rohQ2fo+l8AajHDJVlVm4g=',
 ]);
 
 /** The kids of production signing keys (docs/architecture/licensing.md: kudurru-YYYY-N). */
@@ -40,7 +42,7 @@ const PRODUCTION_KID = /^kudurru-\d{4}-\d+$/;
 
 /** Whether a kid names a test key (refused outside dev mode). */
 export function isTestKid(kid: string): boolean {
-  return kid === E2E_TEST_KID || kid.startsWith('server-test-');
+  return E2E_TEST_KIDS.has(kid) || kid.startsWith('server-test-');
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

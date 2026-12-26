@@ -55,7 +55,7 @@ COPY --from=caps /out/run/ /run/
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/ko-app
 USER 65532:65532
 VOLUME ["/var/lib/kudurru"]
-EXPOSE 53/udp 53/tcp 853/tcp 853/udp 443/tcp 443/udp 8080/tcp 8081/tcp 8082/tcp 9153/tcp
+EXPOSE 53/udp 53/tcp 853/tcp 853/udp 443/tcp 443/udp 8080/tcp 8081/tcp 8082/tcp 8443/tcp 8443/udp 9153/tcp
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=5 CMD ["kudurru", "health", "--ready"]
 ENTRYPOINT ["/ko-app/kudurru"]
 CMD ["serve"]

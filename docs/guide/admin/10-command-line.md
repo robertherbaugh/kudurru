@@ -23,6 +23,9 @@ In Docker, run a host command with `docker exec`:
 docker exec kudurru kudurru health --ready
 ```
 
+You can use the client commands in the container too.
+[Before the commands](../../deploy/devices.md#before-the-commands) shows how to sign in there.
+
 ## Connect to a server
 
 A *context* holds the address of a server and a token. Use `login` to make
@@ -285,6 +288,7 @@ procedure.
 | Command | Use | Procedure |
 |---|---|---|
 | `kudurru cluster` | Show the cluster state. Make and change a cluster of SQLite nodes. | [Enrolled SQLite cluster](../../deploy/sqlite-cluster.md) |
+| `kudurru devices` | Make links for laptops. Show, approve, move, disable and revoke managed devices. | [Managed devices](../../deploy/devices.md) |
 | `kudurru iam rolebindings` | Make, change and delete role bindings on SQLite | [Reviewed RoleBinding commands](../../deploy/rolebindings.md) |
 | `kudurru iam external-users` | Disable, enable and sign out accounts from single sign-on | [External accounts](../dashboard/access.md#external-accounts) |
 | `kudurru iam migrate` | Move the identity data of a Kubernetes installation to version 0.2 | [Kubernetes IAM upgrade](../../deploy/iam-upgrade.md) |

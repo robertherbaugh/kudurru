@@ -508,3 +508,64 @@ func TestCommandTSIGSubjectOnlyInVersionOne(t *testing.T) {
 		}
 	}
 }
+
+// A device subject (dev-docs/device-agent.md 8.5) follows the same rules.
+func TestCommandDeviceSubjectOnlyInVersionOne(t *testing.T) {
+	s := openStore(t, replication.Primary)
+	device := func() Command {
+		c := commandFor(s, "device-subject")
+		c.Subject = SubjectRef{Kind: SubjectDevice, ID: "k7q2mfa5xw3c", Provider: "devices", CredentialKind: CredentialDevice, CredentialID: "k7q2mfa5xw3c", IssuedAt: c.IssuedAt} //nolint:gosec // G101: a made-up ID
+		return c
+	}
+	if err := device().validate(time.Now(), DefaultCommandLifetime); err != nil {
+		t.Fatal("a whole version-1 device subject was refused", err)
+	}
+	proof, err := NewCredentialProof(servingauth.Credential{Kind: servingauth.APIToken, Value: "kdr_abcdefghijklmnopqrstuvwxyz0123456789"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*Command){
+		"version 2":          func(c *Command) { c.Version, c.Credential = 2, proof },
+		"user kind":          func(c *Command) { c.Subject.Kind = auth.KindUser },
+		"session credential": func(c *Command) { c.Subject.CredentialKind = "session" },
+		"TSIG kind":          func(c *Command) { c.Subject.Kind = SubjectTSIGKey },
+		"TSIG credential":    func(c *Command) { c.Subject.CredentialKind = CredentialTSIG },
+		"no ID":              func(c *Command) { c.Subject.ID = "" },
+	} {
+		c := device()
+		mutate(&c)
+		if err := c.validate(time.Now(), DefaultCommandLifetime); err == nil {
+			t.Fatal("a partial or version-2 device subject was accepted", name)
+		}
+	}
+}
+
+// unchangedDomain writes nothing and says so.
+type unchangedDomain struct{ calls atomic.Int64 }
+
+func (d *unchangedDomain) Authorize(ctx context.Context, _ CommandTx, _ Command) (context.Context, error) {
+	return ctx, nil
+}
+
+func (d *unchangedDomain) Execute(context.Context, CommandTx, Command) (Outcome, error) {
+	d.calls.Add(1)
+	return Outcome{Status: 200, Body: json.RawMessage(`{"same":true}`), Unchanged: true}, nil
+}
+
+// A refused or repeated request of a device must not make every node prepare a new
+// serving image, so its result is not retained.
+func TestUnchangedOutcomeChangesNothing(t *testing.T) {
+	s := openStore(t, replication.Primary)
+	before := imageOf(t, s)
+	d := &unchangedDomain{}
+	service := &CommandService{Backend: SQLiteAtomic{Store: s}, Domain: d}
+	for range 2 {
+		out, err := service.Execute(t.Context(), commandFor(s, "unchanged"))
+		if err != nil || string(out.Body) != `{"same":true}` {
+			t.Fatal(out, err)
+		}
+	}
+	if after := imageOf(t, s); d.calls.Load() != 2 || after.Revision != before.Revision || len(after.Payload.Dedup) != 0 {
+		t.Fatalf("%d executions, revision %d to %d, %d retained results", d.calls.Load(), before.Revision, after.Revision, len(after.Payload.Dedup))
+	}
+}

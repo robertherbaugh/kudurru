@@ -33,6 +33,7 @@ disagree, these pages follow the code and say so.
 | [Background integrations](integrations.md) | the `Integration` object, the provider host, Cloudflare publication, UniFi inventory, Tier-B webhooks and the read-only DNSEndpoint source |
 | [Deployment shapes](deployment.md) | one container, Kubernetes, compose HA with dnsdist and keepalived, and what happens when something fails |
 | [Access: sign-in, tokens and RBAC](access.md) | principals, the authentication chain, OIDC sign-in, authorization, the node-to-node plane |
+| [Managed devices and the Kudurru Agent](devices.md) | laptops that keep their DNS policy on every network: enrollment, the credential, the devices listener, who writes, and what the agent does when the server is away |
 | [Licensing and license keys](licensing.md) | how a key is verified offline, what each state changes, and the one promise: DNS never depends on a key |
 | [Observability](observability.md) | the query log pipeline, metrics, health probes and audit |
 | [Stopped-source rollups](central-stopped-source-rollups.md) | how the central database owns rollups per source and recovers a stopped source |
@@ -70,6 +71,7 @@ flowchart LR
         xfr["secondary and stub managers,<br/>RPZ feed manager"]
         api["api + dashboard :8080"]
         ops["health :8081, metrics :9153"]
+        dev["devices listener :8443 (opt-in),<br/>what this node saw of each device,<br/>device registry (kube)"]
         internal["node-to-node :8082"]
         more["settings reload, objects loader (kube),<br/>query log writer, cache sweep and<br/>persist, block page, admin socket,<br/>external-dns webhook, audit shipper,<br/>query-log shipper, central database,<br/>optional DHCPv4"]
     end
@@ -79,7 +81,7 @@ flowchart LR
         notifier["NOTIFY out<br/>(kube: notifier loop,<br/>sqlite: serving writer)"]
         ol["objects loader<br/>(sqlite)"]
         lf["list fetcher<br/>(downloads)"]
-        jan["unblock janitor"]
+        jan["unblock janitor,<br/>devices janitor"]
         dl["allow/deny list sync"]
         ap["audit retention<br/>(state.db, AuditLog batches)"]
         cj["central database janitor<br/>(with database.dsn)"]
@@ -89,7 +91,9 @@ flowchart LR
 ```
 
 Some loops start only when their feature is on (the block page, the
-external-dns webhook, the query log writer, the admin socket). There is no
+external-dns webhook, the query log writer, the admin socket). The devices
+listener opens and closes with the cluster setting `devices.enabled` while the
+node runs. There is no
 `roles:` setting: every node runs the full set.
 
 With the SQLite store the election follows durable write authority
@@ -112,6 +116,7 @@ SQLite, so an enrolled follower never applies its local files.
 | 8080 | REST API `/api/v1` and the dashboard | browsers, the CLI, automation |
 | 8081 | `/healthz/*`, `/lameduck` (no auth) | probes, `kudurru health`, `kudurru lameduck` |
 | 8082 | node-to-node API (always TLS + token) | other replicas, edge supervisors |
+| 8443 tcp (udp with `http3`), opt-in | devices listener: DNS over HTTPS and the agent API, for [managed devices](devices.md) only | the Kudurru Agent, also from the Internet |
 | 9153 | `/metrics` | Prometheus |
 | 80 (443) | block page (when enabled) | browsers sent there by a block answer |
 | 127.0.0.1:8888 | external-dns webhook (when enabled) | external-dns |
@@ -156,6 +161,8 @@ the error key is shown where it is specific to the feature.
 | RoleBinding write API | reviewed create, replace and delete | 503 `unavailable`; bindings are CRDs, and their revocation floors persist in the `kudurru-grant-floors` Secret |
 | Local user create and password reset API | mounted | 503 `user_management_unavailable` |
 | External account administration | mounted | 503 `external_users_unavailable` |
+| [Managed devices](devices.md#who-writes) | enrollment through every node (a follower forwards it), administration on the primary; commands of many machines share a transaction; static twins read `Device` documents from files | every replica writes the Secrets itself and serves them from a copy in memory that is also saved in `local.db` |
+| License key from the dashboard (`PUT /license`) | stored in the data directory of the node; not on static nodes | 501; set `license.key` or `license.existingSecret` in the chart |
 | Enrollment, join tokens and promotion | nonstatic nodes only | 503 `unavailable`; replicas share the apiserver instead |
 
 ## Reading the diagrams

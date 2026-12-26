@@ -104,12 +104,13 @@ export default function SystemPage() {
             <Panel title="Policy">
               <MetadataList>
                 <MetadataListItem label="Personal key">
-                  {s.policy.personalMaxNodes} nodes, {s.policy.personalTermDays} days, renewable {s.policy.renewWindowDays} days ahead
+                  {s.policy.personalMaxNodes} nodes, {s.policy.personalDevices} managed devices, {s.policy.personalTermDays} days, renewable {s.policy.renewWindowDays} days ahead
                 </MetadataListItem>
                 <MetadataListItem label="Trial">at most {s.policy.trialMaxDays} days</MetadataListItem>
                 <MetadataListItem label="Business term proposed">{s.policy.businessDefaultTermDays} days</MetadataListItem>
                 <MetadataListItem label="Longest term">{formatExact(s.policy.maxTermDays)} days</MetadataListItem>
                 <MetadataListItem label="Most nodes">{formatExact(s.policy.maxNodes)}</MetadataListItem>
+                <MetadataListItem label="Most managed devices">{formatExact(s.policy.maxDevices)}</MetadataListItem>
                 <MetadataListItem label="Grace on nodes">{s.policy.graceDays} days</MetadataListItem>
                 <MetadataListItem label="Expiry warning">{s.policy.expiryWarningDays} days</MetadataListItem>
                 <MetadataListItem label="Confirmation link">{s.policy.confirmTtlHours} hours</MetadataListItem>

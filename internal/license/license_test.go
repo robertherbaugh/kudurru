@@ -250,8 +250,9 @@ func TestFeatureList(t *testing.T) {
 	if !m.Allows(FeatureOIDC) || m.Allows(FeatureEdge) {
 		t.Errorf("features = %v", m.Status().Features)
 	}
-	// An empty Enterprise list grants every feature this build knows.
-	if err := m.Set(f.key(t, func(c *Claims) { c.Plan = PlanEnterprise }), "test"); err != nil {
+	// An empty Enterprise list grants every feature this build knows; devices also
+	// need a number.
+	if err := m.Set(f.key(t, func(c *Claims) { c.Plan, c.Devices = PlanEnterprise, 1 }), "test"); err != nil {
 		t.Fatal(err)
 	}
 	for _, ft := range Features() {
@@ -328,6 +329,9 @@ func TestUnrestricted(t *testing.T) {
 	if err := m.CheckNodes(1000); err != nil {
 		t.Error(err)
 	}
+	if err := m.Status().CheckDevices(100000); err != nil {
+		t.Error(err)
+	}
 	for _, f := range Features() {
 		if err := m.Require(f); err != nil {
 			t.Error(err)
@@ -341,8 +345,16 @@ func TestCollector(t *testing.T) {
 	if err := m.Set(f.key(t, nil), "test"); err != nil {
 		t.Fatal(err)
 	}
-	if n := testutil.CollectAndCount(NewCollector(m)); n != 3 {
-		t.Errorf("metrics = %d, want 3", n)
+	if n := testutil.CollectAndCount(NewCollector(m)); n != 4 {
+		t.Errorf("metrics = %d, want 4", n)
+	}
+	const want = `
+# HELP kudurru_license_device_limit Effective limit of managed devices of the license; 0 means none.
+# TYPE kudurru_license_device_limit gauge
+kudurru_license_device_limit 100
+`
+	if err := testutil.CollectAndCompare(NewCollector(m), strings.NewReader(want), "kudurru_license_device_limit"); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -371,6 +383,58 @@ func TestRunLogsAndReloads(t *testing.T) {
 	}
 }
 
+// The licensor signs a changed license under the same ID, so a customer who bought
+// more devices must see a log line for the numbers alone.
+func TestRunLogsAChangedNumber(t *testing.T) {
+	f := newFixture(t)
+	path := filepath.Join(t.TempDir(), "license.key")
+	write := func(devices int) {
+		t.Helper()
+		next := path + ".new"
+		if err := os.WriteFile(next, []byte(f.key(t, func(c *Claims) { c.Plan, c.Devices = PlanBusiness, devices })), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(next, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(40)
+	lines := make(chan string, 16)
+	log := slog.New(slog.NewTextHandler(lineWriter(lines), nil))
+	m := f.manager(t, t0)
+	ctx, cancel := contextWithCancel(t)
+	defer cancel()
+	go func() { _ = m.Run(ctx, []Source{File("file", path)}, 5*time.Millisecond, log) }()
+	next := func() string {
+		t.Helper()
+		select {
+		case l := <-lines:
+			return l
+		case <-time.After(5 * time.Second):
+			t.Fatal("no log line")
+			return ""
+		}
+	}
+	if l := next(); !strings.Contains(l, "devices=40") {
+		t.Fatalf("first line %q", l)
+	}
+	write(60)
+	if l := next(); !strings.Contains(l, "devices=60") || !strings.Contains(l, "id=lic_1") {
+		t.Fatalf("second line %q", l)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(lines) != 0 {
+		t.Fatalf("an unchanged license was logged again: %q", <-lines)
+	}
+}
+
+type lineWriter chan string
+
+func (w lineWriter) Write(b []byte) (int, error) {
+	w <- string(b)
+	return len(b), nil
+}
+
 func contextWithCancel(t *testing.T) (context.Context, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -388,14 +452,16 @@ func TestDefaultBuildTrustsNoTestKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ring["e2e-test"]; ok {
-		t.Fatal("the e2e test key is trusted by a default build")
-	}
-	raw, err := os.ReadFile("testdata/e2e-license.key")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Verify(string(raw), ring); !errors.Is(err, ErrUnknownKey) {
-		t.Fatalf("the e2e key verifies in a default build: %v", err)
+	for kid, file := range map[string]string{"e2e-test": "testdata/e2e-license.key", "e2e-test-2": "testdata/e2e-devices.key"} {
+		if _, ok := ring[kid]; ok {
+			t.Fatalf("the test key %s is trusted by a default build", kid)
+		}
+		raw, err := os.ReadFile(file) //nolint:gosec // G304: the two files above
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Verify(string(raw), ring); !errors.Is(err, ErrUnknownKey) {
+			t.Fatalf("%s verifies in a default build: %v", file, err)
+		}
 	}
 }

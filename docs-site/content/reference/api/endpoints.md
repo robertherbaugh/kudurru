@@ -118,8 +118,31 @@ them from its own copy.
 | GET | `/api/v1/edge/vip/stream` | Local observed VIP transitions (Server-Sent Events) | `edge.read` (cluster) | - |
 | GET | `/api/v1/info/messages` | Diagnosis messages (objects, policies, lists, readiness) | `settings.read` (cluster) | - |
 | GET | `/api/v1/license` | License state, node limit and licensed features of this node | `settings.read` (cluster) | - |
+| PUT | `/api/v1/license` | Store a license key on this node and use it at once | `settings.write` (cluster) | local |
 | GET | `/api/v1/nodes` | Nodes of the cluster | `cluster.read` (cluster) | - |
 | GET | `/api/v1/nodes/{name}/health` | Readiness detail of one node | `cluster.read` (cluster) | - |
+
+## devices
+
+| Method | Path | Summary | Permission | On a follower |
+|---|---|---|---|---|
+| GET | `/api/v1/devices` | Managed devices with their status | `devices.read` (cluster) | - |
+| POST | `/api/v1/devices/activation` | Enroll the device that shows this code as the signed-in user's | `devices.own` (any scope) | refused |
+| POST | `/api/v1/devices/activation/lookup` | The device that shows this code | `devices.own` (any scope) | local |
+| POST | `/api/v1/devices/batch` | Approve, disable, enable, revoke or move many devices | `devices.write` (cluster) | refused |
+| GET | `/api/v1/devices/own` | Devices of the signed-in user | `devices.own` (any scope) | - |
+| DELETE | `/api/v1/devices/own/{id}` | Revoke a device of the signed-in user | `devices.own` (any scope) | refused |
+| POST | `/api/v1/devices/profiles` | Create a device that uses the DNS over HTTPS client of its system; the profile is shown only here | `devices.enroll` (cluster) | refused |
+| GET | `/api/v1/devices/setup` | How devices reach this server | `devices.read` (cluster) | - |
+| POST | `/api/v1/devices/setup/check` | Let this node call each address of this server as a device would | `settings.write` (cluster) | local |
+| GET | `/api/v1/devices/tokens` | Enrollment tokens without their secrets | `devices.read` (cluster) | - |
+| POST | `/api/v1/devices/tokens` | Create an enrollment link; the secret is shown only here | `devices.enroll` (cluster) | refused |
+| DELETE | `/api/v1/devices/tokens/{id}` | Delete an enrollment token; enrolled devices stay | `devices.enroll` (cluster) | refused |
+| GET | `/api/v1/devices/{id}` | One managed device | `devices.read` (cluster) | - |
+| PATCH | `/api/v1/devices/{id}` | Rename a device, move it to another group or owner, disable or enable it | `devices.write` (cluster) | refused |
+| DELETE | `/api/v1/devices/{id}` | Revoke a device | `devices.delete` (cluster) | refused |
+| POST | `/api/v1/devices/{id}/approve` | Approve a pending device | `devices.approve` (cluster) | refused |
+| GET | `/api/v1/devices/{id}/removal-code` | Code that lets somebody at the device stop or remove a protected agent | `devices.write` (cluster) | - |
 
 ## dhcp
 

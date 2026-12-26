@@ -113,6 +113,7 @@ managed root anchors row below.
 |---|---|---|
 | Login lockouts: shared counters on Kubernetes (D304, D310) and complete SQLite (D305–D309); a follower forwards local login (D363), sign-out and own sessions (D368). Open: OIDC, browser and device logins on followers, and F46's final gates | dev-docs/milestones/m3/auth.md; F46 | v0.2 |
 | A full security section still costs about 7 s of preparation under `-race` on an idle host (12 to 16 s with six busy CPUs) against the 30 s bound. Each preparation still validates once with each of three configurations (Store, serving schema, generic capture; D423), and concurrent readers of a new generation (publisher, acquisition, primary driver) each read and validate their own image. Further cuts need an owner decision: proving that one configuration's acceptance implies another's, or sharing one read between those readers | D420, D422, D423 | after v0.2 |
+| On SQLite the idle timeout of a session does not slide: `IdleExpiresAt` is set at sign-in and nothing moves it, so a person who works in the dashboard is signed out after 30 minutes. D290 keeps issued deadlines when the settings change and says no more. Moving it needs a commit of the session record, at most one a minute, and on a follower a forwarded one. The guide says how it is | `internal/auth/security/issue.go`, `external.go` | owner decision; next change of the sessions |
 
 ## Security (dev-docs/milestones/m5/security-v0.1-round.md)
 
@@ -134,6 +135,28 @@ managed root anchors row below.
 | Item | Source | Target |
 |---|---|---|
 | `kudurru_dnssec_key_expiry_timestamp_seconds` for DNSSEC signing keys (F64c, the original v1.0 subtarget). `snapshotAge`/`leader` in `/healthz` (F64b) and the SQLite fencing metric, panel and alert (F64a) shipped | deploy report; F64c | v1.0 (DNSSEC signing) |
+
+## Managed devices and the Kudurru Agent (dev-docs/device-agent.md)
+
+What the specification defers on purpose is in its section 17, open design in 18, and
+the questions for the owner are in [open-questions.md](open-questions.md). What has
+never run is in 16.4 there, and the first runs on Windows and macOS are in the
+[release checklist](release-checklist.md#the-kudurru-agent).
+
+| Item | Source | Target |
+|---|---|---|
+| An enrolled SQLite cluster counts as one node: `GET /license` reports `nodesInUse` 1 whatever the number of members, because `cluster.Authority.Peers` returns this node only. The node limit, also for new devices, therefore holds only for Kubernetes and static twins. Older than the devices; a change tells existing installations something new, so it is the owner's decision | `internal/cluster/membership.go`, gate DG7 | with the next change of the license |
+| `agent-ok` is no required check. After the first green runs add it to `.github/rulesets/protect-releases.json` and to `CHECKS` in `hack/release-protection-check.py` | `.github/workflows/agent.yml` | before the agent leaves preview |
+| Error 1722 of Windows Installer names a command line. Microsoft says that `HideTarget` keeps it out of the log, not whether that covers this message, which also goes to the event log. `TestWindowsInstaller` looks in both. If it finds the link or the removal code, the actions need `Return="ignore"` and a second action without secrets that reports the result | `ee/agent/packaging/windows/agent.wxs`, DG4 | first run on Windows |
+| The dialog of Windows Installer does not say why the agent refused, for example a missing removal code; the sentence is in the log only | device-agent.md 18 | after the first run on Windows |
+| The client-ID rule of the edge reads the path without `pcall`. A DoH3 request without a `:path` field gets SERVFAIL and writes a warning each time. The device rule does it right | `luaClientIDTemplate` in `ee/edge/dnsdist/render.go` | next edge change |
+| Two `Device` documents with one name on a static node give no diagnosis. Two with one credential do (`DuplicateCredential`) | `internal/policy/device.go` | when somebody reports it |
+| No Grafana panels and no Prometheus alerts for the device metrics | `deploy/grafana`, `deploy/prometheus` | on request |
+| At most 100 browser enrollments wait at once, 5 per address. Somebody with many addresses can use them up; enrollment with a token still works. A flood of new connections, thousands per second, delays laptops that connect at that moment, and an agent closes an idle connection after 4 minutes; one that is connected keeps its place | device-agent.md 7.1, 5.9.2 | when somebody reports it |
+| On Linux the agent tells networks apart by the address and hardware address of the gateway, without the DHCP server that Windows and macOS add. Networks behind one virtual router address (VRRP) count as one | `identity` in `ee/agent/platform/oslinux/links.go` | when somebody reports it |
+| `edge.WriteFileAtomic` does not sync the folder after the rename. After a power cut the old file can be back. The license key uses it, too | `ee/edge/child.go` | next change there |
+| One enrollment out of about 3,000 answered 500 in an early measurement, before the commands of machines shared a transaction. Its log was not kept. 4,000 and 10,000 enrollments since then did not bring it back | `TestDevicesScale` | watch |
+| Tests that fail under load, also without this work: `TestRunServeSharedPolicyExactListScopeNative`, `TestRunServeSQLiteUpgradeWithLegacyPlaceholders` and `TestAnchorRefusalsThroughMountedStatus`, with a 503 of a node that is not ready yet. The first also with `repeated allowed queries missed shared raw response cache`; it fails in about 7 of 10 runs, on the commit before this work too. `TestDirectAnchorActualWriterBootstrapAndCompletePublication` failed once with `generation pending` and passed 15 runs alone | `cmd/kudurru` | as the other intermittent tests below |
 
 ## Needs the project owner's hardware
 

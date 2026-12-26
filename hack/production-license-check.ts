@@ -6,7 +6,9 @@ import { createInterface } from 'node:readline/promises';
 import { query, startUpstream } from '../dashboard/e2e/support/dns';
 
 const day = 86_400;
-const featureNames = ['audit', 'branding', 'edge', 'integrations', 'longterm', 'oidc', 'rbac', 'requests'];
+const featureNames = ['audit', 'branding', 'devices', 'edge', 'integrations', 'longterm', 'oidc', 'rbac', 'requests'];
+// Managed devices of every personal key (internal/license PersonalDevices).
+const personalDevices = 100;
 const zone = 'license-check.example';
 const host = `test.${zone}`;
 const hostAddress = '192.0.2.20';
@@ -45,13 +47,18 @@ function readClaims(input: string) {
     requireCheck(stat.size > 0 && stat.size <= 16_384);
     const parts = fs.readFileSync(fd, 'utf8').trim().split('.');
     requireCheck(parts.length === 3 && parts.every((part) => /^[A-Za-z0-9_-]+$/.test(part)));
-    const { exp, plan, nodes, features } = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    const { exp, plan, nodes, devices, features } = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
     requireCheck(Number.isSafeInteger(exp) && exp > 0 && Number.isSafeInteger(nodes) && nodes > 0);
     requireCheck(['personal', 'business', 'enterprise', 'trial'].includes(plan));
     requireCheck(features === undefined || (Array.isArray(features) && features.every((name) => typeof name === 'string')));
-    const expected = featureNames.filter((name) => (name !== 'branding' || plan === 'enterprise') &&
-      (!features?.length || features.includes(name)));
-    return { file, exp: exp as number, plan: plan as string, nodes: nodes as number, features: expected };
+    requireCheck(devices === undefined || (Number.isSafeInteger(devices) && devices >= 0));
+    const listed = (name: string) => !features?.length || features.includes(name);
+    // The rule of Claims.DeviceLimit: a personal key always covers at least the
+    // personal number, any other key the number it states, if its features allow it.
+    const deviceLimit: number = plan === 'personal' ? Math.max(personalDevices, devices ?? 0) : listed('devices') ? devices ?? 0 : 0;
+    const expected = featureNames.filter((name) => name === 'devices' ? deviceLimit > 0 :
+      (name !== 'branding' || plan === 'enterprise') && listed(name));
+    return { file, exp: exp as number, plan: plan as string, nodes: nodes as number, devices: deviceLimit, features: expected };
   } finally {
     fs.closeSync(fd);
   }
@@ -190,9 +197,10 @@ spec:
     await waitFor(async () => {
       const result = await request('/license', { headers });
       if (!result.ok) return false;
-      const status = await result.json() as { state: string; plan?: string; nodes: number; policyLimit: number;
+      const status = await result.json() as { state: string; plan?: string; nodes: number; devices: number; policyLimit: number;
         features: string[]; expiresAt?: string; graceEndsAt?: string };
       return status.state === state && status.nodes === (licensed ? claims!.nodes : 1) &&
+        status.devices === (licensed ? claims!.devices : 0) &&
         status.policyLimit === (licensed ? 0 : 1) && JSON.stringify([...status.features].sort()) === JSON.stringify(expected) &&
         (!licensed || status.plan === claims!.plan) && (claims ?
           Date.parse(status.expiresAt ?? '') === claims.exp * 1000 && Date.parse(status.graceEndsAt ?? '') === (claims.exp + 30 * day) * 1000 :

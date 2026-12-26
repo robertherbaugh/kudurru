@@ -23,7 +23,7 @@ candidate_package() {
   shopt -s nullglob
   case "$format" in
     deb) matches=("$dir"/kudurru_*_amd64.deb) ;;
-    rpm) matches=("$dir"/kudurru-*.x86_64.rpm) ;;
+    rpm) matches=("$dir"/kudurru-[0-9]*.x86_64.rpm) ;; # not kudurru-agent-*
   esac
   [[ ${#matches[@]} == 1 ]] || die "expected exactly one amd64 $format in $dir"
   printf '%s\n' "${matches[0]}"

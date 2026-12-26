@@ -11,6 +11,7 @@ dashboard.
 | Node | One running kudurru server. A network can have more than one node. |
 | Client | A device that sends queries to kudurru, for example a laptop or a television. |
 | Client group | A set of clients. A group matches clients by address or address range. It can also match a client ID or a MAC address (Chapter 5). |
+| Managed device | A laptop or a desktop that uses kudurru on each network with the kudurru agent. See [Laptops](../devices/README.md). |
 | Block list | A list of names that kudurru blocks. |
 | Allow list | A list of names that kudurru never blocks. |
 | Policy | The rules for one or more client groups: which lists and services apply, how kudurru answers a blocked query, and when. |
@@ -64,9 +65,9 @@ person. Table 1 shows what each role can do in the dashboard.
 
 | Role | Can read | Can change |
 |---|---|---|
-| Viewer | Statistics, zones, records, lists, policies, groups, clients, settings | Nothing. A viewer can make API tokens for itself. |
+| Viewer | Statistics, zones, records, lists, policies, groups, clients, settings | Nothing. A viewer can make API tokens for itself, and add its own laptop if an administrator allows this. |
 | Auditor | Everything that a viewer reads, and the query log, the access requests and the audit log | Nothing |
-| Operator | Everything that an auditor reads, except the audit log; no query-log export | Records, lists, policies, groups, clients, the blocking switch, the cache, the access requests |
+| Operator | Everything that an auditor reads, except the audit log; no query-log export | Records, lists, policies, groups, clients, managed devices, the blocking switch, the cache, the access requests |
 | Zone admin | Statistics, and the zones and records in its scope | The zones and records in its scope |
 | Admin | Everything | Everything, including settings |
 
@@ -89,7 +90,7 @@ The navigation list is at the left. It has four sections.
 | Section | Pages |
 |---|---|
 | Overview | **Dashboard**, **Query log**, **Long-term** |
-| Filtering | **Lists**, **Domains**, **Allowlist**, **Denylist**, **Groups**, **Clients**, **Policies**, **Requests** |
+| Filtering | **Lists**, **Domains**, **Allowlist**, **Denylist**, **Groups**, **Clients**, **Devices**, **Policies**, **Requests** |
 | DNS | **Zones**, **Upstreams** |
 | System | **Nodes**, **Settings**, **Tools**, **Diagnosis**, **License**, **Access**, **Audit Log** |
 
@@ -97,7 +98,7 @@ A number in a red or yellow badge next to a page shows the count of
 messages (**Diagnosis**) or of open requests (**Requests**).
 
 The page **License** shows the license of the node. Some pages need a
-license key: **Long-term**, **Requests** and the audit log. A page that
+license key: **Long-term**, **Requests**, **Devices** and the audit log. A page that
 needs a key says so. More than one node and more than one policy also need
 a key. See [Chapter 13](13-license.md).
 
@@ -145,7 +146,7 @@ kudurru uses the same pattern for all the things that you create.
 | Item | Docker | Kubernetes |
 |---|---|---|
 | Objects (zones, lists, policies, groups) | `state.db` in the data volume | Custom resources |
-| Users, tokens, audit log | `state.db` | Secrets in the cluster |
+| Users, tokens, managed devices, audit log | `state.db` | Secrets in the cluster |
 | Query log | `querylog.db` in the data volume | `querylog.db` on each pod |
 | Settings | `kudurru.yaml`, and `settings.yaml` for changes made in the dashboard | ConfigMap |
 

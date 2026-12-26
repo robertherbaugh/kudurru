@@ -16,7 +16,9 @@ IPv4-mapped IPv6 prefixes with at least 96 prefix bits are interpreted as IPv4;
 shorter mapped prefixes are rejected because they do not describe only IPv4.
 Client addresses are unmapped before comparison. Loopback clients always pass
 the network check, preserving local tools and health checks. They still obey
-the blocked-type list.
+the blocked-type list. A [managed device](devices.md) with a valid credential passes
+the network check from every address, so the list names the networks that may ask without
+a credential; the blocked-type list applies to devices too.
 
 The type list accepts at most 256 case-insensitive DNS mnemonics or explicit
 `TYPE1` through `TYPE65535` names, including private types. Unknown mnemonics,

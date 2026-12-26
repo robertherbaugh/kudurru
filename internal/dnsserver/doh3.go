@@ -22,6 +22,7 @@ type doh3Listener struct {
 	env     *env
 	handler *dohHandler
 	qcfg    *quic.Config
+	room    *room
 
 	mu    sync.Mutex
 	ln    *quicSockets
@@ -30,28 +31,32 @@ type doh3Listener struct {
 }
 
 func newDoH3Listener(spec Spec, e *env) (Listener, error) {
-	if _, err := e.certs.Get(spec.CertFile, spec.KeyFile); err != nil {
+	if _, err := spec.tlsConfig(e); err != nil {
 		return nil, err
 	}
 	lim := e.limits
 	l := &doh3Listener{
 		spec:    spec,
 		env:     e,
-		handler: &dohHandler{h: e.handler, env: e, path: spec.Path, clientIDs: spec.ClientIDs, proto: ProtoDoH3.Pipeline(), maxBody: lim.MaxBodyBytes},
+		handler: newDoHHandler(spec, e),
 		qcfg: &quic.Config{
 			MaxIdleTimeout:     lim.QUICIdleTimeout,
 			MaxIncomingStreams: lim.QUICMaxStreams,
 			// HTTP/3 clients open three unidirectional streams (control and
 			// two QPACK) plus the occasional GREASE stream.
 			MaxIncomingUniStreams: 16,
-			Allow0RTT:             true,
+			Allow0RTT:             spec.earlyData(),
 		},
 	}
 	l.srv = &http3.Server{
 		Handler:        l.handler,
 		MaxHeaderBytes: lim.MaxHeaderBytes,
 		IdleTimeout:    lim.QUICIdleTimeout,
-		Logger:         e.logger,
+		Logger:         withoutURI(e.logger),
+	}
+	l.room = newRoom(lim.QUICMaxConns)
+	if spec.Devices == DevicesOnly {
+		l.srv.ConnContext = quicConnContext(lim.CredentialTimeout, l.room)
 	}
 	return l, nil
 }
@@ -78,13 +83,13 @@ func (l *doh3Listener) Sockets() int {
 }
 
 func (l *doh3Listener) Bind() error {
-	r, err := l.env.certs.Get(l.spec.CertFile, l.spec.KeyFile)
+	base, err := l.spec.tlsConfig(l.env)
 	if err != nil {
 		return err
 	}
 	// ConfigureTLSConfig sets ALPN h3; the clone keeps GetCertificate, so
 	// rotations still flow through the shared reloader.
-	tls := http3.ConfigureTLSConfig(r.TLSConfig())
+	tls := http3.ConfigureTLSConfig(base)
 	ln, err := listenQUICSockets(l.spec.Address, l.env.sockets, func(tr *quic.Transport) (quicAcceptor, error) {
 		return tr.ListenEarly(tls, l.qcfg)
 	})
@@ -116,8 +121,8 @@ func (l *doh3Listener) Serve(ctx context.Context) error {
 		return errors.New("dnsserver: Serve before Bind")
 	}
 	var qln http3.QUICListener = ln
-	if n := l.env.limits.QUICMaxConns; n > 0 {
-		qln = &limitQUICListener{QUICListener: ln, sem: make(chan struct{}, n), code: quic.ApplicationErrorCode(http3.ErrCodeExcessiveLoad)}
+	if l.room != nil {
+		qln = &limitQUICListener{QUICListener: ln, room: l.room, code: quic.ApplicationErrorCode(http3.ErrCodeExcessiveLoad)}
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- l.srv.ServeListener(qln) }()
@@ -145,10 +150,11 @@ func (l *doh3Listener) Serve(ctx context.Context) error {
 }
 
 // limitQUICListener caps concurrent connections; excess connections are
-// closed with code as soon as they are accepted.
+// closed with code as soon as they are accepted. On a DevicesOnly listener the
+// oldest one without a credential goes instead (see room).
 type limitQUICListener struct {
 	http3.QUICListener
-	sem  chan struct{}
+	room *room
 	code quic.ApplicationErrorCode
 }
 
@@ -158,15 +164,10 @@ func (l *limitQUICListener) Accept(ctx context.Context) (*quic.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		select {
-		case l.sem <- struct{}{}:
-			go func() {
-				<-conn.Context().Done()
-				<-l.sem
-			}()
+		if l.room.enter(nil) {
+			context.AfterFunc(conn.Context(), l.room.leave)
 			return conn, nil
-		default:
-			_ = conn.CloseWithError(l.code, "too many connections")
 		}
+		_ = conn.CloseWithError(l.code, "too many connections")
 	}
 }

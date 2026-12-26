@@ -1,0 +1,151 @@
+[AdminExecuteSequence]
+CostInitialize		800
+FileCost		900
+CostFinalize		1000
+InstallValidate		1400
+InstallInitialize		1500
+InstallAdminPackage		3900
+InstallFiles		4000
+InstallFinalize		6600
+
+[AdminUISequence]
+CostInitialize		800
+FileCost		900
+CostFinalize		1000
+ExecuteAction		1300
+
+[AdvtExecuteSequence]
+CostInitialize		800
+CostFinalize		1000
+InstallValidate		1400
+InstallInitialize		1500
+CreateShortcuts		4500
+PublishFeatures		6300
+PublishProduct		6400
+InstallFinalize		6600
+
+[AppSearch]
+AllowServerBefore	AllowServerBefore
+HideTrayBefore	HideTrayBefore
+
+[Component]
+Choices	{E41CF502-9816-47E3-8183-3177FBB52627}	AgentFolder	260		regEC74375DBDF36C3F0BD68B4BEAFA6657
+Main	{5E7C398F-73C6-47DC-9AA2-88534E0BF623}	AgentFolder	256		FAgent
+Tray	{8BA21CB1-52E2-471E-87FC-E75E64FEFCDA}	AgentFolder	256		FTray
+TrayStart	{2B945DB0-AF2D-4FA5-97CA-A19B968893D9}	AgentFolder	260	HIDE_TRAY <> "1"	reg790BE086BB45363FE120426551DAFC7D
+
+[CustomAction]
+AgentInstall	11282	FAgent	install --msi --link "[ENROLL_LINK]" --reenroll "[REENROLL]" --hide-tray "[HIDE_TRAY]" --allow-server "[ALLOW_SERVER]" --code "[REMOVAL_CODE]"	
+AgentRemove	11282	FAgent	uninstall --msi --code "[REMOVAL_CODE]"	
+AgentRemoveManaged	11282	FAgent	uninstall --package	
+KeepAllowServer	51	ALLOW_SERVER	[AllowServerBefore]	
+KeepHideTray	51	HIDE_TRAY	[HideTrayBefore]	
+
+[Directory]
+AgentFolder	ProgramFiles64Folder	Kudurru Agent
+ProgramFiles64Folder	TARGETDIR	.
+ProgramMenuFolder	TARGETDIR	.
+TARGETDIR		SourceDir
+
+[Feature]
+Agent		Kudurru Agent		2	1		8
+
+[FeatureComponents]
+Agent	Choices
+Agent	Main
+Agent	Tray
+Agent	TrayStart
+
+[File]
+FAgent	Main	kudurru-agent.exe	SIZE	VERSION.0	1033	512	1
+FTray	Tray	kudurru-agent-tray.exe	SIZE	VERSION.0	1033	512	2
+
+[Icon]
+agent.ico	Icon.agent.ico
+
+[InstallExecuteSequence]
+FindRelatedProducts		25
+AppSearch		50
+KeepHideTray	HideTrayBefore AND NOT HIDE_TRAY	51
+KeepAllowServer	AllowServerBefore AND NOT ALLOW_SERVER	52
+LaunchConditions		100
+ValidateProductID		700
+CostInitialize		800
+FileCost		900
+CostFinalize		1000
+MigrateFeatureStates		1200
+InstallValidate		1400
+InstallInitialize		1500
+RemoveExistingProducts		1501
+ProcessComponents		1600
+UnpublishFeatures		1800
+AgentRemove	REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE AND UserSID <> "S-1-5-18"	1850
+AgentRemoveManaged	REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE AND UserSID = "S-1-5-18"	1851
+StopServices	VersionNT	1900
+DeleteServices	VersionNT	2000
+RemoveRegistryValues		2600
+RemoveShortcuts		3200
+RemoveFiles		3500
+InstallFiles		4000
+CreateShortcuts		4500
+WriteRegistryValues		5000
+InstallServices	VersionNT	5800
+AgentInstall	NOT Installed AND NOT REMOVE	5850
+StartServices	VersionNT	5900
+RegisterUser		6000
+RegisterProduct		6100
+PublishFeatures		6300
+PublishProduct		6400
+InstallFinalize		6600
+
+[InstallUISequence]
+CostInitialize		800
+FileCost		900
+CostFinalize		1000
+ExecuteAction		1300
+
+[LaunchCondition]
+Installed OR MsiNTProductType = 1 OR ALLOW_SERVER = "1"	This is a Windows Server. The Kudurru Agent would change DNS for all its services and users. To allow that, install with the property ALLOW_SERVER=1.
+NOT WIX_DOWNGRADE_DETECTED	A newer version of the Kudurru Agent is installed already.
+
+[Media]
+1	2		#agent.cab		
+
+[Property]
+ALLUSERS	1
+ARPNOMODIFY	1
+ARPPRODUCTICON	agent.ico
+ARPURLINFOABOUT	https://kudurru.io
+Manufacturer	Kudurru Security, LLC
+MsiHiddenProperties	ENROLL_LINK;REMOVAL_CODE
+ProductCode	CODE
+ProductLanguage	1033
+ProductName	Kudurru Agent
+ProductVersion	VERSION
+SecureCustomProperties	WIX_DOWNGRADE_DETECTED;WIX_SAME_VERSION_UPGRADE_DETECTED;WIX_UPGRADE_DETECTED
+UpgradeCode	{A0074BCB-89CF-41E4-8251-62D7B614439C}
+
+[RegLocator]
+AllowServerBefore	2	SOFTWARE\Kudurru\Agent	AllowServer	18
+HideTrayBefore	2	SOFTWARE\Kudurru\Agent	HideTray	18
+
+[Registry]
+reg48D8265344B6ED2ED1FB6B0D5FB2CF43	2	SOFTWARE\Kudurru\Agent	AllowServer	[ALLOW_SERVER]	Choices
+reg5730D99E7CE2F8B48CFECB2EAC92EF5C	2	SOFTWARE\Kudurru\Agent	Product	[ProductCode]	Choices
+reg790BE086BB45363FE120426551DAFC7D	2	SOFTWARE\Microsoft\Windows\CurrentVersion\Run	Kudurru Agent	"[#FTray]"	TrayStart
+regEC74375DBDF36C3F0BD68B4BEAFA6657	2	SOFTWARE\Kudurru\Agent	HideTray	[HIDE_TRAY]	Choices
+
+[ServiceControl]
+AgentService	KudurruAgent	163		1	Main
+
+[ServiceInstall]
+AgentService	KudurruAgent	Kudurru Agent	16	2	1		Dnscache[~][~]			run	Main	Sends the DNS queries of this computer to its own Kudurru server.
+
+[Shortcut]
+Icon	ProgramMenuFolder	Kudurru Agent	TrayStart	[#FTray]											
+
+[Upgrade]
+{A0074BCB-89CF-41E4-8251-62D7B614439C}		VERSION		1		WIX_UPGRADE_DETECTED
+{A0074BCB-89CF-41E4-8251-62D7B614439C}	VERSION			2		WIX_DOWNGRADE_DETECTED
+{A0074BCB-89CF-41E4-8251-62D7B614439C}	VERSION	VERSION		769		WIX_SAME_VERSION_UPGRADE_DETECTED
+

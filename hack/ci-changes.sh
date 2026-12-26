@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ci-changes: the path filters of the workflows' `changes` jobs, in one place
-# (ci.yml, compose.yml, dev-image.yml, interop.yml, kind.yml,
+# (agent.yml, ci.yml, compose.yml, dev-image.yml, interop.yml, kind.yml,
 # license-server.yml, packages.yml, security.yml). Prints <filter>=true|false for each filter named, for
 # $GITHUB_OUTPUT:
 #
@@ -10,6 +10,10 @@
 #                without the files of dashboard/ that are not Go. The
 #                dashboard has its own jobs, which also run its Go package
 #                and the browser tests against a real node
+#   agent        what can change the Kudurru Agent for laptops and desktops
+#                (agent.yml): ee/agent/, the packages it shares with the server
+#                (internal/boundary, TestAgentFilterCoversImports), its scripts
+#                in hack/, its icon and how it is built and released
 #   portal       what can change the license portal (license-server.yml):
 #                license-server/, branding/ (the portal embeds the logos,
 #                palette and email artwork), internal/license/ and
@@ -37,19 +41,20 @@
 #
 # The base and head come from the event (GITHUB_EVENT_NAME,
 # GITHUB_EVENT_PATH); BASE, HEAD and BASE_REF override them, e.g. to try a filter
-# locally: BASE=origin/main HEAD=HEAD hack/ci-changes.sh code portal
+# locally: BASE=origin/main HEAD=HEAD hack/ci-changes.sh agent code portal
 set -euo pipefail
 
 [ $# -gt 0 ] || { echo "usage: hack/ci-changes.sh <filter>..." >&2; exit 2; }
 for f in "$@"; do
   case "$f" in
-    code | go | portal | portal-scan | fuzz | postgres | kind | packages | interop) ;;
+    agent | code | go | portal | portal-scan | fuzz | postgres | kind | packages | interop) ;;
     *) echo "hack/ci-changes.sh: unknown filter $f" >&2; exit 2 ;;
   esac
 done
 
 docs='^(docs|dev-docs|docs-site|website|license-server|branding)/'
 ui='^dashboard/'
+agent='^(ee/agent/|internal/(deviceproto|devicecred|version)/|hack/agent-|branding/assets/favicon\.ico$|\.goreleaser\.yaml$|go\.(mod|sum)$|Makefile$|\.github/workflows/agent[^/]*\.yml$)'
 portal='^(license-server/|branding/|internal/license/|hack/licensegen/)|^\.github/workflows/license-server\.yml$'
 policy='^(Makefile|trivy\.yaml|\.trivyignore\.yaml|\.github/workflows/security\.yml)$'
 self='^hack/ci-changes\.sh$'
@@ -101,6 +106,7 @@ for f in "$@"; do
     v=false
   elif [ "$known" = true ] && ! any "$self"; then
     case "$f" in
+      agent) any "$agent" || v=false ;;
       code) grep -Eqv "$docs" <<<"$files" || v=false ;;
       go) grep -Eqv "$docs|$ui" <<<"$files" || any '^dashboard/.*\.go$' || v=false ;;
       portal) any "$portal" || v=false ;;
@@ -108,7 +114,7 @@ for f in "$@"; do
       fuzz) suite '^(hack/fuzz\.sh$|test/fuzz/)|/testdata/fuzz/|^\.github/workflows/ci\.yml$' || fuzz_target || v=false ;;
       postgres) suite '^internal/central/|^\.github/workflows/ci\.yml$' || v=false ;;
       kind) suite '^(hack/kind-e2e\.sh$|hack/kind/|deploy/helm/|\.github/workflows/kind\.yml$)' || v=false ;;
-      packages) suite '^(hack/package-lifecycle\.sh$|deploy/systemd/|\.goreleaser\.yaml$|\.github/workflows/packages\.yml$)' || v=false ;;
+      packages) suite '^(hack/(package-lifecycle|agent-package-smoke)\.sh$|deploy/systemd/|ee/agent/packaging/linux/|\.goreleaser\.yaml$|\.github/workflows/packages\.yml$)' || v=false ;;
       interop) suite '^(hack/(lab-dockerd|pinned-interop|test-knot-[^/]*|test-dnsdist-live)\.sh$|test/interop/|images/dnsdist/|ee/edge/dnsdist/|\.github/workflows/interop\.yml$)' || v=false ;;
     esac
   fi

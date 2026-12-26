@@ -160,6 +160,7 @@ type fixtureOpts struct {
 	tsig      TSIGKeyring
 	handler   func(*Handler)  // configure immutable capture before Bind/Run
 	beforeRun func(*Registry) // install test observers before serving starts
+	logger    *slog.Logger    // default quietLogger
 }
 
 // startFixture runs a registry on 127.0.0.1 with ephemeral ports. TLS specs
@@ -183,13 +184,16 @@ func startFixture(t *testing.T, o fixtureOpts) *fixture {
 		stages = []pipeline.Stage{&ingress.Stage{NodeID: "test-node", Version: "test"}, f.rec, fwd}
 	}
 	chain := pipeline.MustNew(stages...)
-	handler := &Handler{Chain: chain, Logger: quietLogger}
+	if o.logger == nil {
+		o.logger = quietLogger
+	}
+	handler := &Handler{Chain: chain, Logger: o.logger}
 	if o.handler != nil {
 		o.handler(handler)
 	}
 	reg, err := NewRegistry(Options{
 		Handler: handler,
-		Logger:  quietLogger,
+		Logger:  o.logger,
 		Proxy:   o.proxy,
 		Limits:  o.limits,
 		TSIG:    o.tsig,
@@ -201,7 +205,7 @@ func startFixture(t *testing.T, o fixtureOpts) *fixture {
 		if o.specs[i].Address == "" {
 			o.specs[i].Address = "127.0.0.1:0"
 		}
-		if o.specs[i].Protocol.TLS() && o.specs[i].CertFile == "" {
+		if o.specs[i].Protocol.TLS() && o.specs[i].CertFile == "" && o.specs[i].Certificates == nil {
 			o.specs[i].CertFile, o.specs[i].KeyFile = f.cert.CertFile, f.cert.KeyFile
 		}
 	}

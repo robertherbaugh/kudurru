@@ -36,13 +36,18 @@ func Builder(opts Options, logger *slog.Logger) zonecache.Builder {
 		mu.Lock()
 		defer mu.Unlock()
 		grantsChanged := opts.MACGrantsInput != "" && objects.InputChanged(opts.MACGrantsInput)
+		devicesChanged := opts.DevicesInput != "" && objects.InputChanged(opts.DevicesInput)
 		if prev != nil && !objects.ListsChanged() && !objects.Changed(zonecache.KindClientGroup) &&
-			!objects.Changed(zonecache.KindPolicy) && !objects.Changed(zonecache.KindBlockList) && !grantsChanged {
+			!objects.Changed(zonecache.KindPolicy) && !objects.Changed(zonecache.KindBlockList) && !grantsChanged && !devicesChanged {
 			return prev, nil // only zones or record sets changed
 		}
 		var grants []MACGrant
 		if opts.MACGrantsInput != "" {
 			grants, _ = objects.Input(opts.MACGrantsInput).([]MACGrant)
+		}
+		var devices DeviceSet
+		if opts.DevicesInput != "" {
+			devices, _ = objects.Input(opts.DevicesInput).(DeviceSet)
 		}
 		generation++
 		ix := Build(Input{
@@ -51,6 +56,7 @@ func Builder(opts Options, logger *slog.Logger) zonecache.Builder {
 			Policies:     objects.Policies(),
 			BlockLists:   objects.BlockLists(),
 			Lists:        objects.Lists(),
+			Devices:      devices,
 			Generation:   generation,
 		}, opts)
 		if diags := ix.Diagnoses(); !slices.Equal(diags, last) {

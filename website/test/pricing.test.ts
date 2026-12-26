@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import * as content from "../src/content.ts";
+import * as pricing from "../src/pricing.ts";
 import { annualPrice, pricingState, usd } from "../src/pricing.ts";
 
 describe("annual commercial pricing", () => {
@@ -79,5 +83,58 @@ describe("calculator presentation", () => {
         expect(state).not.toHaveProperty("nodeFee");
       }
     }
+  });
+});
+
+// Managed devices are quoted, so no amount for one may be on the site or in
+// the documents that explain their license. The license portal's half of this
+// check is license-server/server/test/no-device-price.test.ts; both use the
+// same patterns.
+describe("managed devices have no list price", () => {
+  const root = join(import.meta.dir, "..", "..");
+  const AMOUNT = String.raw`(?:(?:\$|€|£|\bUSD\b|\bEUR\b)\s?\d+(?:[.,]\d+)*|\b\d+(?:[.,]\d+)*\s?(?:USD|EUR|dollars?|euros?|cents?)\b)`;
+  const WORD = String.raw`\b(?:devices?|laptops?|desktops?)\b`;
+  /** An amount and the word in one sentence, at most 60 characters apart. */
+  const priced = [new RegExp(`${AMOUNT}[^.\\n]{0,60}${WORD}`, "i"), new RegExp(`${WORD}[^.\\n]{0,60}${AMOUNT}`, "i")];
+  const isPriced = (text: string) => priced.some((pattern) => pattern.test(text));
+  /** The lines of a file; Markdown wraps a sentence over several, so those are put together again. */
+  const linesOf = (file: string, text: string) => (file.endsWith(".md") ? text.replace(/\n(?=[ \t]*[^\s|#>*-])/g, " ") : text).split("\n");
+  const readIfThere = async (dir: string) => readdir(join(root, dir), { recursive: true }).catch(() => [] as string[]);
+
+  test("neither the prices nor the calculator know about them", () => {
+    const names = (value: unknown): string[] => (value && typeof value === "object" ? Object.entries(value).flatMap(([key, inner]) => [key, ...names(inner)]) : []);
+    expect(Object.keys(pricing).filter((name) => /device/i.test(name))).toEqual([]);
+    expect(names({ plans: content.COMMERCIAL_PLANS, volume: content.VOLUME_PRICING, price: annualPrice("enterprise", 5) }).filter((name) => /device/i.test(name))).toEqual([]);
+  });
+
+  test("no source of the site and no document about them writes an amount beside the word", async () => {
+    // Put together here, so that this file does not hold what it looks for.
+    const five = String(5);
+    for (const sample of [`$${five} per device`, `Devices from $${five}`, `USD ${five} a laptop`, `${five} dollars for each managed device`, `each desktop is ${five}.50 EUR`, `Managed devices cost\n$${five} a year`, `it is $${five} a year for a\n  device`]) {
+      expect({ sample, found: linesOf("sample.md", sample).some(isPriced) }).toEqual({ sample, found: true });
+    }
+    expect(linesOf("sample.md", `| Enterprise | $${five} |\n| Managed devices | Quoted |`).some(isPriced)).toBe(false);
+    expect(isPriced(`Nodes are $${five}. Managed devices are quoted.`)).toBe(false);
+    const files = [
+      ...(await readdir(join(root, "website", "src"), { recursive: true })).filter((file) => /\.(?:ts|css|html|md)$/.test(file)).map((file) => join("website", "src", file)),
+      "docs/enterprise.md",
+      "docs/architecture/licensing.md",
+      "docs/guide/admin/13-license.md",
+      "LICENSING.md",
+      // The guides and the design of managed devices.
+      ...(await readIfThere("docs/guide/devices")).filter((file) => file.endsWith(".md")).map((file) => join("docs/guide/devices", file)),
+      ...(await readIfThere("docs/deploy")).filter((file) => file.startsWith("device")).map((file) => join("docs/deploy", file)),
+      ...(await readIfThere("docs/architecture")).filter((file) => file.startsWith("device")).map((file) => join("docs/architecture", file)),
+      ...(await readIfThere("dev-docs")).filter((file) => file.startsWith("device-agent")).map((file) => join("dev-docs", file)),
+    ];
+    expect(files.length).toBeGreaterThan(15);
+    const hits: string[] = [];
+    for (const file of files) for (const line of linesOf(file, await readFile(join(root, file), "utf8"))) if (isPriced(line)) hits.push(`${file}: ${line.trim()}`);
+    expect(hits).toEqual([]);
+  });
+
+  test("the free number is the one every node uses", async () => {
+    const source = await readFile(join(root, "internal", "license", "license.go"), "utf8");
+    expect(/^const PersonalDevices = (\d+)$/m.exec(source)?.[1]).toBe(String(content.LICENSE_FREE_DEVICES));
   });
 });

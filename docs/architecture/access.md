@@ -1131,8 +1131,17 @@ replica can open any session, and nodes trust each other on `:8082`, without
 a shared session store or an extra Secret. The cookie is
 `__Host-kudurru_session` when it is Secure (the default, since the API
 serves a self-signed certificate unless told otherwise), HttpOnly and
-SameSite=Lax, and is re-sealed at most once a minute to slide the idle
-timeout.
+SameSite=Lax. On Kubernetes it is re-sealed at most once a minute to slide the
+idle timeout. On SQLite the deadlines are in the session record and stay as the
+sign-in set them (D290), so a session there ends after the idle timeout also
+when it is in use.
+
+A session cookie that opens no session, because the session is over or revoked or
+the cookie is damaged, counts as no credential. The browser sends it with the
+requests of the sign-in page too, so an answer of 401 there would keep people out
+until the cookie itself expires. Routes that need a principal still answer 401,
+and an unsafe method without the CSRF header still gets 403. A wrong bearer
+credential is refused at once.
 
 Local sessions now carry the account UID in their sealed principal, and
 personal and service-account tokens carry it in `spec.owner.uid`. Deleting and
@@ -1290,15 +1299,19 @@ fails the build when a route declares no permission.
 
 | Role | Can |
 |---|---|
-| `viewer` | read zones, records, lists, groups, policies, stats, cache, settings (redacted) |
-| `auditor` | viewer + the query log (with client addresses), its export, the audit log |
-| `operator` | viewer + the query log (no export); write records, lists, groups, policies, clients; flush the cache; toggle blocking; decide unblock requests |
-| `zone-admin` | everything on one zone or one zone group (the only scoped role: `zone-admin@zone:<name>` or `zone-admin@zonegroup:<group>`) |
+| `viewer` | read zones, records, lists, groups, policies, stats, cache, settings (redacted); see and add their own devices (`devices.own`) |
+| `auditor` | viewer + the query log (with client addresses), its export, the audit log, the list of managed devices |
+| `operator` | viewer + the query log (no export); write records, lists, groups, policies, clients; flush the cache; toggle blocking; decide unblock requests; everything about managed devices |
+| `zone-admin` | everything on one zone or one zone group (the only scoped role: `zone-admin@zone:<name>` or `zone-admin@zonegroup:<group>`); their own devices |
 | `admin` | `*.*` |
 
 Some routes check more than their declared permission, or a permission
 that the role names do not suggest:
 
+- A viewer has no `devices.read`, because the list of [managed devices](devices.md) names
+  people's machines and addresses. `devices.own` does something only while browser
+  enrollment is on.
+- `PUT /license` needs `settings.write`, which only `admin` has.
 - `POST /queries/{id}/actions` declares `blocklists.write` for the list edit
   and also checks `querylog.read` before it reads the logged query by ID.
 - `GET /queries/export` needs `querylog.export`; `GET /queries` needs
@@ -1570,7 +1583,7 @@ sequenceDiagram
     C->>C: Reauthorize, compare review and manager
     C->>C: Stage object + floor + token deletion + audit
     opt Historical floors reach compaction trigger or section is full
-        C->>C: Remove affected enrollments and tokens; collect orphan factor rows
+        C->>C: Remove affected enrollments and tokens#59; collect orphan factor rows
         C->>C: Fold eligible floors into monotonic revocation checkpoint
     end
     C-->>H: Commit or roll back everything
@@ -1648,10 +1661,14 @@ closes.
 | `GET /internal/lists/{digest}` | replicas pulling list bodies from the leader |
 | `GET /internal/zones` | edge supervisors (zone serials) |
 | `GET /internal/catalogue`, `/internal/catalogue/adguard` | replicas pulling the services catalogue |
+| `GET /internal/devices` | the Devices page: what this node saw of each managed device and what the agents reported to it ([devices](devices.md#seen-and-reported)) |
 
 Always TLS with the derived CA, always the bearer node token, rate-limited
 per client. The same token is accepted on `:8080` as a `Node` principal with
 `viewer` and `auditor`.
+
+The Kudurru Agent does not use this plane, and it has no session: its credential opens DNS
+and `/kudurru-agent/v1/`, and nothing under `/api/v1`.
 
 ### External account administration (D289)
 

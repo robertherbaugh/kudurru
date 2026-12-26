@@ -4,12 +4,14 @@
 // instants. The node must report active, grace and expired exactly where
 // the portal's licenseState says so (whole seconds, exp and exp + 30 days),
 // print the chosen expiresOn as "expires" (what `kudurru license status`
-// shows) and grant the nodes and features the portal issued. Skips without
+// shows) and grant the nodes, devices and features the portal issued: the
+// portal's deviceLimitOf and the node's Claims.DeviceLimit agree, also on
+// keys the portal would never sign. Skips without
 // Go unless REQUIRE_GO=1, which makes a missing Go a failure.
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { FEATURES, GRACE_SECONDS, licenseState, type LicenseState } from '../../shared/catalog';
+import { deviceLimitOf, FEATURES, GRACE_SECONDS, licenseState, PERSONAL_DEVICES, type LicenseState, type Plan } from '../../shared/catalog';
 import { addDays, expFor, graceEndsOn } from '../../shared/dates';
 import { claimsFor, type KeyTerms } from '../licensing/claims';
 import { base64url, encodeClaims, encodeHeader, importSigningKey, verify, VerifyError } from '../licensing/jws';
@@ -32,6 +34,8 @@ interface NodeStatus {
   licensee?: string;
   id?: string;
   nodes: number;
+  /** The effective device limit; 0 means none. */
+  devices: number;
   features: string[];
   policyLimit: number;
   expires?: string;
@@ -66,27 +70,34 @@ describe.skipIf(!GO)('Go node oracle', () => {
   });
 
   const signedAt = new Date('2026-10-12T09:30:00Z');
-  const standardFeatures = FEATURES.filter((f) => f.key !== 'branding').map((f) => f.key);
+  // Without a device number and outside Enterprise: neither devices nor branding.
+  const standardFeatures = FEATURES.filter((f) => f.key !== 'branding' && f.key !== 'devices').map((f) => f.key);
   const allFeatures = FEATURES.map((f) => f.key);
-  const keys: { name: string; terms: KeyTerms; features: string[] }[] = [
-    { name: 'personal', terms: { licensee: 'Homelab Hank', plan: 'personal', nodes: 3, features: null, expiresOn: addDays('2026-10-12', 365) }, features: standardFeatures },
-    { name: 'business subset', terms: { licensee: 'AT&T <Labs>', plan: 'business', nodes: 25, features: ['rbac', 'oidc'], expiresOn: '2028-02-29' }, features: ['oidc', 'rbac'] },
-    { name: 'business unrestricted', terms: { licensee: 'Business', plan: 'business', nodes: 25, features: null, expiresOn: '2028-02-29' }, features: standardFeatures },
-    { name: 'enterprise unrestricted', terms: { licensee: 'Enterprise', plan: 'enterprise', nodes: 25, features: null, expiresOn: '2028-02-29' }, features: allFeatures },
-    { name: 'enterprise branding', terms: { licensee: 'Enterprise', plan: 'enterprise', nodes: 25, features: ['branding'], expiresOn: '2028-02-29' }, features: ['branding'] },
-    { name: 'enterprise subset', terms: { licensee: 'Enterprise', plan: 'enterprise', nodes: 25, features: ['oidc'], expiresOn: '2028-02-29' }, features: ['oidc'] },
-    { name: 'trial', terms: { licensee: 'Zo\u00eb \u6771\u4eac', plan: 'trial', nodes: 1, features: null, expiresOn: addDays('2026-10-12', 60) }, features: standardFeatures },
+  // Every personal key covers managed devices, whatever its feature list says
+  // (dev-docs/device-agent.md 10.1). Other plans need a device number for them.
+  const personalFeatures: string[] = [...standardFeatures, 'devices'];
+  const keys: { name: string; terms: KeyTerms; features: string[]; devices: number }[] = [
+    { name: 'personal', terms: { licensee: 'Homelab Hank', plan: 'personal', nodes: 3, devices: null, features: null, expiresOn: addDays('2026-10-12', 365) }, features: personalFeatures, devices: 100 },
+    { name: 'business subset', terms: { licensee: 'AT&T <Labs>', plan: 'business', nodes: 25, devices: null, features: ['rbac', 'oidc'], expiresOn: '2028-02-29' }, features: ['oidc', 'rbac'], devices: 0 },
+    { name: 'business unrestricted', terms: { licensee: 'Business', plan: 'business', nodes: 25, devices: null, features: null, expiresOn: '2028-02-29' }, features: standardFeatures, devices: 0 },
+    { name: 'enterprise unrestricted', terms: { licensee: 'Enterprise', plan: 'enterprise', nodes: 25, devices: null, features: null, expiresOn: '2028-02-29' }, features: allFeatures.filter((f) => f !== 'devices'), devices: 0 },
+    { name: 'enterprise branding', terms: { licensee: 'Enterprise', plan: 'enterprise', nodes: 25, devices: null, features: ['branding'], expiresOn: '2028-02-29' }, features: ['branding'], devices: 0 },
+    { name: 'enterprise subset', terms: { licensee: 'Enterprise', plan: 'enterprise', nodes: 25, devices: null, features: ['oidc'], expiresOn: '2028-02-29' }, features: ['oidc'], devices: 0 },
+    { name: 'trial', terms: { licensee: 'Zo\u00eb \u6771\u4eac', plan: 'trial', nodes: 1, devices: null, features: null, expiresOn: addDays('2026-10-12', 60) }, features: standardFeatures, devices: 0 },
+    { name: 'enterprise with devices', terms: { licensee: 'Enterprise', plan: 'enterprise', nodes: 25, devices: 500, features: null, expiresOn: '2028-02-29' }, features: allFeatures, devices: 500 },
+    { name: 'business list and devices', terms: { licensee: 'Business', plan: 'business', nodes: 25, devices: 40, features: ['oidc', 'devices'], expiresOn: '2028-02-29' }, features: ['oidc', 'devices'], devices: 40 },
+    { name: 'trial with devices', terms: { licensee: 'Trial', plan: 'trial', nodes: 1, devices: 10, features: null, expiresOn: addDays('2026-10-12', 60) }, features: [...standardFeatures, 'devices'], devices: 10 },
   ];
 
   test(
-    'active, grace and expired at the exact instants, the expiry printed as chosen, nodes and features as issued',
+    'active, grace and expired at the exact instants, the expiry printed as chosen, nodes, devices and features as issued',
     async () => {
-      const cases: { key: string; now: number; expected: LicenseState; terms: KeyTerms; features: string[] }[] = [];
+      const cases: { key: string; now: number; expected: LicenseState; terms: KeyTerms; features: string[]; devices: number }[] = [];
       for (const k of keys) {
         const key = await signer.sign(claimsFor('lic_ORACLEtest01', k.terms, signedAt));
         const exp = expFor(k.terms.expiresOn);
         for (const now of [Math.floor(signedAt.getTime() / 1000), exp - 1, exp, exp + GRACE_SECONDS - 1, exp + GRACE_SECONDS, exp + GRACE_SECONDS + 86_400]) {
-          cases.push({ key, now, expected: licenseState(exp, false, new Date(now * 1000)), terms: k.terms, features: k.features });
+          cases.push({ key, now, expected: licenseState(exp, false, new Date(now * 1000)), terms: k.terms, features: k.features, devices: k.devices });
         }
       }
       const results = await nodeStatus(cases.map((c) => ({ key: c.key, now: c.now })));
@@ -102,10 +113,13 @@ describe.skipIf(!GO)('Go node oracle', () => {
         if (r.state === 'expired') {
           // The free limits: one node, one policy (the seeded default), no feature.
           expect(r.nodes).toBe(1);
+          expect(r.devices).toBe(0);
           expect(r.features).toEqual([]);
           expect(r.policyLimit).toBe(1);
         } else {
           expect(r.nodes).toBe(c.terms.nodes);
+          expect({ where, devices: r.devices }).toEqual({ where, devices: c.devices });
+          expect(deviceLimitOf(c.terms)).toBe(r.devices);
           expect([...r.features].sort()).toEqual([...c.features].sort());
           expect(r.policyLimit).toBe(0);
         }
@@ -128,7 +142,7 @@ describe.skipIf(!GO)('Go node oracle', () => {
       const cases: { key: string; now: number }[] = [];
       const exp = expFor('2026-11-12');
       for (const plan of ['personal', 'business', 'trial'] as const) {
-        const claims = claimsFor('lic_IMPORTbranding', { licensee: plan, plan, nodes: 1, features: ['branding', 'oidc'], expiresOn: '2026-11-12' }, signedAt);
+        const claims = claimsFor('lic_IMPORTbranding', { licensee: plan, plan, nodes: 1, devices: null, features: ['branding', 'oidc'], expiresOn: '2026-11-12' }, signedAt);
         const input = `${base64url(encodeHeader(GOLDEN.kid))}.${base64url(encodeClaims(claims))}`;
         const token = `${input}.${base64url(new Uint8Array(await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(input))))}`;
         expect((await verify(token, new Map([[GOLDEN.kid, GOLDEN.publicKey]]))).claims.features).toEqual(['branding', 'oidc']);
@@ -139,8 +153,59 @@ describe.skipIf(!GO)('Go node oracle', () => {
       results.forEach((r, i) => {
         expect(r.setError).toBeUndefined();
         expect(r.state).toBe((['active', 'grace', 'expired'] as const)[i % 3]!);
-        expect(r.features).toEqual(i % 3 === 2 ? [] : ['oidc']);
+        // The first three cases are the personal key, which always covers devices.
+        const features = i < 3 ? ['oidc', 'devices'] : ['oidc'];
+        expect(r.features).toEqual(i % 3 === 2 ? [] : features);
       });
+    },
+    180_000,
+  );
+
+  test(
+    'portal and node read the device number of any key alike, also of keys the portal never signs',
+    async () => {
+      // Signed here with the raw encoder: the portal's policy and signer
+      // refuse a number in a personal key and a number that contradicts the
+      // features, but a key signed by hand (licensegen) may carry either.
+      const key = await importSigningKey(new Uint8Array(Buffer.from(GOLDEN.seed, 'base64')));
+      const ring = new Map([[GOLDEN.kid, GOLDEN.publicKey]]);
+      const table: [plan: Plan, devices: number | undefined, features: string[] | undefined, limit: number][] = [
+        ['personal', undefined, undefined, 100],
+        ['personal', undefined, ['oidc'], 100],
+        ['personal', undefined, ['oidc', 'devices'], 100],
+        ['personal', 5, undefined, 100],
+        ['personal', 5, ['oidc'], 100],
+        ['personal', 100, undefined, 100],
+        ['personal', 250, undefined, 250],
+        ['personal', 250, ['oidc'], 250],
+        ...(['business', 'enterprise', 'trial'] as const).flatMap((plan): [Plan, number | undefined, string[] | undefined, number][] => [
+          [plan, undefined, undefined, 0],
+          [plan, undefined, ['devices'], 0],
+          [plan, undefined, ['oidc'], 0],
+          [plan, 1, undefined, 1],
+          [plan, 40, undefined, 40],
+          [plan, 40, ['devices', 'oidc'], 40],
+          [plan, 40, ['oidc'], 0],
+          [plan, 40, [], 40],
+          [plan, 40, ['teleport'], 0],
+        ]),
+      ];
+      const at = Math.floor(signedAt.getTime() / 1000);
+      const cases: { key: string; now: number }[] = [];
+      for (const [plan, devices, features] of table) {
+        const payload = JSON.stringify({ jti: 'lic_DEVICES', iss: 'kudurru', sub: 'x', plan, nodes: 1, devices, features, iat: at, exp: at + 86_400 });
+        const input = `${base64url(encodeHeader(GOLDEN.kid))}.${base64url(payload)}`;
+        cases.push({ key: `${input}.${base64url(new Uint8Array(await crypto.subtle.sign('Ed25519', key, new TextEncoder().encode(input))))}`, now: at });
+      }
+      const results = await nodeStatus(cases);
+      expect(results).toHaveLength(table.length);
+      for (const [i, [plan, devices, features, limit]] of table.entries()) {
+        const what = { plan, devices: devices ?? null, features: features ?? null };
+        const { claims } = await verify(cases[i]!.key, ring);
+        const portal = deviceLimitOf({ plan: claims.plan, devices: claims.devices ?? null, features: claims.features ?? null });
+        expect({ ...what, node: results[i]!.devices, portal, feature: results[i]!.features.includes('devices') }).toEqual({ ...what, node: limit, portal: limit, feature: limit > 0 });
+      }
+      expect(PERSONAL_DEVICES).toBe(100);
     },
     180_000,
   );
@@ -183,6 +248,14 @@ describe.skipIf(!GO)('Go node oracle', () => {
         ['plan Personal', await sign(H, '{"jti":"j","iss":"kudurru","sub":"s","plan":"Personal","nodes":1,"iat":0,"exp":1}')],
         ['nodes 0', await sign(H, P('"nodes":0,"iat":0,"exp":1'))],
         ['nodes 2^31', await sign(H, P('"nodes":2147483648,"iat":0,"exp":1'))],
+        ...(await Promise.all(
+          ['-1', '0', '-0', '5', '1e3', '3.0', '"3"', 'null', 'true', '[]', '2147483648', '9223372036854775808'].map(
+            async (n): Promise<[string, string]> => [`devices ${n}`, await sign(H, P(`"nodes":1,"devices":${n},"iat":0,"exp":1`))],
+          ),
+        )),
+        ['DEVICES, upper case', await sign(H, P('"nodes":1,"DEVICES":-1,"iat":0,"exp":1'))],
+        ['deviceſ, long s', await sign(H, P('"nodes":1,"device\u017f":-1,"iat":0,"exp":1'))],
+        ['devices twice, last wins', await sign(H, P('"nodes":1,"devices":5,"devices":-1,"iat":0,"exp":1'))],
         ['int64 overflow', await sign(H, P('"nodes":1,"iat":0,"exp":9223372036854775808'))],
         ['duplicate key, last wins', await sign(H, P('"nodes":3,"nodes":0,"iat":0,"exp":1'))],
         ['trailing bytes', await sign(H, P('"nodes":1,"iat":0,"exp":1') + ' x')],

@@ -129,6 +129,9 @@ Use these terms. Do not use the synonyms in the right column.
 | node | One running kudurru server. | instance, host (for the server) |
 | client | A device that sends DNS queries. | machine, endpoint |
 | client group | A set of clients. | group of devices |
+| managed device | A laptop or a desktop that runs the kudurru agent and is in the list **Devices**. | endpoint, asset |
+| agent | The program `kudurru-agent` on a managed device. | client (for the program) |
+| link | The text that connects a laptop to a node one time. | token, invitation |
 | query | A DNS question from a client. | request (for a DNS question) |
 | request | A user asks an administrator to allow a name. | ticket |
 | block list | A list of names that kudurru blocks. | blacklist, blocklist |
@@ -155,7 +158,7 @@ Keep them as they are: **Allowlist**, **Denylist**, `blocking.defaultResponse`.
 - Keep existing URLs and heading anchors when you move published material.
 
 The walkthrough order is in `docs-site/hugo.yaml`. The site adds step
-navigation to First steps and both DHCP paths. The dashboard page index maps
+navigation to First steps, the laptop pages and both DHCP paths. The dashboard page index maps
 each navigation and detail page to a task guide. Update it when routes change.
 To take only the DHCP screenshots again, use:
 
@@ -166,3 +169,4 @@ KUDURRU_GUIDE_GROUPS=dhcp,dhcp-running node scripts/guide-screenshots.mjs
 
 Use `dhcp-kubernetes,dhcp-kubernetes-running` for the Kubernetes DHCP captures.
 Use `page-tour` for Domains, Denylist, License and the migration wizard.
+Use `devices` for the pages about laptops with the agent.

@@ -99,9 +99,9 @@ export const USE_CASES: readonly UseCase[] = [
       },
     ],
     questions: [
-      { question: "Do I need to install an app on every device?", answer: "No app is needed for clients that use the DNS server advertised by your router. Devices with their own DNS or VPN settings may need additional configuration." },
+      { question: "Do I need to install an app on every device?", answer: "No app is needed for clients that use the DNS server advertised by your router. Devices with their own DNS or VPN settings may need additional configuration. For a Linux laptop that leaves the house, the kudurru agent keeps its DNS on your server. The agents for Windows and macOS are previews that have not run on real computers yet." },
       { question: "Can kudurru resolve names without Cloudflare or Quad9?", answer: "Yes. Set an upstream group to recursive mode and kudurru asks the root servers and each domain's own name servers, with QNAME minimization and DNSSEC validation, so no single provider sees every name. Those servers still see the names they serve and your public address, and the queries travel as plain DNS on port 53, which your network must allow. Forwarding stays the default." },
-      { question: "Is kudurru free for a home network?", answer: "Eligible personal use is free under the Kudurru Community License. One node with the default policy works without a key. A free personal key unlocks additional policies and licensed features for up to three nodes. Business and government production use requires a commercial agreement." },
+      { question: "Is kudurru free for a home network?", answer: "Eligible personal use is free under the Kudurru Community License. One node with the default policy works without a key. A free personal key unlocks additional policies and licensed features for up to three nodes and 100 managed devices. Business and government production use requires a commercial agreement." },
     ],
   },
   {

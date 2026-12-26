@@ -17,6 +17,7 @@ const NAV = [
   ['/groups', 'Groups'],
   ['/clients', 'Clients'],
   ['/inventory', 'Inventory'],
+  ['/devices', 'Devices'],
   ['/policies', 'Policies'],
   ['/zones', 'Zones'],
   ['/dhcp', 'Scopes'],
@@ -47,6 +48,8 @@ const MORE = [
   '/groups/default/default',
   '/groups/new',
   '/clients/127.0.0.1',
+  '/devices?tab=links',
+  '/devices/activate',
   '/policies/new',
   '/requests?state=all',
 ];

@@ -318,9 +318,6 @@ func sourceImageBounds(image *replication.Image, limits replication.Limits) erro
 	for _, raw := range image.Payload.Objects {
 		var h struct {
 			Kind string `json:"kind"`
-			Spec struct {
-				Owner kinds.Owner `json:"owner"`
-			} `json:"spec"`
 		}
 		if err := json.Unmarshal(raw, &h); err != nil {
 			return replication.ErrInvalid
@@ -337,8 +334,18 @@ func sourceImageBounds(image *replication.Image, limits replication.Limits) erro
 			return replication.ErrTooLarge
 		}
 		if h.Kind == kinds.KindIntegrationNameAllocation {
-			ownerAllocations[h.Spec.Owner]++
-			if ownerAllocations[h.Spec.Owner] > kinds.MaxSourceAllocations {
+			// Only here is spec.owner the owner of a source. In other kinds it is
+			// something else: a text in a Device and a DeviceToken.
+			var a struct {
+				Spec struct {
+					Owner kinds.Owner `json:"owner"`
+				} `json:"spec"`
+			}
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return replication.ErrInvalid
+			}
+			ownerAllocations[a.Spec.Owner]++
+			if ownerAllocations[a.Spec.Owner] > kinds.MaxSourceAllocations {
 				return replication.ErrTooLarge
 			}
 		}

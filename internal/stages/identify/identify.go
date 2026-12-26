@@ -13,6 +13,14 @@
 //
 // Before the first Index is built (zonecache not yet synced) the stage
 // leaves both unset and the query is not filtered.
+//
+// A query that came with the credential of a managed device (Client.Device,
+// dev-docs/device-agent.md 6.2) is verified here, against the same Index that
+// then selects its group. A verified device has the one group and the one name
+// of its record; the inventory, DHCP leases and reverse names of its address
+// are not read, because on a foreign network they describe another machine. A
+// credential that is not verified gets neither groups nor a policy, and the
+// control stage refuses the query.
 package identify
 
 import (
@@ -77,6 +85,7 @@ func (s *Stage) Name() string { return "identify" }
 // Dependent requests inherit this context and never re-identify against a newer
 // policy source or a different inventory observation.
 type identification struct {
+	// membership and index are nil for a device credential that was refused.
 	membership *policy.Membership
 	index      *policy.Index
 	at         time.Time
@@ -110,12 +119,29 @@ func (s *Stage) RateLimitExempt(req *pipeline.Request) (bool, error) {
 	return selected.membership.RateLimitExempt(), nil
 }
 
+// DeviceVerified verifies the device credential of req early, for the ingress stage,
+// and reports whether it is valid; false for a request without one. It fills
+// Client.Device against the same captured index that the normal identify position
+// then reuses, so one query never mixes two generations.
+func (s *Stage) DeviceVerified(req *pipeline.Request) (bool, error) {
+	if req.Client.Device == nil {
+		return false, nil
+	}
+	if _, err := s.identify(req); err != nil {
+		return false, err
+	}
+	return req.Client.Device.Verified(), nil
+}
+
 func (s *Stage) identify(req *pipeline.Request) (*identification, error) {
 	if req.Serving != nil && s.Capture == nil {
 		return nil, pipeline.ErrServingCapture
 	}
 	if req.Ctx != nil {
 		if selected, ok := req.Ctx.Value(s).(*identification); ok {
+			if selected.index == nil {
+				return nil, nil // a refused credential stays refused
+			}
 			req.Client.GroupIDs = selected.membership.GroupIDs
 			return selected, nil
 		}
@@ -123,6 +149,9 @@ func (s *Stage) identify(req *pipeline.Request) (*identification, error) {
 	at := req.Received
 	if at.IsZero() {
 		at = s.now()
+	}
+	if req.Client.Device != nil {
+		return s.identifyDevice(req, at)
 	}
 	if (s.Inventory != nil || s.CaptureInventory != nil || s.Hostnames != nil || s.FallbackHostnames != nil || s.LeaseMACs != nil || req.Serving != nil) && !req.Client.IdentityCaptured {
 		var snapshot *inventory.Snapshot
@@ -152,23 +181,9 @@ func (s *Stage) identify(req *pipeline.Request) (*identification, error) {
 			req.Client.Names = s.FallbackHostnames.Hostnames(req.Client.Addr.Addr())
 		}
 	}
-	var ix *policy.Index
-	if s.Capture != nil {
-		var err error
-		ix, err = s.Capture(req)
-		if err != nil {
-			return nil, err
-		}
-	} else if req.Serving != nil {
-		return nil, pipeline.ErrServingCapture
-	} else if s.src != nil {
-		ix = s.src.Index()
-	}
-	if ix == nil {
-		if req.Serving != nil {
-			return nil, pipeline.ErrServingCapture
-		}
-		return nil, nil
+	ix, err := s.index(req)
+	if err != nil || ix == nil {
+		return nil, err
 	}
 	// The lease fill runs once, with the first identification of the
 	// request, and only when the captured index has a ClientGroup mac
@@ -186,12 +201,77 @@ func (s *Stage) identify(req *pipeline.Request) (*identification, error) {
 		}
 	}
 	m := ix.IdentifyAt(req.Client, at)
-	req.Client.GroupIDs = m.GroupIDs
-	selected := &identification{membership: m, index: ix, at: at}
+	return s.pin(req, &identification{membership: m, index: ix, at: at}), nil
+}
+
+// index returns the policy index of req: the captured one of its serving cut, else the
+// present one; nil without an error before the first build.
+func (s *Stage) index(req *pipeline.Request) (ix *policy.Index, err error) {
+	switch {
+	case s.Capture != nil:
+		if ix, err = s.Capture(req); err != nil {
+			return nil, err
+		}
+	case req.Serving != nil:
+		return nil, pipeline.ErrServingCapture
+	case s.src != nil:
+		ix = s.src.Index()
+	}
+	if ix == nil && req.Serving != nil {
+		return nil, pipeline.ErrServingCapture
+	}
+	return ix, nil
+}
+
+// pin hands selected to the request and to every later call for it.
+func (s *Stage) pin(req *pipeline.Request, selected *identification) *identification {
+	if selected.membership != nil {
+		req.Client.GroupIDs = selected.membership.GroupIDs
+	}
 	ctx := req.Ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	req.Ctx = context.WithValue(ctx, s, selected)
-	return selected, nil
+	return selected
+}
+
+// identifyDevice verifies the credential of req and identifies its device; nil when
+// the credential is refused (Client.Device.Denied says why).
+//
+// A Device that was checked before came with a request that lost its identification
+// (a new context), or from the API, where an administrator asks as a device and shows
+// no credential. It is resolved again, so that nobody keeps an identity which the
+// captured index has no longer, and in a copy, because the other requests that share
+// it may be running.
+func (s *Stage) identifyDevice(req *pipeline.Request, at time.Time) (*identification, error) {
+	c := &req.Client
+	c.IdentityCaptured = true
+	c.MACs, c.Names, c.Tags, c.GroupIDs, c.ClientID, c.InventorySource = nil, nil, nil, nil, "", ""
+	ix, err := s.index(req)
+	if err != nil {
+		return nil, err
+	}
+	d := c.Device
+	if d.Checked {
+		again := *d
+		d, c.Device = &again, &again
+	}
+	switch {
+	case d.Cred.Form != 0 || !d.Checked:
+		d.Identity, d.Denied = ix.VerifyDevice(d.Cred, at)
+	case d.Identity != nil:
+		if again, ok := ix.DeviceByID(d.Identity.ID); ok {
+			d.Identity = again
+		} else {
+			d.Identity, d.Denied = nil, pipeline.DeviceUnknown
+		}
+	}
+	d.Checked = true
+	if !d.Verified() {
+		s.pin(req, &identification{at: at})
+		return nil, nil
+	}
+	c.Names = d.Identity.ClientNames
+	return s.pin(req, &identification{membership: ix.IdentifyAt(*c, at), index: ix, at: at}), nil
 }

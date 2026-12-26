@@ -43,7 +43,9 @@ type Status struct {
 	Source string `json:"source,omitempty"`
 	// Nodes is the effective node limit and Features the effective licensed
 	// features, after the state is applied.
-	Nodes    int       `json:"nodes"`
+	Nodes int `json:"nodes"`
+	// Devices is the effective device limit. Unlike PolicyLimit, 0 means none.
+	Devices  int       `json:"devices" doc:"How many managed devices may be enrolled; 0 means none."`
 	Features []Feature `json:"features" nullable:"false"`
 	// PolicyLimit is how many Policy objects may exist; 0 means no limit.
 	PolicyLimit int `json:"policyLimit" doc:"How many Policy objects may exist; 0 means no limit."`
@@ -165,6 +167,7 @@ func statusAt(claims *Claims, err error, source string, now time.Time) Status {
 		return c
 	}
 	s.Nodes = claims.Nodes
+	s.Devices = claims.DeviceLimit()
 	s.PolicyLimit = 0
 	s.Features = []Feature{}
 	for _, f := range Features() {
@@ -275,14 +278,53 @@ func (m *Manager) CheckPolicyCreate(defaultNamespace, namespace, name string, n 
 	return m.CheckPolicies(n)
 }
 
+// ErrDeviceLimit is wrapped by CheckDevices when no more devices may be enrolled.
+var ErrDeviceLimit = errors.New("device limit reached")
+
+// CheckDevices returns nil when one more device may be enrolled while n devices
+// count (Device.Counts in api/devicekinds). It wraps ErrFeature when the license
+// covers no devices at all, and ErrDeviceLimit when the number is used up.
+//
+// Only a new seat asks: enrolling, approving, activating, making a profile. A
+// config, a status, a rotation, leaving, the re-enrollment of an existing device, an
+// edit and a revocation never do, and neither does anything on the query path
+// (dev-docs/device-agent.md 10.3).
+//
+// It is a method of Status so that a SQLite writer transaction can use the status
+// of a captured Cut: the methods of Manager take a lock that the transaction's host
+// already holds. The error names the numbers; it is for an administrator and never
+// for an agent.
+func (s Status) CheckDevices(n int) error {
+	if !s.Allows(FeatureDevices) {
+		return fmt.Errorf("%w: enrolling a device needs a license that covers devices (state %s)", ErrFeature, s.State)
+	}
+	if n < s.Devices {
+		return nil
+	}
+	return fmt.Errorf("%w: %d devices are enrolled and the license (state %s) allows %d", ErrDeviceLimit, n, s.State, s.Devices)
+}
+
+// Evaluate verifies raw like Set and returns the status it would give this node
+// now, without installing it: the check of `kudurru license verify` and of
+// PUT /api/v1/license. Source of the status is empty. The error is that of Verify;
+// it never contains the key. A key that is expired past its grace period or not
+// valid yet is no error here: its state is StateExpired or StateInvalid.
+func (m *Manager) Evaluate(raw string) (Status, error) {
+	c, err := Verify(raw, m.ring)
+	if err != nil {
+		return statusAt(nil, err, "", m.clock()), err
+	}
+	return statusAt(&c, nil, "", m.clock()), nil
+}
+
 // Unrestricted returns a Manager that allows every feature and any number
-// of nodes, for tests of code that sits behind a license check.
+// of nodes and devices, for tests of code that sits behind a license check.
 func Unrestricted() *Manager {
 	m := &Manager{now: time.Now}
 	far := time.Now().AddDate(100, 0, 0)
 	m.claims = &Claims{
 		ID: "unrestricted", Issuer: Issuer, Licensee: "tests", Plan: PlanEnterprise,
-		Nodes: math.MaxInt32, IssuedAt: time.Now().Unix(), ExpiresAt: far.Unix(),
+		Nodes: math.MaxInt32, Devices: math.MaxInt32, IssuedAt: time.Now().Unix(), ExpiresAt: far.Unix(),
 	}
 	m.source = "test"
 	m.refreshLocked()
@@ -344,11 +386,12 @@ func (m *Manager) Run(ctx context.Context, sources []Source, interval time.Durat
 			log.Warn("license key", "error", err)
 		}
 		s := m.Status()
-		if s.State == last.State && s.ID == last.ID && s.Source == last.Source {
+		// A changed license keeps its ID, so the numbers count too.
+		if s.State == last.State && s.ID == last.ID && s.Source == last.Source && s.Nodes == last.Nodes && s.Devices == last.Devices {
 			return
 		}
 		last = s
-		attrs := []any{"state", s.State, "nodes", s.Nodes, "features", s.Features}
+		attrs := []any{"state", s.State, "nodes", s.Nodes, "devices", s.Devices, "features", s.Features}
 		if s.ID != "" {
 			attrs = append(attrs, "plan", s.Plan, "licensee", s.Licensee, "id", s.ID, "source", s.Source)
 		}

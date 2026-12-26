@@ -8,7 +8,7 @@
 // businessRequestId (api/licenses.ts).
 
 import type { BusinessRequestStatus, ResponseOf } from '../../shared/api';
-import { BUSINESS_EDITIONS, BUSINESS_REQUEST_MAX_NODES, type BusinessEdition } from '../../shared/catalog';
+import { BUSINESS_EDITIONS, BUSINESS_REQUEST_MAX_DEVICES, BUSINESS_REQUEST_MAX_NODES, type BusinessEdition } from '../../shared/catalog';
 import { q, readJson, v, validate, type Infer } from '../http/body';
 import { HttpError, json } from '../http/errors';
 import type { PartialHandlerMap } from '../http/types';
@@ -25,10 +25,12 @@ const BusinessShape = v.object({
   company: v.string({ min: 1, max: 160, trim: true }),
   edition: v.enum(EDITIONS),
   nodes: v.int({ min: 1, max: BUSINESS_REQUEST_MAX_NODES }),
+  // Optional: a form that was loaded before the question existed does not send it.
+  devices: v.optional(v.nullable(v.int({ min: 0, max: BUSINESS_REQUEST_MAX_DEVICES }))),
   details: v.optional(v.string({ max: 1500, trim: true, multiline: true })),
 });
 
-const FORM_FIELDS = ['name', 'email', 'company', 'edition', 'nodes', 'details'];
+const FORM_FIELDS = ['name', 'email', 'company', 'edition', 'nodes', 'devices', 'details'];
 
 const CloseShape = v.object({ note: v.string({ min: 1, max: 2000, trim: true, multiline: true }) });
 
@@ -46,7 +48,7 @@ function parseForm(raw: unknown): { body: Infer<typeof BusinessShape>; honeypot:
 export const businessRequestHandlers: PartialHandlerMap = {
   publicBusinessRequest: async (ctx) => {
     const { body, honeypot } = await readJson(ctx, parseForm);
-    await submitBusinessRequest(ctx, { ...body, details: body.details ?? '', honeypot });
+    await submitBusinessRequest(ctx, { ...body, devices: body.devices ?? null, details: body.details ?? '', honeypot });
     return json<ResponseOf<'publicBusinessRequest'>>({ status: 'sent' }, { status: 202 });
   },
 

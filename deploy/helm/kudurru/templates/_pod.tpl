@@ -141,6 +141,18 @@ spec:
           protocol: UDP
         {{- end }}
         {{- end }}
+        {{- with .Values.dns.devices }}
+        {{- if .enabled }}
+        - name: devices
+          containerPort: {{ .port }}
+          protocol: TCP
+        {{- if .http3 }}
+        - name: devices-http3
+          containerPort: {{ .port }}
+          protocol: UDP
+        {{- end }}
+        {{- end }}
+        {{- end }}
         - name: api
           containerPort: 8080
           protocol: TCP
@@ -401,6 +413,10 @@ edge Deployment/DaemonSet and, with sidecar=true, inside the kudurru pod.
     {{- end }}
     {{- if $s.doh3.enabled }}
     - --doh3=0.0.0.0:{{ $s.doh3.port }}
+    {{- end }}
+    {{- $devices := include "kudurru.edge.devices" $root }}
+    {{- if ne $devices "off" }}
+    - --devices={{ $devices }}
     {{- end }}
     {{- if $e.authoritativeCache }}
     - --authoritative-cache

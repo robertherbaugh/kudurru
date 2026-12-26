@@ -1,8 +1,9 @@
 # Client identity and transport IDs
 
 Client groups can match exact IPs, MAC addresses, CIDRs, hostnames, hostname
-globs or client IDs. The first matching tier selects all matching groups:
-exact IP → MAC → longest nonzero CIDR → hostname → name glob → client ID →
+globs or client IDs. A [managed device](devices.md) is identified by its credential
+before all of these, and belongs to exactly the group in its record. For every other
+client the first matching tier selects all matching groups: exact IP → MAC → longest nonzero CIDR → hostname → name glob → client ID →
 catch-all `/0` → default. Inventory supplies MACs and hostnames from memory.
 Expired inventory stops identifying a device, and reassigned IPs never inherit
 an older device's policy. SQLite can populate inventory through the background
@@ -19,6 +20,7 @@ A matcher matches only when kudurru has that identity for the query:
 | Matcher | Source | What it needs |
 |---|---|---|
 | `ip`, `cidr` | The source address of the query, or the address in an authenticated PROXYv2 header from a trusted edge | Nothing more |
+| none, the record of the device | The credential of a managed device: a header of its DNS over HTTPS request, or a part of the path or server name for a profile without the agent | [Managed devices](devices.md) |
 | `clientID` | The server name of a DoT or DoQ connection, or the path of a DoH or DoH3 request | The listener settings on this page |
 | `mac` | An inventory integration that reports the device with its addresses, or a live lease of the built-in DHCP server on this node | A running integration ([integrations.md](integrations.md) says on which deployments integrations run), or the DHCP server leasing the address |
 | `hostname`, `nameGlob` | An inventory integration and the lease names of the built-in DHCP server ([dhcp-dns.md](dhcp-dns.md)); when neither has a name for the address, the optional reverse-PTR lookup ([`clientNames.reversePTR`](../../docs-site/content/reference/configuration.md#clientNames.reversePTR.enabled)) | One of these sources for the device |
@@ -158,7 +160,7 @@ edge:
 
 The command-line forms are `kudurru edge run --client-id-domain dot.example.com
 --client-ids`. With these settings, the same client ID selects the same client
-group and policy whether the device talks to kudurru directly or through the
+group and policy whether the client talks to kudurru directly or through the
 edge. Through the edge, `phone.dot.example.com` and `/dns-query/phone` select
 `phone`. A server name with more than one label before the suffix carries no
 ID. With `clientIDs` on, the edge answers HTTP 404 for every other path below
@@ -183,3 +185,68 @@ the FIN separately now and then: in our tests a Go (quic-go) client did so for
 roughly one DoH3 request in seven to one in fifteen on a fresh connection. If DoQ or DoH3 clients
 behind the edge see occasional timeouts, check whether they send the FIN on
 its own, or point them at a kudurru listener directly.
+
+## Managed devices through the dnsdist edge
+
+A managed device normally talks to the devices listener of kudurru on port 8443, also in
+the deployment shapes with an edge. The edge can carry the DNS part instead. Then it
+reads the credential of the device from the DNS over HTTPS request and passes it to
+kudurru in a private PROXYv2 TLV, `0xE2`, next to the shared secret `0xE0`. kudurru
+verifies it; the edge cannot. The mode is a setting of the edge's node file:
+
+```yaml
+edge:
+  devices: allow                                       # off (default), allow or only
+  proxyProtocolSecretFile: /run/secrets/proxy_secret   # required
+  tlsDir: /run/secrets/edge-tls                        # a certificate that laptops trust
+```
+
+| `edge.devices` | Request with a well-formed credential | Request without one | Malformed credential |
+|---|---|---|---|
+| `off` | Served as if it had none | Served as before | Served as before |
+| `allow` | Passed to kudurru | Served as before | 403 |
+| `only` | Passed to kudurru | 403 | 403 |
+
+The command-line form is `kudurru edge run --devices allow`. With `allow` or `only`, every
+path other than `/dns-query` and one label below it is 404.
+
+The entry of the edge in `devices.endpoints` needs two things that a direct entry does
+not:
+
+```yaml
+devices:
+  endpoints:
+    - id: edge
+      dns: https://dns.example.com/dns-query   # the edge
+      api: https://agent.example.com           # the API server; the edge has no agent API
+      scope: public
+      trust: webpki                            # both names have a public certificate
+```
+
+`api` leads to the API listener of kudurru (port 8080), which serves the same agent API.
+Let a proxy pass only the path `/kudurru-agent/v1/` to it, so that the dashboard stays
+inside. On Kubernetes that is [`agentIngress`](helm.md#managed-devices).
+
+Before you use it:
+
+- **Render again and restart the edge after a change of `edge.devices`.** `kudurru edge run`
+  reads it at start only. An edge without it ignores the credential; a laptop notices that and
+  does not count such an endpoint as protection.
+- **The access list must admit the laptops.** `--acl` allows only private and loopback
+  networks by default, so an edge that faces the Internet needs it changed. The list counts for
+  all protocols of the edge, port 53 too: set `control.allowedNetworks` in kudurru to
+  the networks that may ask without a credential, and do not forward port 53.
+- **Dynamic blocks count per address.** A whole office behind one address can be stopped
+  because of one laptop.
+- Queries of devices never use the packet cache of the edge, and are left out of its own
+  dnstap output.
+- dnsdist shows one `Authorization` header to its rules, even when a request has two. A
+  listener of kudurru refuses such a request; the edge judges the header that it sees.
+- With `devices: off` and a `clientIDDomain`, a server name that has the form of a device
+  credential is still passed on as a client ID, and kudurru then treats it as a
+  credential. With `allow` and `only` the edge drops it.
+- The credential crosses the way from the edge to kudurru in clear text, like the shared
+  secret. Keep that way on one host or in a trusted network.
+
+This was tested with dnsdist 2.1.4 and a real agent on test networks, not with a public name
+or certificate.

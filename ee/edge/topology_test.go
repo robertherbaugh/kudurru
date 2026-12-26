@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robertherbaugh/kudurru/internal/dnsserver/proxyproto"
 )
 
 var testCreds = Credentials{ConsoleKey: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", APIKey: "api", Password: "pw"}
@@ -226,5 +228,51 @@ func TestBuildClientIDs(t *testing.T) {
 	top.Binds[2].DoHPaths = []string{"/dns-query/"}
 	if err := top.Validate(); err == nil || !strings.Contains(err.Error(), "client ID paths") {
 		t.Fatalf("DoH path ending in '/': %v", err)
+	}
+}
+
+// TestBuildDevices: device credentials need the PROXYv2 secret and a DNS over HTTPS
+// frontend (dev-docs/device-agent.md 5.13).
+func TestBuildDevices(t *testing.T) {
+	secret := strings.Repeat("ab", 32)
+	be := []Backend{{Name: "n1", Address: "10.0.0.1:5353"}}
+	full := Options{ServerID: "e", CertFile: "/c", KeyFile: "/k", ProxyProtocolSecret: secret}
+	for mode, enabled := range map[DeviceMode]bool{"": false, DevicesOff: false, DevicesAllow: true, DevicesOnly: true} {
+		o := full
+		o.Devices = mode
+		top, err := Build(o, be, testCreds)
+		if err != nil {
+			t.Fatalf("mode %q: %v", mode, err)
+		}
+		if top.Devices != mode || top.Devices.Enabled() != enabled {
+			t.Errorf("mode %q: topology has %q, enabled %v", mode, top.Devices, top.Devices.Enabled())
+		}
+	}
+	for _, protocol := range []Protocol{DoH, DoH3} {
+		o := full
+		o.Devices, o.Protocols = DevicesOnly, []Protocol{protocol}
+		if _, err := Build(o, be, testCreds); err != nil {
+			t.Errorf("%s alone: %v", protocol, err)
+		}
+	}
+	for want, change := range map[string]func(*Options){
+		"proxy protocol secret": func(o *Options) { o.ProxyProtocolSecret = "" },
+		"DoH or DoH3":           func(o *Options) { o.Protocols = []Protocol{Do53, DoT, DoQ} },
+		"unknown mode":          func(o *Options) { o.Devices = "yes" },
+	} {
+		o := full
+		o.Devices = DevicesAllow
+		change(&o)
+		if _, err := Build(o, be, testCreds); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want an error about %s, got %v", want, err)
+		}
+	}
+}
+
+// The TLV types are a protocol between edge and backend, written down on both sides.
+func TestProxyTLVTypes(t *testing.T) {
+	if ProxyTLVSecret != proxyproto.TLVTypeSecret || ProxyTLVClientID != proxyproto.TLVTypeClientID || ProxyTLVDevice != proxyproto.TLVTypeDevice {
+		t.Errorf("edge %#x %#x %#x, backend %#x %#x %#x", ProxyTLVSecret, ProxyTLVClientID, ProxyTLVDevice,
+			proxyproto.TLVTypeSecret, proxyproto.TLVTypeClientID, proxyproto.TLVTypeDevice)
 	}
 }

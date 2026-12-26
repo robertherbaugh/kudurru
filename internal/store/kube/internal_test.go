@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	devicekinds "github.com/robertherbaugh/kudurru/api/devicekinds/v1alpha1"
 	internalkinds "github.com/robertherbaugh/kudurru/api/internalkinds/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/validator"
@@ -304,6 +305,102 @@ func TestEnvtestInternalKinds(t *testing.T) {
 		}
 		if strings.Contains(safe.String(), "LocalUser") || strings.Contains(safe.String(), "passwordHash") {
 			t.Errorf("safe snapshot leaks internal kinds:\n%s", safe.String())
+		}
+	})
+}
+
+// TestEnvtestDamagedDevice: a Secret that somebody has edited by hand hides no other
+// device, can be deleted, and its deletion is an event. Other kinds keep their error.
+func TestEnvtestDamagedDevice(t *testing.T) {
+	requireEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	scheme := internalScheme(t)
+	if err := devicekinds.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestStore(t, Options{Scheme: scheme, InternalKinds: append(internalKindList(), devicekinds.KindDevice, devicekinds.KindDeviceToken)})
+	objects := []store.Object{
+		&devicekinds.Device{ObjectMeta: metav1.ObjectMeta{Name: "k7q2mfa5xw3c"}, Spec: devicekinds.DeviceSpec{
+			Name: "laptop", Group: "default/default", State: devicekinds.StateActive, Kind: devicekinds.DeviceKindAgent, Platform: "linux", EnrolledAt: metav1.Now().Rfc3339Copy(), EnrolledVia: "file",
+			Credentials: []devicekinds.DeviceCredential{{ID: "k7q2mfa5xw3c", Form: "header", SHA256: strings.Repeat("ab", 32), CreatedAt: metav1.Now().Rfc3339Copy()}}}},
+		&devicekinds.DeviceToken{ObjectMeta: metav1.ObjectMeta{Name: "t4m6zqp2hd7n"}, Spec: devicekinds.DeviceTokenSpec{SHA256: strings.Repeat("cd", 32), Group: "default/default", MaxUses: 1}},
+	}
+	damage := func(kind store.Kind, name string) {
+		t.Helper()
+		var sec corev1.Secret
+		if err := shared.admin.Get(ctx, client.ObjectKey{Namespace: "kudurru-system", Name: InternalSecretName(kind, "", name)}, &sec); err != nil {
+			t.Fatal(err)
+		}
+		sec.Data[InternalObjectKey] = []byte("{oops")
+		if err := shared.admin.Update(ctx, &sec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, o := range objects {
+		kind := store.KindOf(o)
+		t.Run(string(kind), func(t *testing.T) {
+			w, err := s.Watch(ctx, kind, store.WatchOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer w.Stop()
+			if ev := next(t, w); ev.Type != store.Bookmark {
+				t.Fatal("first event", ev.Type)
+			}
+			for _, way := range []string{"store", "kubectl"} {
+				made, err := s.Apply(ctx, o.DeepCopyObject().(store.Object), store.ApplyOptions{Manager: store.ManagerAPI})
+				if err != nil {
+					t.Fatal(err)
+				}
+				key := store.KeyOf(made)
+				if ev := next(t, w); ev.Type != store.Added {
+					t.Fatal("after the creation", ev.Type)
+				}
+				damage(kind, key.Name)
+				if list, err := s.List(ctx, kind, store.ListOptions{}); err != nil || len(list.Items) != 0 {
+					t.Fatalf("list %v, %v", list.Items, err)
+				}
+				if way == "kubectl" {
+					if err := shared.admin.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "kudurru-system", Name: InternalSecretName(kind, "", key.Name)}}); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					// The caller has the object as it was before the damage.
+					opts := store.DeleteOptions{Manager: store.ManagerAPI, ExpectedUID: "another", ExpectedResourceVersion: made.GetResourceVersion()}
+					if err := s.Delete(ctx, key, opts); !errors.Is(err, store.ErrConflict) {
+						t.Fatal("with another UID:", err)
+					}
+					opts.ExpectedUID = string(made.GetUID())
+					if err := s.Delete(ctx, key, opts); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if ev := next(t, w); ev.Type != store.Deleted || store.KeyOf(ev.Object) != key || ev.Object.GetUID() != made.GetUID() {
+					t.Fatalf("%s: %s %v", way, ev.Type, ev.Object)
+				}
+			}
+		})
+	}
+	t.Run("another kind", func(t *testing.T) {
+		user := &internalkinds.LocalUser{ObjectMeta: metav1.ObjectMeta{Name: "damaged"}, Spec: internalkinds.LocalUserSpec{PasswordHash: "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA"}} //nolint:gosec // G101: a dummy hash
+		made, err := s.Apply(ctx, user, store.ApplyOptions{Manager: store.ManagerAPI})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "kudurru-system", Name: InternalSecretName(internalkinds.KindLocalUser, "", "damaged")}}
+		if err := shared.admin.Get(ctx, client.ObjectKeyFromObject(secret), secret); err != nil {
+			t.Fatal(err)
+		}
+		secret.Data[InternalObjectKey] = []byte("{oops")
+		if err := shared.admin.Update(ctx, secret); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Delete(ctx, store.KeyOf(made), store.DeleteOptions{Manager: store.ManagerAPI}); err == nil || errors.Is(err, store.ErrNotFound) {
+			t.Fatal("deleted unread:", err)
+		}
+		if err := shared.admin.Delete(ctx, secret); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

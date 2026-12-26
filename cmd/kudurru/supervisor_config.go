@@ -56,6 +56,7 @@ var edgeSettings = map[string]string{
 	"dnstap-identity":             "edge.dnstapIdentity",
 	"client-id-domain":            "edge.clientIDDomain",
 	"client-ids":                  "edge.clientIDs",
+	"devices":                     "edge.devices",
 	"threads":                     "edge.threads",
 	"dnsdist-bin":                 "edge.dnsdistBin",
 	"dnsdist-user":                "edge.dnsdistUser",
@@ -245,6 +246,7 @@ func (f *edgeFlags) load(cmd *cobra.Command, path string) error {
 	f.serverID = e.ServerID
 	f.dnstapTarget, f.dnstapIdentity = e.DnstapTarget, e.DnstapIdentity
 	f.clientIDDomain, f.clientIDs = e.ClientIDDomain, e.ClientIDs
+	f.devices = e.Devices
 	f.threads = e.Threads
 	f.dnsdistBin = e.DNSDistBin
 	f.dnsdistUser = e.DNSDistUser

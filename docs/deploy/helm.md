@@ -383,6 +383,84 @@ the edge kudurru terminates TLS with the `kubernetes.io/tls` Secret named by
 `tls.secretName`; with the edge dnsdist terminates it with
 `edge.tlsSecretName`.
 
+### Managed devices
+
+Laptops with the Kudurru Agent use this cluster from every network
+([devices.md](devices.md)). The chart opens the devices listener and sets
+`devices.enabled`:
+
+```yaml
+license:
+  existingSecret: kudurru-license       # a key that covers managed devices
+dns:
+  devices:
+    enabled: true                       # port: 8443, http3: false
+config:
+  settings:
+    devices:
+      defaultGroup: default/laptops
+      endpoints:
+        - {id: office, dns: "https://192.0.2.53:8443/dns-query", scope: lan}
+        - {id: away, dns: "https://dns.example.com:8443/dns-query", scope: public}
+```
+
+- Without an edge, port 8443 joins the dns Service. With a separate edge it gets the
+  Service `<release>-devices` in front of the kudurru pods, because this listener does not go
+  through dnsdist; `dns.devices.service` sets its type, class and annotations. Keep
+  `externalTrafficPolicy: Local`: the limit of failed credentials counts per address.
+- `networkPolicy.enabled` opens the port for everyone. The listener answers only a device
+  credential or an enrollment link.
+- With `hostNetwork`, the port must be free on every node. Network controllers often use 8443.
+- The settings file is read-only in the pods, so `kudurru devices setup --enable` and the
+  address fields of the dashboard answer `managed_by`. Links, approval, groups and
+  everything else work in the dashboard and the CLI.
+- If the cluster can be rebuilt with the same laptops, set
+  `config.settings.devices.instance` to the value that `kudurru devices setup` prints, and
+  keep the encryption key and the [device Secrets](runbooks.md#backups-and-managed-devices).
+
+To take laptops through the DNS over HTTPS port of the dnsdist edge instead, their queries go
+to the edge and the agent API to an Ingress of its own:
+
+```yaml
+edge:
+  enabled: true
+  devices: allow                        # "off" (quoted) is the default; "only" refuses others
+  tlsSecretName: dns-tls                # a public certificate for dns.example.com
+service:
+  doh:
+    enabled: true
+agentIngress:
+  enabled: true
+  className: nginx
+  host: agent.example.com               # not the host of the dashboard's Ingress
+  tls: [{secretName: agent-tls, hosts: [agent.example.com]}]
+config:
+  node:
+    listeners:
+      api:
+        trustedProxies: [10.244.0.0/16] # where the Ingress controller connects from
+  settings:
+    devices:
+      enabled: true
+      endpoints:
+        - id: away
+          dns: https://dns.example.com/dns-query
+          api: https://agent.example.com
+          scope: public
+          trust: webpki
+```
+
+`agentIngress` routes only `/kudurru-agent/v1/` to the API Service, so it can be public where
+the dashboard is not; with `networkPolicy.apiFrom`, admit the controller there. The mode
+does not work with `edge.mode=sidecar`. An edge that faces the Internet needs an access
+list for its clients, which goes in as `edge.extraArgs: ["--acl=..."]`; it counts for port 53
+as well. Read
+[Managed devices through the dnsdist edge](client-identity.md#managed-devices-through-the-dnsdist-edge)
+first.
+
+Both examples were rendered and checked against the Kubernetes schemas. No laptop has used a
+real cluster, load balancer or Ingress controller yet.
+
 ### DHCPv4
 
 In `mode: kubernetes`, `dhcp.enabled=true` with `dhcp.serverAddress` (the
@@ -516,7 +594,8 @@ from edge pods (plus `edge.proxyProtocolFrom` as ipBlocks in the
 hostNetwork daemonset mode), the internal listener :8082 only from kudurru
 and edge pods, the API from `networkPolicy.apiFrom` (default: everyone),
 metrics from `networkPolicy.metricsFrom`, probes on :8081, and with
-`blockPage.enabled` the block page ports from everyone. Egress is not
+`blockPage.enabled` the block page ports and with `dns.devices.enabled` the
+devices port from everyone. Egress is not
 restricted. If your cluster restricts egress with its own policies (a
 default-deny NetworkPolicy, a CNI egress gateway or firewall), allow the
 kudurru pods UDP and TCP 53 to the upstream servers, or to any address

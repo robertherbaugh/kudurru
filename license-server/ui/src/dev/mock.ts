@@ -10,7 +10,7 @@
 // send, revise, countersign, void, and the customer's accept and decline
 // change them (no gap or hash is computed: sending sets the fixture hash).
 import type { AcceptOrderFormBody, CreateOrderFormBody, CustomerDetail, DeclineOrderFormBody, LicenseDetail, MyOrderForm, OrderForm, OrderFormTerms } from '@shared/api';
-import { orderFormDocument, orderFormGaps } from '@shared/orderForms';
+import { orderFormDocument, orderFormGaps, withTermDefaults } from '@shared/orderForms';
 import { apiError, createFetchMock, reply } from './api';
 import * as f from './fixtures';
 
@@ -25,7 +25,7 @@ export function startDevMock(): void {
   const detail = (id: string): LicenseDetail => (id === 'lic_withdrawn' ? { ...f.withdrawnLicenseDetail, id } : { ...f.licenseDetail, id });
   const customer: CustomerDetail = f.customerDetail;
   const now = () => new Date().toISOString();
-  const orders = new Map<string, OrderForm>([f.draftOrderForm, f.sentOrderForm, f.acceptedOrderForm, f.executedOrderForm].map((o) => [o.id, o]));
+  const orders = new Map<string, OrderForm>([f.draftOrderForm, f.deviceDraftOrderForm, f.sentOrderForm, f.acceptedOrderForm, f.executedOrderForm].map((o) => [o.id, o]));
   const order = (id: string | undefined) => orders.get(id ?? '');
   const save = (o: OrderForm, patch: Partial<OrderForm>) => {
     const terms = patch.terms ?? o.terms;
@@ -93,9 +93,10 @@ export function startDevMock(): void {
       items: [
         f.licenseSummary,
         { ...f.licenseSummary, id: 'lic_personal01', licensee: 'Ada Lovelace', plan: 'personal', nodes: 3, features: null, state: 'expiring', expiresOn: '2026-11-01' },
+        { ...f.licenseSummary, id: 'lic_enterprise01', licensee: 'Initech Fleet', plan: 'enterprise', nodes: 5, devices: 2500, features: null },
         { ...f.licenseSummary, id: 'lic_withdrawn', licensee: 'Initech', state: 'withdrawn' },
       ],
-      total: 3,
+      total: 4,
     }),
     licenseGet: ({ params }) => detail(params.id ?? ''),
     licenseIssue: ({ body }) => {
@@ -133,7 +134,7 @@ export function startDevMock(): void {
       const c = b.customerId ? { id: customer.id, name: customer.name, kind: customer.kind } : { id: `cus_new${n}`, name: b.newCustomer?.name ?? 'New organization', kind: 'organization' as const };
       return save(
         { ...f.draftOrderForm, id: `ord_new${n}`, number: `OF-2026-${String(n).padStart(4, '0')}`, customer: c, businessRequestId: b.businessRequestId ?? null, createdAt: now(), createdBy: admin },
-        { terms: b.terms },
+        { terms: withTermDefaults(b.terms) },
       );
     },
     orderFormUpdate: ({ params, body }) => act(params.id, ['draft'], (o) => ({ terms: { ...o.terms, ...(body as { terms: Partial<OrderFormTerms> }).terms } })),

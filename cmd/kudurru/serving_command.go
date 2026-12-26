@@ -5,13 +5,16 @@ import (
 	"errors"
 	"time"
 
+	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/auth"
 	"github.com/robertherbaugh/kudurru/internal/auth/providercoordinator"
+	"github.com/robertherbaugh/kudurru/internal/config"
 	"github.com/robertherbaugh/kudurru/internal/rbac"
 	"github.com/robertherbaugh/kudurru/internal/serving"
 	"github.com/robertherbaugh/kudurru/internal/servingauth"
 	"github.com/robertherbaugh/kudurru/internal/servingbuild"
 	"github.com/robertherbaugh/kudurru/internal/servinghttp"
+	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/replication"
 	"github.com/robertherbaugh/kudurru/internal/store/sqlite"
 )
@@ -297,4 +300,59 @@ func (s *servingRuntime) currentAuthCommandOnce(ctx context.Context, fn func(con
 		return true, err
 	}
 	return true, checkWriter(ctx)
+}
+
+// systemCommand runs an explicit command of this node itself: a janitor, or the
+// agent API for a machine that fn authenticates in the transaction. It binds the
+// original elected episode and full dependency exclusions, without an HTTP lease
+// or a human grant, and wakes the publisher after a successful completion.
+func (s *servingRuntime) systemCommand(ctx context.Context, fn func(context.Context, *sqlite.CommandTx) error) error {
+	status := s.primary.driver.Status()
+	if !status.Running {
+		return replication.ErrFenced
+	}
+	writer := s.primary.writer.active.Load()
+	ctx, release, err := s.primary.writer.bind(ctx, status.Writer)
+	if err != nil {
+		return err
+	}
+	defer release()
+	target := serving.TermActivation{Term: status.Writer.Term, Incarnation: status.Writer.Incarnation}
+	check := func(ctx context.Context) error {
+		if !s.primary.writer.current(writer) {
+			return replication.ErrFenced
+		}
+		return s.writerCurrent(ctx, target)
+	}
+	if err := check(ctx); err != nil {
+		return err
+	}
+	err = s.providers.WithCommand(ctx, target, func(ctx context.Context, tx *sqlite.CommandTx, _ servingauth.Dependencies) error {
+		if err := check(ctx); err != nil {
+			return err
+		}
+		if err := tx.RequireCommitCheck(check); err != nil {
+			return err
+		}
+		return fn(ctx, tx)
+	})
+	if err == nil {
+		s.publisher.Wake()
+	}
+	return err
+}
+
+// commandSettings returns the settings of this node with the cluster settings as
+// they are in the transaction of a command.
+func (s *servingRuntime) commandSettings(ctx context.Context, tx *sqlite.CommandTx) (*config.Config, error) {
+	var settings public.Kudurru
+	if err := tx.Get(ctx, store.Key{Kind: "Kudurru", Name: "default"}, &settings); err != nil {
+		return nil, err
+	}
+	document, err := servingSettingsDocument(&settings)
+	if err != nil {
+		return nil, err
+	}
+	cfg, _, err := config.ApplyClusterDocument(s.opts.Config, document)
+	return cfg, err
 }

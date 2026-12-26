@@ -26,7 +26,7 @@ If `systemd-resolved` uses port 53, follow the
 2. Start the container:
 
    ```sh
-   docker run -d --name kudurru --restart unless-stopped \
+   docker run -d --name kudurru --hostname dns1 --restart unless-stopped \
      -p 53:53/udp -p 53:53/tcp -p 8080:8080 \
      -v kudurru-data:/var/lib/kudurru \
      -v "$PWD/secrets:/run/secrets:ro" \
@@ -36,6 +36,9 @@ If `systemd-resolved` uses port 53, follow the
    ```
 
 3. Keep a safe copy of both secret files.
+
+`dns1` is the name of the node. You can use a different name. To
+[filter laptops away from home](../devices/README.md) too, you open one more port later.
 
 The volume `kudurru-data` keeps the configuration and logs between restarts.
 The encryption key protects stored secrets. Keep it with your backups.

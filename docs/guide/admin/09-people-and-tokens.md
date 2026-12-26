@@ -28,9 +28,9 @@ bindings give none. The audit log and single sign-on also need a key. See
 
 | Role | Purpose | Can do |
 |---|---|---|
-| Viewer | Look at the setup and the statistics | Read zones, records, lists, policies, groups, clients, settings and statistics |
-| Auditor | Check what happens | Everything that a viewer can do. Also read the query log, the access requests and the audit log, and export them. |
-| Operator | Run the daily work | Everything that an auditor can do, except reading the audit log and exporting the query log. Also change records, lists, policies, groups and clients. Switch blocking on and off. Flush the cache. Answer access requests. |
+| Viewer | Look at the setup and the statistics | Read zones, records, lists, policies, groups, clients, settings and statistics. See, add and remove their own [laptops](../devices/README.md), if an administrator turned this on. |
+| Auditor | Check what happens | Everything that a viewer can do. Also read the query log, the access requests and the audit log, and export them. Read the list of managed devices. |
+| Operator | Run the daily work | Everything that an auditor can do, except reading the audit log and exporting the query log. Also change records, lists, policies, groups, clients and managed devices. Switch blocking on and off. Flush the cache. Answer access requests. |
 | Zone admin | Run one or more zones | Read statistics. Manage the zones and the records in its scope, including transfers. |
 | Admin | Run everything | All functions, including settings, upstreams, nodes and purge of the query log |
 
@@ -44,13 +44,14 @@ in none. Only an administrator with the scope of the whole cluster can add,
 change or remove this label. When the label is removed, the people bound to
 the group lose access to the zone at once.
 
-On Kubernetes, the label may also be set with kubectl or a GitOps tool.
+On Kubernetes, you can also set the label with kubectl or a GitOps tool.
 When an administrator adds, changes or removes it through kudurru, kudurru
-takes over the whole zone object, so the label goes away even if kubectl set
-it. This happens on every label change through kudurru. Each field that
-kubectl or the tool set and that the change from kudurru does not contain is
-removed from the zone, not only the label. If a GitOps tool owns the zone,
-change the label in Git: the tool puts its own label back on its next sync.
+takes over the whole zone object. The label then goes away even if kubectl set
+it. This happens on every label change through kudurru. The change also removes
+each other field that kubectl or the tool set, if the change does not contain it.
+
+If a GitOps tool owns the zone, change the label in Git. The tool puts its own
+label back on its next sync.
 
 Each page of the dashboard shows only what the role can use. A button that
 the role cannot use is gray. A page that the role cannot read shows the
@@ -181,10 +182,12 @@ kudurru iam sa create-token apps backup-robot --uid UID --expires-in 720h
 never show it again: store it in your secret manager at once. List the tokens
 with `kudurru api GET '/auth/tokens?all=true'` and revoke one with
 `kudurru api DELETE /auth/tokens/ID`, or use **Tokens…** on the account's
-row under Access > Identity in the dashboard. Issuing a token needs both
+row under Access > Identity in the dashboard.
+
+Issuing a token needs both
 `serviceaccounts.write` and `tokens.write`; the built-in role Admin has them.
-A token never outlives the API token you issue it with: when you sign in with
-an API token, the new token expires no later than yours, even without
+A token never outlives the API token you issue it with. When you sign in with
+an API token, the new token expires no later than yours. This is also true without
 `--expires-in`. `auth.tokens.maxLifetime` bounds both.
 
 `replace` and `delete` need the exact `--uid` and `--resource-version`.
@@ -197,8 +200,8 @@ token with these commands.
 
 Each delete, and the first disable of an account, keeps a small permanent
 revocation record. Together with active sessions these records share a limit
-of about 4,000 entries per cluster. Prefer disabling a long-lived account to
-creating and deleting one per job: when the limit is reached, deletes and new
+of about 4,000 entries per cluster. Disable a long-lived account.
+Do not create and delete an account for each job. At the limit, deletes and new
 sign-ins answer `503 unavailable` and change nothing.
 
 ### Identity provider objects
@@ -241,8 +244,9 @@ kudurru protects the sign-in against attacks that try many passwords.
 - After 10 failed sign-ins for one user name, kudurru refuses sign-in for
   that user for 15 minutes.
 
-A sign-in session ends after 30 minutes without activity, and after 12
-hours at the most. You can change these times with
+A sign-in session ends after 30 minutes, also while you use the dashboard.
+Then you sign in again. On Kubernetes it ends after 30 minutes without
+activity, and after 12 hours at the most. You can change these times with
 `auth.session.idleTimeout` and `auth.session.lifetime`.
 
 ## See the identity data
@@ -262,6 +266,17 @@ The tab has five sections.
 | **Service accounts** | Accounts for programs, with the number of tokens |
 | **Role bindings** | The role, the scope, the subjects, and where the binding comes from |
 | **Identity providers** | The single sign-on providers |
+
+## When a person leaves
+
+1. Disable the account. For single sign-on, disable it at your identity provider and
+   click **Disable account** in **External accounts**. For a local account, click
+   **Disable…** in **Local users**.
+2. Find the devices of the person and revoke them. See
+   [When a person leaves](../dashboard/devices.md#when-a-person-leaves).
+
+CAUTION: Step 1 does not stop the laptops of this person. Each laptop has its own key
+and uses your server until you revoke the device.
 
 ## Change your password
 

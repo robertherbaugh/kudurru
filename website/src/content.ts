@@ -25,6 +25,10 @@ export const AUTH_PORTAL_URL = "https://auth.kudurru.io";
 // in the visitor's mail program with every field filled in.
 export const BUSINESS_SUBJECT = "Business License";
 export const LICENSE_FREE_NODES = 3;
+// Managed devices of every personal key: internal/license PersonalDevices
+// (test/pricing.test.ts compares the two). Other keys state a number, which
+// is quoted: there is no list price, so no amount belongs on this site.
+export const LICENSE_FREE_DEVICES = 100;
 // The license text: our own copy, rendered from the repository's LICENSE
 // (/license/text/), the docs' copy, and the repository source.
 export const LICENSE_TEXT_PATH = "/license/text/";
@@ -52,6 +56,7 @@ export const COMMERCIAL_COMPARISON = [
   { what: "Authoritative DNS, forwarding and validating recursive resolver", community: "Yes", core: "Yes", enterprise: "Yes" },
   { what: "Blocking and encrypted DNS", community: "Yes", core: "Yes", enterprise: "Yes" },
   { what: "Multiple nodes", community: `Up to ${LICENSE_FREE_NODES} with a free key`, core: "Licensed count", enterprise: "Licensed count" },
+  { what: "Managed devices (Linux laptops on any network; Windows and macOS in preview)", community: `Up to ${LICENSE_FREE_DEVICES} with a free key`, core: "No", enterprise: "Licensed number, quoted" },
   { what: "OIDC and advanced RBAC", community: "With a free key", core: "No", enterprise: "Included" },
   { what: "Audit exports and long-term analytics", community: "With a free key", core: "No", enterprise: "Included" },
   { what: "Advanced policies and unblock requests", community: "With a free key", core: "No", enterprise: "Included" },
@@ -85,6 +90,11 @@ export const ENTERPRISE_FEATURES = [
     href: "/deploy/compose-ha/",
   },
   {
+    title: "The same DNS away from the office",
+    body: "Enroll laptops with the kudurru agent, and their DNS stays on your servers on any network. The agent for Linux is available today; the agents for Windows and macOS are previews that have not run on real computers yet. Licensed by number.",
+    href: "/deploy/devices/",
+  },
+  {
     title: "DNS records from Kubernetes",
     body: "Connect external-dns through the webhook provider to manage DNSRecordSet objects. Cloudflare and UniFi integrations remain on the roadmap.",
     href: "/architecture/configuration-and-store/",
@@ -115,6 +125,7 @@ export interface LicenseRow {
 export const LICENSE_ROWS: LicenseRow[] = [
   { what: "DNS answering, blocking, zones, the block page, the dashboard, short-term statistics", community: "Yes", personal: "Yes", business: "Yes" },
   { what: "Nodes in one cluster", community: "1", personal: `Up to ${LICENSE_FREE_NODES}`, business: "As agreed" },
+  { what: "Managed devices: laptops and desktops that keep using this server on any network (Linux; Windows and macOS in preview)", community: "No", personal: `Up to ${LICENSE_FREE_DEVICES}`, business: "Licensed number*" },
   { what: "Policies", community: `${LICENSE_FREE_POLICIES}, the default policy`, personal: "Unlimited", business: "Unlimited" },
   { what: "Roles beyond the built-in administrator, zone-scoped roles, Kubernetes RBAC", community: "No", personal: "Yes", business: "Yes*" },
   { what: "OIDC single sign-on", community: "No", personal: "Yes", business: "Yes*" },
@@ -123,6 +134,7 @@ export const LICENSE_ROWS: LicenseRow[] = [
   { what: "Unblock requests from the block page", community: "No", personal: "Yes", business: "Yes*" },
   { what: "The dnsdist and keepalived edge", community: "No", personal: "Yes", business: "Yes*" },
   { what: "Integrations, such as the external-dns webhook", community: "No", personal: "Yes", business: "Yes*" },
+  { what: "Your own name, logo and colors in the dashboard and on the block page (Enterprise plan)", community: "No", personal: "No", business: "Yes*" },
   { what: "Business or government production use", community: "No", personal: "No", business: "As granted by the agreement" },
 ];
 
@@ -508,7 +520,7 @@ export const REGISTERS: Register[] = [
       "Roles viewer, auditor, operator, zone-admin and admin, scoped per zone",
       "API tokens, service accounts, and Kubernetes ServiceAccount tokens checked with SubjectAccessReview",
       "The chart's aggregated ClusterRoles are generated from the same permission file",
-      "Roles, OIDC and the audit trail need a license key; a free personal key covers up to 3 nodes",
+      "Roles, OIDC and the audit trail need a license key; a free personal key covers up to 3 nodes and 100 managed devices",
     ],
     figure: { value: "0", caption: "OIDC logins that become admin without a role binding" },
     link: { label: "People, roles and tokens", href: docs("/guide/admin/09-people-and-tokens/") },
@@ -592,7 +604,7 @@ export function installs(version: string): Install[] {
         '  -v "$PWD/secrets:/run/secrets:ro" \\',
         "  -e KUDURRU_ENCRYPTION_KEY_FILE=/run/secrets/encryption_key \\",
         "  -e KUDURRU_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \\",
-        `  ${IMAGE}:${version}`,
+        `  ${IMAGE}:${version} serve`,
         "dig @127.0.0.1 example.com",
       ],
       note: "Open https://<host>:8080/ and sign in as admin with the password in secrets/admin_password. The first start creates a self-signed certificate; keep a safe copy of the encryption key.",

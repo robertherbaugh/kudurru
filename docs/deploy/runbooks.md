@@ -12,7 +12,7 @@ trusted owner or a key that was already revoked is not a recovery candidate.
    follower independently. Preserve a backup and retain managed edge cache bypass.
 2. Check that every member runs kudurru v0.2.0 or later (`kudurru version` on
    each host). Every release that can exchange cluster images with v0.2.0 (store
-   schema 9 and the same required-feature list) also reads recovered history
+   schema 10 and the same required-feature list) also reads recovered history
    (recovery format 2), so there is no separate format to check. The only
    earlier release, v0.1.0, has no cluster replication and cannot be a member.
    Do not roll back the database or the binaries to evade revocation or
@@ -419,6 +419,7 @@ chains do not use Kubernetes batch signatures.
 
 ```sh
 NS=kudurru-system
+V=<v>  # the chart version that runs now (helm list -n $NS): a key change is no upgrade
 # 1. keep the current key as the previous key
 kubectl -n $NS get secret kudurru-encryption-key -o jsonpath='{.data.key}' | base64 -d > old.key
 kubectl -n $NS create secret generic kudurru-encryption-key-previous --from-file=key=old.key
@@ -426,12 +427,12 @@ kubectl -n $NS create secret generic kudurru-encryption-key-previous --from-file
 kubectl -n $NS create secret generic kudurru-encryption-key \
   --from-literal=key="$(openssl rand -base64 32)" --dry-run=client -o yaml | kubectl apply -f -
 # 3. roll the pods with both keys
-helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru -n $NS --reuse-values \
+helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version $V -n $NS --reset-then-reuse-values \
   --set auth.encryptionKeyPreviousSecret=kudurru-encryption-key-previous
 kubectl -n $NS rollout status deployment/kudurru
 # 4. after old sessions expire and stored secrets/internal transport migrate,
 # drop the previous master key (complete any legacy audit import first)
-helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru -n $NS --reuse-values \
+helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version $V -n $NS --reset-then-reuse-values \
   --set auth.encryptionKeyPreviousSecret=
 kubectl -n $NS delete secret kudurru-encryption-key-previous && shred -u old.key
 ```
@@ -449,8 +450,18 @@ any legacy AuditLog key import first. In
 the HA shape do every step on all three hosts before moving to the next.
 
 **Never** replace the key without keeping the previous one: stored secrets
-would become unreadable and every node with the old key would reject the
-others on :8082.
+would become unreadable, every node with the old key would reject the
+others on :8082, and laptops would no longer recognize the server.
+
+**With [managed devices](devices.md):** the certificate that laptops recognize is derived
+from this key. While both keys are in place, the server presents the certificate of the
+previous key and tells each laptop the new one, at its first use after the change and at
+most 15 minutes later. Keep the previous key until **Last seen** of every device is later
+than the change, and longer for laptops that are not used; 90 days is a good rule. A
+laptop that missed it says "The server's identity changed" and needs a link from
+**Reconnect**, with `sudo kudurru-agent enroll - --replace`. After a leak of the key, keep no
+previous key and give every laptop a new link in the same way. A certificate of your own (`listeners.devices.tls`, or `trust: webpki`)
+does not depend on this key.
 
 Related secrets: the PROXYv2 secret (`<release>-proxy-protocol`,
 `secrets/proxy_secret`) has no previous-value mechanism; change it on the
@@ -458,6 +469,31 @@ edge and kudurru together (in Kubernetes: update the Secret, then restart
 the edge and kudurru workloads; queries in between are dropped as
 `proxy_unauthenticated`). The admin bootstrap Secret is read only while no
 user exists; rotating it changes nothing.
+
+## Backups and managed devices
+
+Laptops that are enrolled as [managed devices](devices.md) hold a credential of their own.
+What the server needs to recognize them:
+
+| Shape | Devices and links | The server's identity |
+|---|---|---|
+| Docker, Compose, Linux packages, SQLite cluster | `state.db` in the data volume | the encryption key, and `devices.instance` in `state.db` |
+| Static nodes | `Device` files in `objects.d` | the encryption key, and `devices.instance` in `kudurru.yaml` |
+| Kubernetes | Secrets `kudurru-device.<id>` and `kudurru-devicetoken.<id>` in the release namespace | the Secret with the encryption key, and the identity of the store; set `config.settings.devices.instance` if the cluster can be rebuilt |
+
+- `kudurru backup` and the export of the dashboard contain no devices, like no users and
+  tokens. Back up the volume, or on Kubernetes the Secrets.
+- Restore the data together with its encryption key. A server with one but not the other is a
+  stranger for the laptops: they stop using it, and each needs a new link.
+- An old backup brings back devices that you revoked since. After a restore, compare
+  `kudurru devices list` with what you expect and revoke again. Devices that were enrolled
+  after the backup are unknown and need a new link.
+- To move to another host, keep the address, or add the new one to `devices.endpoints` while
+  the old server still runs. A laptop learns it with its next query.
+
+Upgrade every node before you enroll the first device. An older release ignores a request
+with a credential or treats it as an unknown client, and an older member of a SQLite cluster
+refuses the images of this one.
 
 ## AuditLog key provisioning and upgrades
 
@@ -572,8 +608,10 @@ then continue with step 2.
    the CRD chart first:
    `helm upgrade kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version <v>`
    (or `kubectl apply --server-side -f crds.yaml` from the release).
-2. `helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version <v> -n kudurru-system --reuse-values`.
-   The Deployment rolls with `maxUnavailable: 0, maxSurge: 1`; each pod
+2. `helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version <v> -n kudurru-system --reset-then-reuse-values`.
+   This keeps your values and takes the defaults of the new chart for the rest (Helm 3.14
+   or later). Do not use `--reuse-values`: it leaves out the keys that the new chart adds,
+   and the chart refuses that. The Deployment rolls with `maxUnavailable: 0, maxSurge: 1`; each pod
    runs `kudurru lameduck <seconds>s` in preStop: readiness answers 503
    and `health.kudurru.internal.` answers SERVFAIL while ordinary DNS
    keeps serving, so Service endpoints and dnsdist drain the pod before
@@ -586,7 +624,7 @@ then continue with step 2.
 Rollback: after `helm rollback kudurru`, delete every persisted `local.db`
 (emptyDir: delete the pods; PVC: clear the file) and let the pods resync from
 the apiserver. Every start of a release stamps `local.db` with its own schema
-version (9 for 0.2.0) whether or not the layout changed, and a release refuses
+version (10 for 0.2.0) whether or not the layout changed, and a release refuses
 a `local.db` stamped by a newer one, so the older pods do not start on the
 file. A rollback from 0.2 to 0.1 also needs the identity and audit state of
 before the upgrade: restore the private IAM Secrets and the AuditLog state
@@ -611,8 +649,8 @@ order before the first 0.2 process starts; the steps that do not apply to an
 installation say so.
 
 1. **Back up; rollback requires restoring the pre-upgrade data.** The first 0.2 start migrates
-   `state.db` from schema 1 to 9, `querylog.db` from 2 to 3 and stamps
-   `local.db` with 9. 0.1.0 then refuses every one of these files
+   `state.db` from schema 1 to 10, `querylog.db` from 2 to 3 and stamps
+   `local.db` with 10. 0.1.0 then refuses every one of these files
    (`state.db was written by a newer kudurru`) and changes nothing, so a
    return to 0.1.0 is a restore of the backup: stop kudurru and copy the data
    directory (Docker volume, PVC or `/var/lib/kudurru`). On Kubernetes also
@@ -729,7 +767,7 @@ Docker, systemd and the chart's `standalone` mode keep their objects in
 object against its own rules. If one fails, kudurru does not start:
 
 ```text
-error: state.db was written by an earlier kudurru: store/sqlite: state.db (schema 1) cannot be upgraded to schema 9: 2 stored objects are not valid in this release:
+error: state.db was written by an earlier kudurru: store/sqlite: state.db (schema 1) cannot be upgraded to schema 10: 2 stored objects are not valid in this release:
   DNSZone lab-secondary: spec: Invalid value: secondary zones require secondary configuration
   Policy default/default: spec.rewrites[0]: Invalid value: provide either a CNAME or targets, not both
 state.db was not changed. Start that earlier release on this data directory, correct or delete the listed objects (in the configuration file or the objects directory when they are managed there), stop it and start this release again

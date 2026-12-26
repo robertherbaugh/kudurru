@@ -34,7 +34,7 @@ import { BusinessRequestStatusBadge, OrderFormStatusBadge, RequestStatusBadge } 
 import { IssueLicenseWizardDialog } from '../components/IssueLicenseWizard';
 import { OrderFormWizardDialog } from '../components/OrderFormWizard';
 import { utcDay } from '../lib/dates';
-import { BUSINESS_REQUEST_STATUS_LABEL, REQUEST_SOURCE_LABEL, REQUEST_STATUS_LABEL, REVIEW_REASON_LABEL } from '../lib/words';
+import { askedInWords, BUSINESS_REQUEST_STATUS_LABEL, REQUEST_SOURCE_LABEL, REQUEST_STATUS_LABEL, REVIEW_REASON_LABEL } from '../lib/words';
 import { ErrorBanner, Loading, useNotify } from '../ui/components/Feedback';
 import { DialogForm, FormDialog } from '../ui/components/FormDialog';
 import { Page, PageHeader, Panel } from '../ui/components/layout/Page';
@@ -265,6 +265,11 @@ function BusinessRequestList() {
           <Text type="supporting">
             {formatExact(r.nodes)} {r.nodes === 1 ? 'node' : 'nodes'}
           </Text>
+          {r.devices === null ? null : (
+            <Text type="supporting">
+              {r.devices === 0 ? 'no managed devices' : `${formatExact(r.devices)} managed ${r.devices === 1 ? 'device' : 'devices'}`}
+            </Text>
+          )}
         </VStack>
       ),
     },
@@ -385,7 +390,7 @@ function CloseBusinessForm({ request: r, onClose }: { request: BusinessRequest; 
       }
     >
       <Text as="p">
-        They asked for {BUSINESS_EDITIONS[r.edition].label}, {formatExact(r.nodes)} {r.nodes === 1 ? 'node' : 'nodes'}.
+        They asked for {askedInWords(r)}.
       </Text>
       <TextAreaField
         label="Note"

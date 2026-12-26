@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions" revision="1.0" schemaVersion="1.0">
+  <displayName>Kudurru Agent</displayName>
+  <description>Settings of the Kudurru Agent for managed computers.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_Windows">Windows 10 version 22H2 or later, with the Kudurru Agent</string>
+      <string id="KudurruAgent">Kudurru Agent</string>
+      <string id="EnrollmentLink">Enrollment link</string>
+      <string id="EnrollmentLink_Explain">Connects a computer that is not enrolled to a Kudurru server. The value is the link or the text that starts with kdl1_, from the page Devices of the dashboard. Each link is used once per computer. This setting never moves an enrolled computer to another server.
+
+Every user of a computer can read its policies, and whoever has the link can enroll a computer. So use one token for each device group, with an expiry date or with approval, and clear this setting when all computers are enrolled.</string>
+      <string id="AllowPause">Allow users to pause the protection</string>
+      <string id="AllowPause_Explain">Disabled: nobody can pause the protection of this computer. Enabled or not configured: the settings of the device group at the server decide. This setting never allows more than the server does.</string>
+      <string id="MaxPauseMinutes">Longest pause</string>
+      <string id="MaxPauseMinutes_Explain">The longest pause in minutes. The shorter of this value and the one of the device group at the server counts. 0 forbids a pause.</string>
+      <string id="HideTray">Hide the status icon</string>
+      <string id="HideTray_Explain">Enabled: users see no icon of the Kudurru Agent. The protection works the same.</string>
+      <string id="LogLevel">Log level</string>
+      <string id="LogLevel_Explain">How much the agent writes to its log. The log never holds the names that a computer looks up. Not configured means Normal.</string>
+      <string id="LogLevel_Info">Normal</string>
+      <string id="LogLevel_Debug">Detailed, for support</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="EnrollmentLink">
+        <textBox refId="EnrollmentLink"><label>Link:</label></textBox>
+      </presentation>
+      <presentation id="MaxPauseMinutes">
+        <decimalTextBox refId="MaxPauseMinutes" defaultValue="5">Minutes:</decimalTextBox>
+      </presentation>
+      <presentation id="LogLevel">
+        <dropdownList refId="LogLevel" noSort="true" defaultItem="0">Level:</dropdownList>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

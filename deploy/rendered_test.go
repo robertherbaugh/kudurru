@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/robertherbaugh/kudurru/internal/config"
+	"github.com/robertherbaugh/kudurru/internal/deviceproto"
 )
 
 // rendered is one helm template output with lookup helpers and the generic
@@ -256,6 +258,96 @@ func (r *rendered) wantPortOnlyFrom(t *testing.T, np map[string]any, port int, c
 	}
 }
 
+// settingsFile is the settings ConfigMap's file.
+func (r *rendered) settingsFile(t *testing.T) string {
+	t.Helper()
+	return str(dig(r.object(t, "ConfigMap", "kudurru-settings"), "data", "settings.yaml"))
+}
+
+// settings loads the settings file as the binary reads its keys.
+func (r *rendered) settings(t *testing.T) *config.Config {
+	t.Helper()
+	return checkConfig(t, "settings ConfigMap", []byte(r.settingsFile(t)), nil)
+}
+
+// wantServicePort asserts that a Service has the port under that name.
+func (r *rendered) wantServicePort(t *testing.T, service, name, protocol string, port int) {
+	t.Helper()
+	for _, p := range list(dig(r.object(t, "Service", service), "spec", "ports")) {
+		if pm := mapOf(p); pm["name"] == name {
+			if pm["port"] != port || pm["protocol"] != protocol || pm["targetPort"] != name {
+				t.Errorf("Service %s: port %s = %v", service, name, pm)
+			}
+			return
+		}
+	}
+	t.Errorf("Service %s has no port %s", service, name)
+}
+
+// openPorts lists the port/protocol pairs a NetworkPolicy opens to everybody.
+func (r *rendered) openPorts(t *testing.T, policy string) []string {
+	t.Helper()
+	var out []string
+	for _, rule := range list(dig(r.object(t, "NetworkPolicy", policy), "spec", "ingress")) {
+		if rm := mapOf(rule); len(list(rm["from"])) == 0 {
+			for _, p := range list(rm["ports"]) {
+				out = append(out, fmt.Sprintf("%v/%v", mapOf(p)["port"], mapOf(p)["protocol"]))
+			}
+		}
+	}
+	return out
+}
+
+// wantPortOpen asserts that a NetworkPolicy opens the port to everybody.
+func (r *rendered) wantPortOpen(t *testing.T, policy string, port int, protocols ...string) {
+	t.Helper()
+	open := r.openPorts(t, policy)
+	for _, protocol := range protocols {
+		if want := fmt.Sprintf("%d/%s", port, protocol); !slices.Contains(open, want) {
+			t.Errorf("NetworkPolicy %s does not open %s: %v", policy, want, open)
+		}
+	}
+}
+
+// checkAgentIngress asserts that an Ingress or IngressRoute for the agent can
+// reach the agent API and nothing else: the same Service answers with the
+// dashboard and the API (dev-docs/device-agent.md 7.3).
+func checkAgentIngress(t *testing.T, d map[string]any) {
+	t.Helper()
+	if d["kind"] == "IngressRoute" {
+		routes := list(dig(d, "spec", "routes"))
+		if len(routes) != 1 {
+			t.Errorf("the agent IngressRoute has %d routes, want 1", len(routes))
+		}
+		for _, route := range routes {
+			if match := str(mapOf(route)["match"]); !agentRouteRE.MatchString(match) {
+				t.Errorf("the agent IngressRoute matches %q", match)
+			}
+		}
+		return
+	}
+	if dig(d, "spec", "defaultBackend") != nil {
+		t.Errorf("the agent Ingress has a default backend: %v", dig(d, "spec", "defaultBackend"))
+	}
+	rules := list(dig(d, "spec", "rules"))
+	if len(rules) != 1 {
+		t.Errorf("the agent Ingress has %d rules, want 1", len(rules))
+	}
+	for _, rule := range rules {
+		paths := list(dig(rule, "http", "paths"))
+		if len(paths) != 1 || str(dig(rule, "host")) == "" {
+			t.Errorf("the agent Ingress rule = %v, want one host and one path", rule)
+		}
+		for _, p := range paths {
+			if pm := mapOf(p); pm["path"] != deviceproto.BasePath+"/" || pm["pathType"] != "Prefix" {
+				t.Errorf("the agent Ingress routes %v (%v)", pm["path"], pm["pathType"])
+			}
+		}
+	}
+}
+
+var agentRouteRE = regexp.MustCompile("^Host\\(`[^`]+`\\) && PathPrefix\\(`" + regexp.QuoteMeta(deviceproto.BasePath) + "/`\\)$")
+
 // checkGeneric runs the structural checks every permutation must pass.
 func (r *rendered) checkGeneric(t *testing.T) {
 	t.Helper()
@@ -289,6 +381,9 @@ func (r *rendered) checkGeneric(t *testing.T) {
 		}
 	}
 	for _, d := range r.docs {
+		if name := str(dig(d, "metadata", "name")); (d["kind"] == "Ingress" || d["kind"] == "IngressRoute") && strings.HasSuffix(name, "-agent") {
+			checkAgentIngress(t, d)
+		}
 		switch d["kind"] {
 		case "Service":
 			r.checkService(t, d, pods)

@@ -44,7 +44,7 @@ stored secrets. You also give an initial password for the account `admin`.
 3. Start the container:
 
    ```sh
-   docker run -d --name kudurru --restart unless-stopped \
+   docker run -d --name kudurru --hostname dns1 --restart unless-stopped \
      -p 53:53/udp -p 53:53/tcp -p 8080:8080 \
      -v kudurru-data:/var/lib/kudurru \
      -v "$PWD/secrets:/run/secrets:ro" \
@@ -69,6 +69,10 @@ The command in step 5 shows an answer with the status `NOERROR`.
 
 NOTE: Use the version number of the release that you install. The version
 in this guide is an example.
+
+NOTE: `dns1` is the name of the node. To filter
+[laptops that you use away from home](../devices/README.md) too, you open one
+more port later.
 
 CAUTION: Keep a copy of `secrets/encryption_key` in a safe place. If you
 lose the key, kudurru cannot read the secrets that it stored.

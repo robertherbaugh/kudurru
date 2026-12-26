@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The installer of the Kudurru Agent for Windows (dev-docs/device-agent.md 15.2), for wixl
+  of msitools. build-msi.sh builds it, sets what wixl cannot, and compares the finished
+  tables with tables.txt.
+
+  The upgrade code and the codes of the components never change.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Kudurru Agent" Language="1033" Version="$(var.Version)" Manufacturer="Kudurru Security, LLC" UpgradeCode="A0074BCB-89CF-41E4-8251-62D7B614439C">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Description="Kudurru Agent" Manufacturer="Kudurru Security, LLC"/>
+    <Media Id="1" Cabinet="agent.cab" EmbedCab="yes"/>
+
+    <!-- A release has the same number as its candidates, so the same version counts as an
+         upgrade. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of the Kudurru Agent is installed already."/>
+
+    <!-- The names in this list never reach a log with their values. -->
+    <Property Id="MsiHiddenProperties" Value="ENROLL_LINK;REMOVAL_CODE"/>
+    <Property Id="ARPPRODUCTICON" Value="agent.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://kudurru.io"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Icon Id="agent.ico" SourceFile="$(var.Files)/agent.ico"/>
+
+    <!-- An upgrade remembers these two; a value on the command line counts more. -->
+    <Property Id="HideTrayBefore">
+      <RegistrySearch Id="HideTrayBefore" Root="HKLM" Key="SOFTWARE\Kudurru\Agent" Name="HideTray" Type="raw" Win64="yes"/>
+    </Property>
+    <Property Id="AllowServerBefore">
+      <RegistrySearch Id="AllowServerBefore" Root="HKLM" Key="SOFTWARE\Kudurru\Agent" Name="AllowServer" Type="raw" Win64="yes"/>
+    </Property>
+    <CustomAction Id="KeepHideTray" Property="HIDE_TRAY" Value="[HideTrayBefore]"/>
+    <CustomAction Id="KeepAllowServer" Property="ALLOW_SERVER" Value="[AllowServerBefore]"/>
+
+    <Condition Message="This is a Windows Server. The Kudurru Agent would change DNS for all its services and users. To allow that, install with the property ALLOW_SERVER=1.">Installed OR MsiNTProductType = 1 OR ALLOW_SERVER = "1"</Condition>
+
+    <!-- The names of the folders are private properties, so that nobody can choose another
+         folder on the command line: the service must start from one that only
+         administrators can change (11.10, rule 1). -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="AgentFolder" Name="Kudurru Agent">
+          <Component Id="Main" Guid="5E7C398F-73C6-47DC-9AA2-88534E0BF623" Win64="yes">
+            <File Id="FAgent" Name="kudurru-agent.exe" Source="$(var.Files)/kudurru-agent.exe" KeyPath="yes"/>
+            <ServiceInstall Id="AgentService" Name="KudurruAgent" DisplayName="Kudurru Agent" Description="Sends the DNS queries of this computer to its own Kudurru server." Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="run" Vital="yes">
+              <ServiceDependency Id="Dnscache"/>
+            </ServiceInstall>
+            <ServiceControl Id="AgentService" Name="KudurruAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes"/>
+          </Component>
+          <Component Id="Tray" Guid="8BA21CB1-52E2-471E-87FC-E75E64FEFCDA" Win64="yes">
+            <File Id="FTray" Name="kudurru-agent-tray.exe" Source="$(var.Files)/kudurru-agent-tray.exe" KeyPath="yes"/>
+          </Component>
+          <Component Id="Choices" Guid="E41CF502-9816-47E3-8183-3177FBB52627" Win64="yes">
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Kudurru\Agent" Name="HideTray" Type="string" Value="[HIDE_TRAY]" KeyPath="yes"/>
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Kudurru\Agent" Name="AllowServer" Type="string" Value="[ALLOW_SERVER]"/>
+            <!-- So that "kudurru-agent uninstall" leaves the program to this package. -->
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Kudurru\Agent" Name="Product" Type="string" Value="[ProductCode]"/>
+          </Component>
+          <Component Id="TrayStart" Guid="2B945DB0-AF2D-4FA5-97CA-A19B968893D9" Win64="yes">
+            <Condition>HIDE_TRAY &lt;&gt; "1"</Condition>
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="Kudurru Agent" Type="string" Value="&quot;[#FTray]&quot;" KeyPath="yes"/>
+            <!-- The icon comes with the next sign-in; this shows it at once. -->
+            <Shortcut Id="Icon" Directory="ProgramMenuFolder" Name="Kudurru Agent" Target="[#FTray]"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <!-- Without advertising: ADVERTISE=ALL would take the service away from an installed
+         package without any action, and so without the code and with DNS still at the agent. -->
+    <Feature Id="Agent" Title="Kudurru Agent" Level="1" AllowAdvertise="no">
+      <ComponentRef Id="Main"/>
+      <ComponentRef Id="Tray"/>
+      <ComponentRef Id="Choices"/>
+      <ComponentRef Id="TrayStart"/>
+    </Feature>
+
+    <!-- What Windows Installer has no table for: the rights of the state folder, the sealed
+         link and the recovery of the service. No action uses the network or opens a window. -->
+    <CustomAction Id="AgentInstall" FileKey="FAgent" Execute="deferred" Impersonate="no" Return="check" ExeCommand="install --msi --link &quot;[ENROLL_LINK]&quot; --reenroll &quot;[REENROLL]&quot; --hide-tray &quot;[HIDE_TRAY]&quot; --allow-server &quot;[ALLOW_SERVER]&quot; --code &quot;[REMOVAL_CODE]&quot;"/>
+    <!-- A person needs the removal code of a protected group. Software management, which runs
+         as the system account, does not (11.9). -->
+    <CustomAction Id="AgentRemove" FileKey="FAgent" Execute="deferred" Impersonate="no" Return="check" ExeCommand="uninstall --msi --code &quot;[REMOVAL_CODE]&quot;"/>
+    <CustomAction Id="AgentRemoveManaged" FileKey="FAgent" Execute="deferred" Impersonate="no" Return="check" ExeCommand="uninstall --package"/>
+
+    <!-- By number, because wixl finds a place before InstallInitialize as good as one after
+         it: the removal comes before StopServices (1900), so that a wrong code stops nothing,
+         and the installation between InstallServices (5800) and StartServices (5900). -->
+    <InstallExecuteSequence>
+      <Custom Action="KeepHideTray" After="AppSearch">HideTrayBefore AND NOT HIDE_TRAY</Custom>
+      <Custom Action="KeepAllowServer" After="AppSearch">AllowServerBefore AND NOT ALLOW_SERVER</Custom>
+      <!-- Windows lets every user start a repair, which runs as SYSTEM. So neither a repair
+           nor a change may run an action (11.10, rule 6). -->
+      <Custom Action="AgentInstall" Sequence="5850">NOT Installed AND NOT REMOVE</Custom>
+      <Custom Action="AgentRemove" Sequence="1850">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE AND UserSID &lt;&gt; "S-1-5-18"</Custom>
+      <Custom Action="AgentRemoveManaged" Sequence="1851">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE AND UserSID = "S-1-5-18"</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

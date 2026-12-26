@@ -49,6 +49,13 @@ replicas and no key, changes through the API and the dashboard answer
 Or straight from a release: `kubectl apply --server-side -f
 https://github.com/robertherbaugh/kudurru/releases/download/v0.2.0/install.yaml`.
 
+## Managed devices
+
+The manifests do not open the port for [laptops with the Kudurru Agent](devices.md). In your
+overlay, add the container port 8443 to the Deployment, port 8443 to the dns Service, and
+`devices.enabled` with `devices.endpoints` to the settings, as the Helm chart does
+([helm.md](helm.md#managed-devices)). This has been tried with the chart's output only.
+
 ## Customizing
 
 Write your own overlay on top of `deploy/kustomize/default` (or any overlay) and patch

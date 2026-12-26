@@ -70,6 +70,9 @@ type servingRuntimeOptions struct {
 	// a non-nil error is that classification's result. Nil in production;
 	// only tests set it.
 	AnchorReadyHook func(context.Context) error
+	// DevicePins are the pins of the devices listener's derived certificates
+	// (servingbuild.Options.DevicePins); nil without an encryption key.
+	DevicePins []string
 	// Registerer receives the root anchor and integration host metrics; nil
 	// leaves them unregistered (tests).
 	Registerer prometheus.Registerer
@@ -118,6 +121,10 @@ type servingRuntime struct {
 	// objectAPI is the public API server whose object command bodies execute
 	// follower-forwarded object mutations on this primary. Nil refuses them.
 	objectAPI atomic.Pointer[api.Server]
+
+	// devices runs the changes of managed devices, also those that a follower
+	// forwards. serve.go sets it before any worker runs; nil refuses them.
+	devices *servingDevices
 
 	// itemPace replaces defaultItemPace for multi-item requests; tests only.
 	itemPace *itemPace
@@ -268,7 +275,7 @@ func newServingRuntime(ctx context.Context, o servingRuntimeOptions) (_ *serving
 	if s.anchors.admission.current() {
 		anchorStore = o.Store
 	}
-	builder, err := servingbuild.New(servingbuild.Options{Schema: schema, Lists: o.Lists, Namespace: o.Namespace, Capture: capture, Authority: o.Store.ServingAuthority, TransferNeutral: o.Store.TransferNeutral, AnchorStore: anchorStore, Now: o.Now, Upstreams: o.Upstreams, PrepareLogging: func(ctx context.Context, cfg config.Querylog) (*querylog.Captured, error) {
+	builder, err := servingbuild.New(servingbuild.Options{Schema: schema, Lists: o.Lists, Namespace: o.Namespace, DevicePins: func() []string { return o.DevicePins }, Capture: capture, Authority: o.Store.ServingAuthority, TransferNeutral: o.Store.TransferNeutral, AnchorStore: anchorStore, Now: o.Now, Upstreams: o.Upstreams, PrepareLogging: func(ctx context.Context, cfg config.Querylog) (*querylog.Captured, error) {
 		if o.Logging == nil {
 			return &querylog.Captured{}, nil
 		}

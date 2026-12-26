@@ -22,12 +22,13 @@ flowchart LR
         direction TB
         F["--license-key"] --> E["KUDURRU_LICENSE_KEY"] --> EF["file in KUDURRU_LICENSE_KEY_FILE"] --> DD["node.dataDir/license.key"]
     end
+    PUT["License page:<br/>PUT /license"] -.->|"checks the key,<br/>then writes the file"| DD
     src --> V["verify: EdDSA signature against<br/>the keys embedded in the binary,<br/>claims, time window"]
     V --> S{"state"}
     S -->|"valid, in term"| A["active"]
     S -->|"expired < 30 days ago"| G["grace<br/>(works, warns)"]
     S -->|"no key / expired / invalid"| C["community<br/>1 node, 1 policy,<br/>no ee/ features"]
-    A --> D["Status: nodes, features"]
+    A --> D["Status: nodes, devices, features"]
     G --> D
     C --> D
     D --> RB["roles beyond admin<br/>(ee/rbac)"]
@@ -39,6 +40,7 @@ flowchart LR
     D --> EDGE["edge and VIP supervisors<br/>(ee/edge)"]
     D --> INT["external-dns webhook<br/>(ee/integration)"]
     D --> BR["custom branding<br/>Enterprise plan + branding feature"]
+    D --> DEV["device enrollment<br/>(ee/devices)"]
     D --> LIM["node limit:<br/>API writes"]
 ```
 
@@ -46,6 +48,23 @@ The manager rereads the sources every minute, so a renewed Secret or a key
 written into the data directory takes effect without a restart, and it logs
 every change of state. An invalid key never leaves the previous key in
 force: a typo is visible at once.
+
+An administrator can also paste a key on the dashboard's License page, which
+sends `PUT /api/v1/license` (permission `settings.write`). The node checks the
+key as `kudurru license verify` does and refuses one that does not verify, is not
+valid yet or is expired past its grace period. It writes
+`<node.dataDir>/license.key` with mode 0600 through a temporary file and a rename,
+and the manager reads its sources again, so the answer already is the new
+`GET /license`. The audit event `license.install` holds the license ID, the plan
+and the expiry; the key is in no answer, log line or audit event.
+
+- The key file is the last source. A node that reads its key from the flag or
+  the environment answers `409 license_source_locked` and names that source.
+- A node without a data directory of its own for the key answers 501: the
+  Kubernetes store and static files. Give those the key by configuration.
+- Every node of a SQLite cluster keeps its own key, so the request is answered by
+  the node that gets it and is repeated on each.
+- It stays open over the node limit, because a new key ends that state.
 
 The v0.2 command assembly can retain an immutable `license.Cut` and exclude
 `Set`/`Load` replacement through `Manager.WithCurrent`. The cut exposes detached
@@ -75,7 +94,8 @@ license server. The payload carries:
 | `sub` | licensee, a person or a company |
 | `plan` | `personal` (free, eligible community use), `business`, `enterprise` or `trial` |
 | `nodes` | node limit |
-| `features` | licensed features; empty means every feature available to the plan; `branding` always requires `enterprise` |
+| `devices` | how many managed devices the key covers; optional, and 0 is the same as absent. Without it a `personal` key covers 100 and every other plan none |
+| `features` | licensed features; empty means every feature available to the plan; `branding` always requires `enterprise`; `devices` also needs the number, except in a `personal` key |
 | `iat`, `nbf`, `exp` | issued, not before, expires (Unix seconds); `exp` is required |
 
 The signature does not make a key a license: the license is the agreement,
@@ -84,6 +104,21 @@ Commercial Core rights and enterprise module entitlements are separate;
 enterprise features must be authorized in the Order Form. The website and
 license-server source have separate source-viewing licenses. Technical grace
 periods never extend the contractual subscription.
+
+The device limit comes from the plan, the number and the feature list
+(`Claims.DeviceLimit`):
+
+| Key | Managed devices |
+|---|---|
+| none, expired past its grace period, invalid or not valid yet | 0 |
+| `personal`, with or without a feature list | 100 |
+| `business`, `enterprise` or `trial` without a number | 0, whatever its feature list says |
+| the same plans with a number, and no feature list or one that names `devices` | the number |
+| the same plans with a number, and a feature list that does not name `devices` | 0 |
+
+The personal number belongs to the plan, so a personal key issued before the
+claim existed covers 100 devices too, and the portal never writes a number into
+one. An older kudurru ignores the claim.
 
 ## What each state changes
 
@@ -99,6 +134,7 @@ periods never extend the contractual subscription.
 | Unblock requests | the block page has no form and refuses the post; `/unblockrequests` answers 402 | on |
 | `kudurru edge run` and `kudurru vip run` (`ee/edge`) | refuse a first start with no key; a key that has expired since (past the grace period) still starts them, with a warning | start |
 | external-dns webhook (`ee/integration`) | not started, a warning is logged | started |
+| [Managed devices](devices.md#the-license) (`ee/devices`) | none can be added: creating a token, enrolling, approving and creating a profile answer `402 license_required`. Enrolled devices keep their DNS, policy and credentials, and can be edited, disabled, revoked and enrolled again | up to `devices`, see above |
 | Custom branding (`ee/branding`) | built-in name, artwork and accent; saved overrides remain | Enterprise plan with `branding` only; Personal, Business and Trial keys never enable it |
 
 ## Enterprise custom branding (v0.2)
@@ -139,7 +175,7 @@ icon changes, while installed PWA/apple-touch metadata retains product identity.
 
 See the [custom branding guide](../deploy/custom-branding.md).
 
-Two details matter for an operator:
+These details matter for an operator:
 
 - **The node and policy limits narrow only configuration writes.** The policy
   limit refuses to create a second `Policy` through the API (`402`) and never
@@ -153,10 +189,29 @@ Two details matter for an operator:
   When the cluster has more nodes than the key allows (`Membership.Peers`,
   cached for 10 seconds), `POST`, `PUT`, `PATCH` and `DELETE` on `/api/v1`
   answer `402 license_required`, except sign-in (`/auth/*`), `/dns/query`,
-  `/dns/blocking`, `/cache/flush` and `/queries/*`. Reads always work. If membership cannot be read, the
-  gate lets the request through: an outage never blocks an operator. Changes
+  `/dns/blocking`, `/cache/flush`, `/queries/*` and `/edge/blocks`. A lapsed key
+  puts a cluster in the same state, and its administrator must still be able to
+  cut off a stolen laptop and to store a new key. So these single operations stay
+  open too: `PUT /license`, `DELETE /devices/{id}`, `DELETE /devices/own/{id}`,
+  `DELETE /devices/tokens/{id}`, `PATCH /devices/{id}`, `POST /devices/batch` and
+  `POST /devices/tokens`. The last three check the node limit themselves for
+  everything but disabling and revoking, and for a token unless it names a device
+  that is already enrolled. Approving a device is not exempt. Reads always work.
+  If membership cannot be read, the gate lets the request through: an outage
+  never blocks an operator. Changes
   made outside the API (file-managed objects, `kubectl`) are not gated; the
   limit is a management-plane check, backed by the license terms.
+- **Managed devices are counted when one is added, never while one works.**
+  Active and disabled devices count, whoever made them; those that wait for
+  approval, and tokens, do not. A disabled device counts because disabling would
+  otherwise be a way to swap places. On SQLite the count and the new device are
+  one writer transaction, held to the license it was checked against. On
+  Kubernetes two replicas at the same moment can end one device over the number.
+  Devices in the object files of a static node are counted and not stopped. More
+  devices than the key covers change nothing for them: `GET /license` reports
+  `devicesOverLimit`, `GET /info/messages` says so, no configuration write is
+  refused for it, and no further device can be added. The DNS path of a device
+  never reads the license.
 - **The audit trail keeps being written and shipped.** The sqlite driver
   records one hash-chained row per store mutation in `state.db` whatever the
   license says, the spool and the shipper of the cluster-wide audit log
@@ -189,7 +244,9 @@ Two details matter for an operator:
 | Give a node its key | `KUDURRU_LICENSE_KEY`, or `KUDURRU_LICENSE_KEY_FILE`, or `license.key` in the data dir, or `--license-key`; Helm: `license.key` or `license.existingSecret`; Compose: `KUDURRU_LICENSE_KEY` in the environment |
 | See what a node would run with | `kudurru license status [--json]`, `kudurru license verify KEY` (offline) |
 | See what a running node runs with | `GET /api/v1/license` (needs `settings.read`), the `kudurru_license_*` metrics |
+| Give a running node a key | the License page of the dashboard, or `PUT /api/v1/license`; on a SQLite cluster, on each node |
 | Alert before expiry | `kudurru_license_expires_timestamp_seconds - time()` |
+| Alert before the devices run out | `kudurru_devices` (the states `active` and `disabled`) against `kudurru_license_device_limit` |
 
 The edge supervisors read the key from their own environment, so Helm and
 Compose pass `KUDURRU_LICENSE_KEY` to every kudurru container. Without it a
@@ -217,9 +274,12 @@ administrator guide has a chapter on it (`docs/guide/admin/13-license.md`).
 
 The dashboard's Playwright suite needs a node with a license, and it cannot
 have the licensor's signing key. A binary built with `-tags licensetest`
-(`make dashboard-e2e` does it) also trusts a throwaway key, `e2e-test`, whose
-private half was discarded after it signed `internal/license/testdata/e2e-license.key`
-(all features, 10 nodes, expires in 2126). A default build trusts only the
+(`make dashboard-e2e` does it) also trusts two throwaway keys, whose private
+halves were discarded after each signed one license key in
+`internal/license/testdata/`. `e2e-test` signed `e2e-license.key` (Enterprise, no
+feature list, 10 nodes, no number of devices, expires in 2126), which is what a
+key from before managed devices looks like. `e2e-test-2` signed
+`e2e-devices.key`, the same with 5 devices. A default build trusts only the
 keys in `internal/license/keys/`, and `TestDefaultBuildTrustsNoTestKey` fails
 if that ever changes. Never build a release with the tag.
 

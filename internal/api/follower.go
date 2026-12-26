@@ -116,6 +116,12 @@ var followerOperations = map[string]FollowerClass{
 	// node with canonical settings.
 	"changeSettingsOwnership":   FollowerLocal,
 	"exportSettingsSectionYAML": FollowerLocal,
+	// Each node keeps a license key of its own.
+	"putLicense": FollowerLocal,
+	// Neither changes a device: the first calls the endpoints from this node, the
+	// second reads the replicated image (dev-docs/device-agent.md 8.1).
+	"checkDeviceSetup":       FollowerLocal,
+	"lookupDeviceActivation": FollowerLocal,
 
 	// Retirement changes the primary's enrollment roster.
 	"removeClusterMember": FollowerPrimary,
@@ -198,6 +204,18 @@ var followerOperations = map[string]FollowerClass{
 	// serves the replicated set to its edges.
 	"createEdgeBlock": FollowerPrimary,
 	"revokeEdgeBlock": FollowerPrimary,
+	// Managed devices are administered on the primary. Only the agents' own
+	// requests (enroll, rotate, leave) are forwarded, and those are not part of this
+	// API (dev-docs/device-agent.md 8.5).
+	"updateDevice":        FollowerPrimary,
+	"revokeDevice":        FollowerPrimary,
+	"approveDevice":       FollowerPrimary,
+	"batchDevices":        FollowerPrimary,
+	"createDeviceToken":   FollowerPrimary,
+	"deleteDeviceToken":   FollowerPrimary,
+	"createDeviceProfile": FollowerPrimary,
+	"removeOwnDevice":     FollowerPrimary,
+	"activateDevice":      FollowerPrimary,
 }
 
 // followerHints replaces the general hint for an operation whose effect a

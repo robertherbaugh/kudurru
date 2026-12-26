@@ -173,7 +173,7 @@ func TestAnchorUpgradeFromReleasedV010(t *testing.T) {
 		n := kudurrutest.StartReady(t, kudurruBin, spec, kudurrutest.Options{Env: env})
 		serves(t, n)
 		stop(t, n)
-		if got, want := stateSchemas(t, spec.DataDir), map[string]string{"state.db": "9", "local.db": "9"}; !maps.Equal(got, want) {
+		if got, want := stateSchemas(t, spec.DataDir), map[string]string{"state.db": "10", "local.db": "10"}; !maps.Equal(got, want) {
 			t.Fatalf("schema versions after the upgrade: %v, want %v", got, want)
 		}
 		owner, local := anchorRows(t, spec.DataDir)

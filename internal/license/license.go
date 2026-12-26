@@ -45,6 +45,11 @@ const CommunityPolicies = 1
 // here. Deleting it does not open the way to another.
 const CommunityPolicyName = "default"
 
+// PersonalDevices is how many managed devices every personal key covers, whatever
+// its feature list says. A larger number in the key counts; a smaller one takes
+// nothing away (Claims.DeviceLimit).
+const PersonalDevices = 100
+
 // Plan is the kind of license a key grants.
 type Plan string
 
@@ -97,11 +102,17 @@ const (
 	FeatureRequests Feature = "requests"
 	// FeatureBranding permits custom product branding under an Enterprise key.
 	FeatureBranding Feature = "branding"
+	// FeatureDevices is enrolling managed devices: laptops and desktops whose DNS
+	// stays on this server on any network (ee/devices, ee/agent). It exists only
+	// together with a device number (Claims.DeviceLimit). Only a new device needs
+	// it: a device that is enrolled keeps its DNS, its policy, its config and its
+	// credential whatever becomes of the key.
+	FeatureDevices Feature = "devices"
 )
 
 // Features lists every licensed feature.
 func Features() []Feature {
-	return []Feature{FeatureOIDC, FeatureEdge, FeatureIntegrations, FeatureRBAC, FeatureAudit, FeatureLongTerm, FeatureRequests, FeatureBranding}
+	return []Feature{FeatureOIDC, FeatureEdge, FeatureIntegrations, FeatureRBAC, FeatureAudit, FeatureLongTerm, FeatureRequests, FeatureBranding, FeatureDevices}
 }
 
 func (f Feature) known() bool { return slices.Contains(Features(), f) }
@@ -118,6 +129,10 @@ type Claims struct {
 	Plan Plan `json:"plan"`
 	// Nodes is the node limit.
 	Nodes int `json:"nodes"`
+	// Devices is the device number; 0 means the key names none. DeviceLimit says
+	// what the key covers. The licensor writes none into a personal key. A node that
+	// is older than the claim ignores it.
+	Devices int `json:"devices,omitempty"`
 	// Features are the licensed features; empty grants all available to Plan.
 	Features []Feature `json:"features,omitempty"`
 	// IssuedAt, NotBefore and ExpiresAt are Unix seconds (iat, nbf, exp).
@@ -139,6 +154,8 @@ func (c Claims) Validate() error {
 		return fmt.Errorf("plan %q is not one of personal, business, enterprise, trial", c.Plan)
 	case c.Nodes < 1:
 		return fmt.Errorf("nodes is %d, want at least 1", c.Nodes)
+	case c.Devices < 0:
+		return fmt.Errorf("devices is %d, want at least 0", c.Devices)
 	case c.ExpiresAt <= c.IssuedAt:
 		return errors.New("exp is not after iat")
 	}
@@ -147,15 +164,40 @@ func (c Claims) Validate() error {
 
 // Allows reports whether the claims grant f. Unknown feature names in a key
 // are ignored (a newer licensor may issue them), but an empty list grants
-// every feature available to the plan. Branding always requires Enterprise.
+// every feature available to the plan. Branding always requires Enterprise, and
+// devices follow DeviceLimit: every personal key has them, any other key needs a
+// device number and, if it has a feature list, the feature in it.
 func (c Claims) Allows(f Feature) bool {
 	if f == FeatureBranding && c.Plan != PlanEnterprise {
 		return false
+	}
+	if f == FeatureDevices {
+		return c.DeviceLimit() > 0
 	}
 	if len(c.Features) == 0 {
 		return f.known()
 	}
 	return slices.Contains(c.Features, f)
+}
+
+// DeviceLimit is how many managed devices the key covers, 0 for none
+// (dev-docs/device-agent.md 10.1):
+//
+//   - a personal key covers PersonalDevices, or its number if that is larger, with
+//     or without a feature list;
+//   - any other key covers its number, and none if a feature list leaves out
+//     FeatureDevices.
+//
+// A key that was issued before the claim existed therefore gains nothing unless it is
+// a personal one.
+func (c Claims) DeviceLimit() int {
+	switch {
+	case c.Plan == PlanPersonal:
+		return max(c.Devices, PersonalDevices)
+	case len(c.Features) > 0 && !slices.Contains(c.Features, FeatureDevices):
+		return 0
+	}
+	return c.Devices
 }
 
 // Validity returns the original capture's clock lower bound and exclusive

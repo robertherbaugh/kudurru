@@ -89,7 +89,7 @@ identity or automatically submit another proposal.
 
 Every member of an enrolled cluster must run the same release. Members
 exchange data only as complete images, and a member accepts an image only
-from a member with exactly its own store schema (9 in 0.2.0) and the same
+from a member with exactly its own store schema (10 in 0.2.0) and the same
 required features. There is no compatibility mode:
 
 - A member at another schema or feature set refuses the images it receives,
@@ -351,8 +351,8 @@ carries it as `x-kudurru-follower`.
 | Group | Routes | What the follower does |
 |---|---|---|
 | Forwarded | `POST`, `PUT`, `DELETE` under `/objects/` for DNS zones, record sets, block lists, client groups, policies and integrations; `POST /apply`; `POST`, `PUT`, `DELETE` on `/blocklists`, `/clientgroups`, `/policies`; `POST /{kind}:batchDelete` for those six kinds; `POST /zones/{zone}/records`, `DELETE /zones/{zone}/records/{name}/{type}`, `POST /zones/{zone}/import`, `DELETE /zones/{zone}`; `POST /dns/blocking`; `POST /auth/login`; `POST /auth/logout`, `POST /auth/logout/browser`, `DELETE /auth/sessions/{id}`; `PATCH /settings`; `POST /auth/password`; `POST /auth/tokens`, `DELETE /auth/tokens/{id}` | Sends one typed command to the primary and returns the primary's answer, as described above. |
-| Local | `POST /cache/flush`; `DELETE /querylog`; `POST /querylog/rollup-evidence/verify`; `POST /dns/query`; the DHCP routes under `/node/dhcp/v4/`; `POST /cluster/promote`, `POST /cluster/activate`, `POST /cluster/join-token`; the two legacy routes under `/settings/sections/` | Runs the request on this node. The first five act on the node's own cache, query log, resolver and DHCP server. The cluster commands decide from this node's own role: promotion runs on a follower, activation and invitations answer `409 conflict` there. The legacy settings routes answer `503 unavailable` on every SQLite node. |
-| Primary only | Everything else: `POST /cluster/remove-member`, `PATCH /node/config`; the allow and deny lists (`/allowlist`, `/denylist`, `/domains/{action}/{kind}`, `/queries/{id}/actions`, a block list's source entries); `POST /blocklists/{namespace}/{name}/refresh`; `POST /zones/{zone}/notify`; authenticators (`/auth/totp/`); command-line OIDC login; `/iam/` users, external accounts, role bindings, service accounts and their tokens, and identity providers; `/tsigkeys`; the integration provider commands under `/integrations/{namespace}/{name}/` (`check`, `preview`, `sync`, `actions`, `release`); `/imports`, including the two previews, which write nothing but plan an apply that only the primary runs; unblock request decisions; creating and revoking operator edge blocks (`/edge/blocks`); DHCPScope objects, including `POST /dhcpscopes:batchDelete` | Answers `503 primary_required`. Nothing is sent to the primary and nothing is changed. |
+| Local | `POST /cache/flush`; `DELETE /querylog`; `POST /querylog/rollup-evidence/verify`; `POST /dns/query`; the DHCP routes under `/node/dhcp/v4/`; `PUT /license`, `POST /devices/setup/check` and `POST /devices/activation/lookup`; `POST /cluster/promote`, `POST /cluster/activate`, `POST /cluster/join-token`; the two legacy routes under `/settings/sections/` | Runs the request on this node. The first five act on the node's own cache, query log, resolver and DHCP server. Each node keeps its own license key and tests the device addresses from its own place in the network; the lookup of a sign-in code changes nothing. The cluster commands decide from this node's own role: promotion runs on a follower, activation and invitations answer `409 conflict` there. The legacy settings routes answer `503 unavailable` on every SQLite node. |
+| Primary only | Everything else: `POST /cluster/remove-member`, `PATCH /node/config`; the allow and deny lists (`/allowlist`, `/denylist`, `/domains/{action}/{kind}`, `/queries/{id}/actions`, a block list's source entries); `POST /blocklists/{namespace}/{name}/refresh`; `POST /zones/{zone}/notify`; authenticators (`/auth/totp/`); command-line OIDC login; `/iam/` users, external accounts, role bindings, service accounts and their tokens, and identity providers; `/tsigkeys`; managed devices, their links, approvals, profiles and sign-in codes (`/devices`); the integration provider commands under `/integrations/{namespace}/{name}/` (`check`, `preview`, `sync`, `actions`, `release`); `/imports`, including the two previews, which write nothing but plan an apply that only the primary runs; unblock request decisions; creating and revoking operator edge blocks (`/edge/blocks`); DHCPScope objects, including `POST /dhcpscopes:batchDelete` | Answers `503 primary_required`. Nothing is sent to the primary and nothing is changed. |
 
 The refusal names the primary and carries a hint, and it has no `Retry-After`
 header, because waiting does not change it:
@@ -388,6 +388,12 @@ status`. Four cases need a different next step:
   `kudurru apply`), which is forwarded.
 - A DHCPScope object written through `/objects/dhcpscopes` or as a document of
   `POST /apply` is refused with `primary_required` for that object or document.
+
+Laptops with the Kudurru Agent do not use these routes. They enroll, replace their
+credential and leave through the agent API of any node; a follower forwards that to the
+primary as the member command `devices.agent`, which carries digests and never the
+credential. Without a reachable primary these three wait, while the DNS of enrolled
+devices goes on ([devices.md](devices.md#sqlite-cluster)).
 
 `GET /api/v1/cluster` (`kudurru cluster status`) reports the role of the node
 that answers. On a follower `role` is `follower`, `primary` and `leader` name

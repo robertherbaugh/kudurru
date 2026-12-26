@@ -85,6 +85,9 @@ type Options struct {
 	Registerer prometheus.Registerer
 	// Logger receives load summaries; default slog.Default().
 	Logger *slog.Logger
+	// Devices accepts documents of the private kind Device (device.go). Only a node with
+	// the SQLite store sets it.
+	Devices bool
 	// Static is cluster.role: static (ha-static, §4.4): the API must refuse
 	// writes to every kudurru.io object. The loader itself is unaffected.
 	Static bool
@@ -187,6 +190,7 @@ func New(opts Options) (*Loader, error) {
 		log:          opts.Logger,
 		seen:         map[store.Key]agreement{},
 		roleBindings: opts.RoleBindings,
+		devices:      opts.Devices,
 	}
 	l.status = Status{Dir: opts.Dir, APIReadOnly: opts.Static}
 	return l, nil

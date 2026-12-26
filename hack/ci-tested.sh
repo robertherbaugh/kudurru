@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ci-tested: whether a push to main brings code its pull request already
 # passed a workflow on. Prints tested=true|false for $GITHUB_OUTPUT; the
-# `changes` jobs of ci.yml, compose.yml and security.yml skip their jobs when
-# it is true.
+# `changes` jobs of agent.yml, ci.yml, compose.yml and security.yml skip their
+# jobs when it is true.
 #
 #   hack/ci-tested.sh <workflow file>      e.g. hack/ci-tested.sh ci.yml
 #

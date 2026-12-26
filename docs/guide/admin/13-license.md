@@ -29,7 +29,7 @@ expired commercial agreement.
 
 DNS never depends on a key. A node answers queries in the same way with a
 key, with no key and with an expired key. A key changes the number of nodes,
-the number of policies and the features below.
+the number of policies, the number of managed devices and the features below.
 
 | | No key | Personal/nonprofit key (free) | Business key |
 |---|---|---|---|
@@ -41,8 +41,10 @@ the number of policies and the features below.
 | The audit log and its export | No | Yes | Yes* |
 | Statistics for more than 24 hours | No | Yes | Yes* |
 | Access requests from the block page | No | Yes | Yes* |
+| Managed devices: laptops and desktops that use your server on any network | No | Up to 100 | The number in the key* |
 | The dnsdist and keepalived edge | No | Yes | Yes* |
 | Integrations, for example the external-dns webhook | No | Yes | Yes* |
+| Your own name, logo and accent color | No | No | Only with the Enterprise plan* |
 | Business or government production use | No | No | As granted by the agreement |
 
 \* If included in commercial license agreement.
@@ -57,6 +59,15 @@ clients. kudurru does not make a second policy through the dashboard or the
 API without a key. If you delete the policy `default`, you can make it again
 with the same name. To make other policies, you must have a key. Policies
 that exist stay and keep working.
+
+A managed device is a laptop or a desktop that runs the kudurru agent. It
+uses your server on every network. See
+[Keep your filtering on a laptop](../devices/README.md). Active and disabled devices use a place in
+the key. A device that waits for approval does not use a place.
+
+Managed devices never stop because of a key. When a key expires, the devices
+that you have keep their DNS and their policy. You can change, disable and
+revoke them. You cannot add another device until the node has a key for it.
 
 ## Read the state of a node
 
@@ -76,7 +87,8 @@ expired or close to its end. The banner also tells you if the cluster has
 more nodes than the key allows.
 
 NOTE: When the cluster has too many nodes, kudurru refuses changes to the
-configuration through the API. Reading, signing in and DNS keep working.
+configuration through the API. Reading, signing in and DNS keep working. You
+can also store a new key, and disable or revoke a managed device.
 
 ## Put a key on a node
 
@@ -87,7 +99,31 @@ kudurru reads the key from the first of these places that has one:
 3. The file that the variable `KUDURRU_LICENSE_KEY_FILE` names.
 4. The file `license.key` in the data directory of the node.
 
-To put a key on a node:
+### Paste the key in the dashboard
+
+You can use the dashboard on a node that has its own data directory, for
+example a node that you run with Docker. You must have the role Admin.
+
+1. Copy the complete key.
+2. Open **System** > **License**.
+3. Paste the key in **License key**.
+4. Click **Save key**.
+
+The page shows the new state of the key at once. You do not restart the node.
+The node checks the key first. It refuses a key that it cannot verify, a key
+that is not valid yet and a key that expired more than 30 days ago.
+
+kudurru keeps the key in the file `license.key` in the data directory. The key
+does not appear in the audit log or in the log of the node.
+
+- If the node gets its key from place 1, 2 or 3, the page refuses the key.
+  Change the key in that place.
+- If you run kudurru on Kubernetes, the page refuses the key. Use the value
+  `license.existingSecret` in Helm.
+- If you have more than one node, each node keeps its own key. Do these steps
+  on each node.
+
+### Put the key in the configuration
 
 1. Copy the key to one of the places above.
 2. Wait up to 1 minute.
@@ -110,6 +146,13 @@ kudurru license status
 
 ## Get a key
 
-Write to <hello@kudurru.io>. For a free personal key, give the name for the
-key and the use. For a business key, give the company, the number of nodes
-and the features that you need.
+Use the form on [kudurru.io/license](https://kudurru.io/license). For a free
+personal key, give the name for the key and the use. It covers up to 3 nodes and
+100 managed devices. The form sends you a link to confirm your address. After a
+person approves the request, you get the key by e-mail.
+
+For a business key, give the company, the number of nodes and the features that you
+need. If you want managed devices, give the number of laptops and desktops
+also.
+
+You can also write to <hello@kudurru.io>.

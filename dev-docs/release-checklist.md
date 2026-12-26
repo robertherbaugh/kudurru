@@ -391,6 +391,99 @@ On the owner's hardware:
       (`TestKnotManagedRootBootstrap` and the generated
       `TestRFC5011RolloverFromKnotWires`).
 
+### The Kudurru Agent
+
+The agent ([device-agent.md](device-agent.md)) is released together with the server. Linux is
+a full release. Windows and macOS are previews until the boxes below have a mark, and
+nothing in the release says otherwise.
+
+What a release holds, all made by the workflows:
+
+| File | Made by | Checksums |
+|---|---|---|
+| `kudurru-agent_<version>_linux_<arch>.tar.gz`, `_darwin_<arch>.tar.gz`, `_windows_<arch>.zip` | GoReleaser in `publish.yml` | `checksums.txt` |
+| `kudurru-agent` deb and rpm for amd64 and arm64 | GoReleaser in `publish.yml` | `checksums.txt` |
+| `kudurru-agent_<version>_windows_x64_unsigned.msi` and `_arm64_unsigned.msi`; without `_unsigned` once signing is on | `agent-installers.yml`, after the release exists | `checksums-installers.txt` |
+
+**Before the first release with devices**
+
+- [ ] The [open questions](open-questions.md) 23 to 25 have an answer: device terms, publisher,
+      order of the portal, the website and the release.
+- [ ] `agent.yml` has run on GitHub once and is green: `agent-linux`, `agent-lint`,
+      `agent-msi`, `agent-windows` (windows-2025) and `agent-macos` (macos-15). No workflow of
+      the agent has run on GitHub so far. The last two are the first time that the agent
+      starts on Windows or macOS at all; expect findings, and go through the two lists
+      below with their logs.
+- [ ] `ci.yml` job `devices-e2e`, the `packages` workflow with `hack/agent-package-smoke.sh`,
+      and the fuzz shards with the new targets are green.
+- [ ] After that, make `agent-ok` a required check
+      (`.github/rulesets/protect-releases.json`, `CHECKS` in
+      `hack/release-protection-check.py`).
+
+**Signing for Windows, once.** No secret and no certificate file exists. The workflow proves
+its identity to Azure, and Azure signs for "Kudurru Security, LLC".
+
+- [ ] GitHub, Settings, Environments: create `agent-signing`. Allow only the branches
+      `release` and `release-candidate`, and require an approval.
+- [ ] Azure: a signing account with a certificate profile for "Kudurru Security, LLC", which
+      needs the validation of the company; an application with a federated credential for the
+      subject `repo:robertherbaugh/kudurru:environment:agent-signing`; and for it the role that
+      may sign with this one profile, nothing more.
+- [ ] The environment has the five variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
+      `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT` and `AZURE_SIGNING_PROFILE`. They are no
+      secrets.
+- [ ] In one pull request set `InstallersSigned` in `ee/devices/installers.go` to `true`, and
+      when it reaches `release-candidate` set the repository variable `AGENT_SIGNING_ENABLED` to
+      `true`. `publish.yml` stops a release in which the two differ. The dashboard takes the file
+      name and its warning from the server, so nothing else changes.
+- [ ] In the first candidate after that `windows-check` is green: Windows accepts installer and
+      programs, the signer is `O="Kudurru Security, LLC"`, and there is a time stamp.
+- [ ] macOS has neither a signature nor an installer. That needs an Apple developer account of the
+      company and is part of the product, not of the preview (device-agent.md 14.2).
+
+**What to look at in the first run on Windows.** Most of it is in `ee/agent/systemtest`; the
+rest needs a person.
+
+- [ ] Steering: the rule in the name resolution policy is accepted and read without a restart;
+      the volatile key is honored, and gone after "Restart". In a closed group the permanent
+      key stays.
+- [ ] Group Policy: the rule in the place of the policy counts after a refresh, and
+      `gpupdate /force` does not remove it for longer than the repair takes.
+- [ ] VPNs with a full tunnel, with "block outside DNS", and with rules of their own.
+- [ ] Windows Filtering Platform: permits and strict blocks; a copy of the program under another
+      account is blocked; the filters go with the process.
+- [ ] Service: start, stop, shutdown, recovery after a crash, watchdog; port 53 taken by a user
+      before the start and while the service runs.
+- [ ] State and program folders with real owners and access lists, junctions, DPAPI; the two
+      pipes with a normal user and an administrator.
+- [ ] `enroll --clipboard`, the status icon, sleep and wake, more than one session.
+- [ ] Installer: installation, repair, change, upgrade, a failed upgrade, removal with and
+      without a code, Windows Server, arm64. The link and the code are neither in a `/l*v` log
+      nor in the event log, also when the action fails.
+- [ ] ICE validation with the Windows SDK; the ADMX in the Group Policy editor and in Intune;
+      SmartScreen and one virus scanner.
+
+**And on macOS (preview).**
+
+- [ ] `networksetup` with the names and languages of a real Mac, on macOS 15 and later; Wi-Fi,
+      Ethernet and USB; another network location; DNS servers empty before and after.
+- [ ] launchd: start, crash, watchdog, removal while it runs; port 53 beside mDNSResponder and
+      Internet Sharing; the notice about background items.
+- [ ] Sleep and wake; a VPN and iCloud Private Relay beside the agent; `pbpaste` behind `sudo`.
+
+**Real machines, before a platform leaves preview** (device-agent.md 16.3). This holds for Linux as
+well: containers and virtual machines have proven it, no laptop has.
+
+- [ ] A laptop: sleep and wake, a reboot in an open and in a closed group, a power cut.
+- [ ] A real home router with a forwarded port; a Wi-Fi with a sign-in page; a phone hotspot
+      with IPv6 only.
+- [ ] WireGuard, OpenVPN, Tailscale and one corporate VPN, started before and after the agent.
+- [ ] A domain-joined Windows machine, one with Hyper-V, WSL and Docker Desktop, and one with
+      another endpoint security program; an installation through device management.
+- [ ] A Fedora machine with SELinux in enforcing mode; one arm64 machine.
+- [ ] A Kubernetes cluster with an ingress controller and `agentIngress`; a rolling upgrade
+      of a cluster while an agent is connected.
+
 ## 4. Promote and publish
 
 - [ ] Release candidate: open a pull request from `main` into
@@ -472,6 +565,12 @@ publish.yml does not change its result), or, for a scan finding, fix it on
       artifacts. For an `-rc.<N>` pre-release, use `refs/heads/release-candidate`
       in the identity instead. Use the exact workflow and branch identity for
       the artifact being verified.
+- [ ] Installers of the agent: `checksums-installers.txt` has its own signature and
+      certificate, made by another workflow. Use the identity
+      `https://github.com/robertherbaugh/kudurru/.github/workflows/agent-installers.yml@refs/heads/release`
+      (`release-candidate` for a candidate) with `checksums-installers.txt.pem` and
+      `checksums-installers.txt.sig`. Then run the command that the dashboard shows after
+      "Add device": it names a file that must exist in this release.
 - [ ] Images: `cosign verify ghcr.io/robertherbaugh/kudurru:<version>` with the
       same identity flags (`publish.yml` already ran this for both ko
       images: `docker_signs` with `artifacts: manifests` signs the ko index

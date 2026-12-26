@@ -374,7 +374,7 @@ describe('SMTP mailer', () => {
       const msg = keyMail({
         to: 'hank@example.org',
         kind: 'issued',
-        license: { id: 'lic_AAAAAAAAAAAA', licensee: 'Homelab Hank', plan: 'personal', nodes: 3, features: null, expiresOn: '2027-10-12' },
+        license: { id: 'lic_AAAAAAAAAAAA', licensee: 'Homelab Hank', plan: 'personal', nodes: 3, devices: null, features: null, expiresOn: '2027-10-12' },
         token,
         publicUrl: 'http://localhost:8790',
       });

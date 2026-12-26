@@ -60,10 +60,26 @@ const (
 	ruleDnstapSelfAnswered = "kudurru-dnstap-self-answered"
 	// ruleClientID sends the transport client ID in TLV 0xE1 (D389).
 	ruleClientID = "kudurru-client-id"
+	// ruleDevice reads the credential of a managed device from a DoH or DoH3 request
+	// and sends it in TLV 0xE2 (dev-docs/device-agent.md 5.13). It is the first rule,
+	// so that dnsdist answers no query with a credential before it is marked.
+	ruleDevice = "kudurru-device"
 )
 
-// luaClientIDFunction is the global Lua function of ruleClientID.
-const luaClientIDFunction = "kudurru_client_id"
+// luaClientIDFunction is the global Lua function of ruleClientID, luaDeviceFunction
+// that of ruleDevice.
+const (
+	luaClientIDFunction = "kudurru_client_id"
+	luaDeviceFunction   = "kudurru_device"
+)
+
+// tagDevice is the dnsdist tag of every query that ruleDevice forwarded with a
+// credential or answered itself. The client-ID rule leaves such a query alone, and
+// the edge's dnstap output leaves it out: an edge cannot tell whether the credential
+// is valid, so its message would name a stranger as an anonymous client, or show the
+// address of a device that devices.recordAddress keeps out of the query log. kudurru
+// logs what it verified.
+const tagDevice = "kudurru_device"
 
 // ruleUUID is the deterministic uuid of a rendered rule.
 func ruleUUID(name string) string {
@@ -147,35 +163,64 @@ func luaValidators(t *edge.Topology) string {
 // DoH/DoH3 path, sent to the backend in TLV 0xE1 next to the secret. A query
 // with an ID skips the packet cache, which has no client key. With path IDs
 // on, any other path below a DoH path is answered with HTTP 404, as kudurru
-// does, and the escaped form of an ID never matches. Empty when off.
+// does, and the escaped form of an ID never matches. While the edge forwards device
+// credentials it skips the queries of ruleDevice, and never takes a credential from a
+// server name, which is sent in clear text (dev-docs/device-agent.md 5.14). Empty
+// when off.
 func luaClientID(t *edge.Topology) string {
 	c := t.ClientIDs
 	if !c.Enabled() {
 		return ""
 	}
-	suffix, paths := "nil", "nil"
+	suffix, paths, tagged, shaped := "nil", "nil", "", ""
 	if c.Domain != "" {
 		suffix = luaString("." + c.Domain)
 	}
 	if c.Paths {
-		var list []string
-		for _, bd := range t.Binds {
-			for _, p := range bd.DoHPaths {
-				if !slices.Contains(list, p) {
-					list = append(list, p)
-				}
-			}
-		}
-		paths = luaStrings(list)
+		paths = luaStrings(dohPaths(t))
 	}
-	return fmt.Sprintf(luaClientIDTemplate, suffix, paths, luaClientIDFunction, edge.ProxyTLVClientID)
+	if t.Devices.Enabled() {
+		tagged = fmt.Sprintf(luaClientIDTagged, tagDevice)
+		shaped = luaClientIDShaped
+	}
+	return fmt.Sprintf(luaClientIDTemplate, suffix, paths, luaClientIDFunction, edge.ProxyTLVClientID, tagged, shaped)
 }
 
+// dohPaths are the paths of all DoH and DoH3 frontends.
+func dohPaths(t *edge.Topology) []string {
+	var list []string
+	for _, bd := range t.Binds {
+		for _, p := range bd.DoHPaths {
+			if !slices.Contains(list, p) {
+				list = append(list, p)
+			}
+		}
+	}
+	return list
+}
+
+// luaDeviceShape is the Lua pattern, as an expression, of a lower-case label that is
+// a device credential or a broken one (devicecred.FromLabel).
+const luaDeviceShape = `"^kdd%-" .. string.rep("[a-z2-7]", 12) .. "%-"`
+
+// The two parts of luaClientIDTemplate that are only there with device credentials.
+const (
+	luaClientIDTagged = `  if dq:getTag("%s") ~= "" then
+    return DNSAction.None, "" -- a device, or already answered
+  end
+`
+	luaClientIDShaped = `      if id ~= nil and string.find(id, ` + luaDeviceShape + `) ~= nil then
+        id = nil -- never a client ID, and no credential either
+      end
+`
+)
+
 // luaClientIDTemplate takes the server name suffix (".<domain>" or nil), the
-// DoH paths with IDs (a table or nil), the function name and the TLV type.
+// DoH paths with IDs (a table or nil), the function name, the TLV type and the two
+// parts for device credentials.
 const luaClientIDTemplate = `-- client IDs (D389): one DNS label, as kudurru's own listeners accept it
-local kudurru_client_id_suffix = %s
-local kudurru_client_id_paths = %s
+local kudurru_client_id_suffix = %[1]s
+local kudurru_client_id_paths = %[2]s
 
 local function kudurru_client_id_label(s)
   if #s == 0 or #s > 63 or string.find(s, "^[A-Za-z0-9%%-]+$") == nil or string.sub(s, 1, 1) == "-" or string.sub(s, -1) == "-" then
@@ -198,8 +243,8 @@ local function kudurru_client_id_path(path)
   return nil, false
 end
 
-function %s(dq)
-  local id = nil
+function %[3]s(dq)
+%[5]s  local id = nil
   local path = dq:getHTTPPath()
   if path ~= "" then
     if kudurru_client_id_paths ~= nil then
@@ -218,11 +263,118 @@ function %s(dq)
     end
     if #name > #kudurru_client_id_suffix and string.sub(name, -#kudurru_client_id_suffix) == kudurru_client_id_suffix then
       id = kudurru_client_id_label(string.sub(name, 1, #name - #kudurru_client_id_suffix))
-    end
+%[6]s    end
   end
   if id ~= nil then
-    dq:addProxyProtocolValue(%d, id)
+    dq:addProxyProtocolValue(%[4]d, id)
     dq.skipCache = true
+  end
+  return DNSAction.None, ""
+end
+`
+
+// luaDevices renders the function of ruleDevice (dev-docs/device-agent.md 5.6, 5.13).
+// It accepts what devicecred accepts, the Authorization header and one path component
+// after a DoH path, and only looks at the form: kudurru verifies the credential, and
+// the edge knows nothing about devices. A credential of the header travels in TLV
+// 0xE2, one of the path in 0xE1, where kudurru recognizes it by its shape. A broken one
+// is answered with HTTP 403 here, because kudurru would take the query without it for
+// an anonymous one. dnsdist shows a rule one of several Authorization headers (2.1.4:
+// the last over DoH, the first over DoH3) and not that there are more, so unlike a
+// kudurru listener the edge cannot refuse such a request.
+//
+// The other frontends carry no credential and pass. Empty when off.
+func luaDevices(t *edge.Topology) string {
+	if !t.Devices.Enabled() {
+		return ""
+	}
+	clientID := "nil"
+	if t.ClientIDs.Paths {
+		clientID = "kudurru_client_id_label" // of luaClientID, which comes first
+	}
+	return fmt.Sprintf(luaDevicesTemplate, t.Devices == edge.DevicesOnly, luaStrings(dohPaths(t)), clientID, luaDeviceShape,
+		tagDevice, luaDeviceFunction, edge.ProxyTLVClientID, edge.ProxyTLVDevice)
+}
+
+// luaDevicesTemplate takes whether a request without a credential is refused, the DoH
+// paths, the function that checks a client ID (or nil without path client IDs), the
+// shape of a path credential, the tag, the function name and the two TLV types.
+const luaDevicesTemplate = `-- device credentials (dev-docs/device-agent.md 5.13): kudurru verifies them, not this edge
+local kudurru_device_only = %[1]t
+local kudurru_device_paths = %[2]s
+local kudurru_device_client_id = %[3]s
+local kudurru_device_shape = %[4]s
+local kudurru_device_label = kudurru_device_shape .. string.rep("[a-z2-7]", 32) .. "$"
+local kudurru_device_token = "^(kdd_" .. string.rep("[a-z2-7]", 12) .. "_" .. string.rep("[A-Za-z0-9_%%-]", 43) .. ")[ \t]*$"
+
+-- What follows a DoH path: nothing, or the label of /<path>/<label>. The second
+-- result is false for every other path.
+local function kudurru_device_path(path)
+  for _, base in ipairs(kudurru_device_paths) do
+    if path == base then
+      return nil, true
+    end
+    if string.sub(path, 1, #base + 1) == base .. "/" then
+      return string.sub(path, #base + 2), true
+    end
+  end
+  return nil, false
+end
+
+-- The credential of the Authorization header, nil for a broken one, and whether
+-- there is one. The login of a proxy, any other scheme or token, is none.
+local function kudurru_device_header(dq)
+  local value = dq:getHTTPHeaders()["authorization"]
+  if value == nil then
+    return nil, false
+  end
+  local token = string.match(value, "^[ \t]*[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+(kd[de]_.*)$")
+  if token == nil then
+    return nil, false
+  end
+  return string.match(token, kudurru_device_token), true
+end
+
+local function kudurru_device_answer(dq, status)
+  dq:setTag("%[5]s", "answered")
+  dq:setHTTPResponse(status, "", "")
+  dq.dh:setQR(true)
+  return DNSAction.HeaderModify, ""
+end
+
+function %[6]s(dq)
+  -- dnsdist reads a DoH3 request with an empty path, and one without a path, for which
+  -- getHTTPPath raises an error. Both are DNS over HTTPS.
+  local read, path = pcall(dq.getHTTPPath, dq)
+  if not read then
+    path = ""
+  end
+  if path == "" and string.find(dq:getProtocol(), "HTTP", 1, true) == nil then
+    return DNSAction.None, ""
+  end
+  local label, known = kudurru_device_path(path)
+  if not known then
+    return kudurru_device_answer(dq, 404)
+  end
+  local credential, presented, tlv = nil, false, %[7]d
+  if label ~= nil then
+    local lower = string.lower(label)
+    if string.find(lower, kudurru_device_shape) ~= nil then
+      credential, presented = string.match(lower, kudurru_device_label), true
+    elseif kudurru_device_client_id == nil or kudurru_device_client_id(label) == nil then
+      return kudurru_device_answer(dq, 404)
+    end
+  end
+  local token, header = kudurru_device_header(dq)
+  if header then
+    credential, presented, tlv = token, true, %[8]d
+  end
+  if presented and credential ~= nil then
+    dq:setTag("%[5]s", "forwarded")
+    dq:addProxyProtocolValue(tlv, credential)
+    dq.skipCache = true
+  elseif presented or kudurru_device_only then
+    return kudurru_device_answer(dq, 403)
   end
   return DNSAction.None, ""
 end

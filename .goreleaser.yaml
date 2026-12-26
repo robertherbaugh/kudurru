@@ -23,6 +23,11 @@ before:
     - make dashboard-build
     # Stage manifests and Compose with the exact GA, RC or snapshot version.
     - make release-manifests RELEASE_ARTIFACT_VERSION={{ .Version }}
+    # Icon, version and manifest of the agent's Windows programs, as files beside
+    # their source that the linker picks up.
+    - go run ./hack/agent-winres -version {{ .Version }}
+    # The license texts of the modules in the agent's programs.
+    - hack/agent-licenses.sh bin/release/agent/THIRD_PARTY_LICENSES.txt
 
 builds:
   - id: kudurru
@@ -36,6 +41,39 @@ builds:
     flags: [-trimpath]
     ldflags:
       - -s -w
+      - -X github.com/robertherbaugh/kudurru/internal/version.Version={{ .Version }}
+      - -X github.com/robertherbaugh/kudurru/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/robertherbaugh/kudurru/internal/version.Date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  # The Kudurru Agent for laptops and desktops (dev-docs/device-agent.md 15.1) and
+  # its status icon, which macOS does not have. A Windows program without a console
+  # window needs its own linker flag.
+  - id: kudurru-agent
+    main: ./ee/agent/cmd/kudurru-agent
+    binary: kudurru-agent
+    env:
+      - CGO_ENABLED=0
+      - GOPROXY=off
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/robertherbaugh/kudurru/internal/version.Version={{ .Version }}
+      - -X github.com/robertherbaugh/kudurru/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/robertherbaugh/kudurru/internal/version.Date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  - id: kudurru-agent-tray
+    main: ./ee/agent/cmd/kudurru-agent-tray
+    binary: kudurru-agent-tray
+    env:
+      - CGO_ENABLED=0
+      - GOPROXY=off
+    goos: [linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w{{ if eq .Os "windows" }} -H=windowsgui{{ end }}
       - -X github.com/robertherbaugh/kudurru/internal/version.Version={{ .Version }}
       - -X github.com/robertherbaugh/kudurru/internal/version.Commit={{ .ShortCommit }}
       - -X github.com/robertherbaugh/kudurru/internal/version.Date={{ .CommitDate }}
@@ -56,6 +94,26 @@ archives:
       - deploy/systemd/kudurru.service
       - deploy/systemd/kudurru.yaml
       - deploy/systemd/kudurru.env
+  # The agent with its status icon. The Windows programs are not signed here:
+  # agent-installers.yml takes them from the zip.
+  - id: kudurru-agent
+    ids: [kudurru-agent, kudurru-agent-tray]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    allow_different_binary_count: true
+    name_template: "kudurru-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - LICENSING.md
+      - COMMERCIAL_LICENSE_AGREEMENT.md
+      - NOTICE
+      - ee/LICENSE.md
+      - src: ee/agent/README.md
+        dst: README.md
+      - src: bin/release/agent/THIRD_PARTY_LICENSES.txt
+        dst: THIRD_PARTY_LICENSES.txt
   # Compose bundles: single, single-edge and the three HA nodes.
   - id: compose
     meta: true
@@ -199,6 +257,70 @@ nfpms:
         dependencies: [adduser]
       rpm:
         dependencies: [shadow-utils]
+  # The agent for Linux. An installation starts an idle service and changes no DNS
+  # setting; a removal puts the settings back. No apk: there is no OpenRC service.
+  - id: kudurru-agent
+    package_name: kudurru-agent
+    ids: [kudurru-agent, kudurru-agent-tray]
+    formats: [deb, rpm]
+    vendor: Kudurru Security, LLC
+    homepage: https://kudurru.io
+    maintainer: Kudurru Security, LLC <hello@kudurru.io>
+    description: |-
+      Kudurru Agent: keeps this computer on its own Kudurru DNS server.
+      The service does nothing and changes no DNS setting before the computer is enrolled.
+    license: LicenseRef-Kudurru-Community
+    section: net
+    priority: optional
+    bindir: /usr/bin
+    file_name_template: "{{ .ConventionalFileName }}"
+    # Strict mode needs nft; everything else works without it.
+    recommends: [nftables]
+    umask: 0o022
+    contents:
+      - src: ee/agent/packaging/linux/kudurru-agent.service
+        dst: /usr/lib/systemd/system/kudurru-agent.service
+        file_info:
+          mode: 0644
+      - src: ee/agent/packaging/linux/restore-dns.sh
+        dst: /usr/lib/kudurru-agent/restore-dns.sh
+        file_info:
+          mode: 0755
+      - src: ee/agent/packaging/linux/80-kudurru-agent.rules
+        dst: /usr/lib/udev/rules.d/80-kudurru-agent.rules
+        file_info:
+          mode: 0644
+      - src: ee/agent/packaging/linux/00-kudurru-agent.network
+        dst: /usr/lib/systemd/network/00-kudurru-agent.network
+        file_info:
+          mode: 0644
+      - src: ee/agent/packaging/linux/kudurru-agent-tray.desktop
+        dst: /etc/xdg/autostart/kudurru-agent-tray.desktop
+        type: config|noreplace
+        file_info:
+          mode: 0644
+      - dst: /etc/kudurru-agent
+        type: dir
+        file_info:
+          mode: 0755
+      - src: LICENSE
+        dst: /usr/share/doc/kudurru-agent/LICENSE
+      - src: LICENSING.md
+        dst: /usr/share/doc/kudurru-agent/LICENSING.md
+      - src: COMMERCIAL_LICENSE_AGREEMENT.md
+        dst: /usr/share/doc/kudurru-agent/COMMERCIAL_LICENSE_AGREEMENT.md
+      - src: NOTICE
+        dst: /usr/share/doc/kudurru-agent/NOTICE
+      - src: ee/LICENSE.md
+        dst: /usr/share/doc/kudurru-agent/ee-LICENSE.md
+      - src: ee/agent/README.md
+        dst: /usr/share/doc/kudurru-agent/README.md
+      - src: bin/release/agent/THIRD_PARTY_LICENSES.txt
+        dst: /usr/share/doc/kudurru-agent/THIRD_PARTY_LICENSES.txt
+    scripts:
+      postinstall: ee/agent/packaging/linux/postinstall.sh
+      preremove: ee/agent/packaging/linux/preremove.sh
+      postremove: ee/agent/packaging/linux/postremove.sh
 
 # cosign keyless (GitHub OIDC): the checksum file covers every archive and
 # package; images are signed by digest.
@@ -245,6 +367,8 @@ release:
     Container images: `ghcr.io/robertherbaugh/kudurru:{{ .Version }}` (and `-debug`, and `-hostnetwork` for host networking).
     Helm: `helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version {{ .Version }}`, then
     `helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version {{ .Version }}`.
+    Kudurru Agent for laptops and desktops: the files named `kudurru-agent`. Those for Windows and macOS are preview builds.
+    The Windows installers come a few minutes later with `checksums-installers.txt`, which `agent-installers.yml` signs, not `publish.yml`.
     Verify: `cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig --certificate-identity-regexp '^https://github\.com/robertherbaugh/kudurru/\.github/workflows/publish\.yml@refs/heads/release(-candidate)?$' --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt`.
 
 changelog:

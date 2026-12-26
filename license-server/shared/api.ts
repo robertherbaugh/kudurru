@@ -337,6 +337,8 @@ export interface MyLicense {
   licensee: string;
   plan: Plan;
   nodes: number;
+  /** The device number of the key, null for none; deviceLimitOf and devicesInWords (catalog) say what it grants. Always null for a personal key. */
+  devices: number | null;
   /** null: all features available to the plan, including ones added later. Keys imported from licensegen may name features this build does not know. */
   features: string[] | null;
   expiresOn: ExpiresOn;
@@ -470,6 +472,8 @@ export interface PublicBusinessRequestBody {
   edition: BusinessEdition;
   /** An integer from 1 to BUSINESS_REQUEST_MAX_NODES. */
   nodes: number;
+  /** Laptops and desktops to manage: an integer from 0 to BUSINESS_REQUEST_MAX_DEVICES; optional. */
+  devices?: number | null;
   /** ≤ 1500 UTF-16 code units; optional. */
   details?: string;
   /** The honeypot: non-empty → 202 and nothing happens. */
@@ -515,6 +519,8 @@ export interface LicenseSummary {
   licensee: string;
   plan: Plan;
   nodes: number;
+  /** The device number of the current key, null for none (MyLicense.devices). */
+  devices: number | null;
   /** null: all features available to the plan, including ones added later. */
   features: string[] | null;
   /** The current key's expiry. */
@@ -583,6 +589,8 @@ interface IssueLicenseFields {
   licensee: string;
   plan: Plan;
   nodes: number;
+  /** The device number, 1 to MAX_DEVICES; absent or null for none. A personal key takes none (400): it always covers PERSONAL_DEVICES. */
+  devices?: number | null;
   /** null: all features available to the plan, including ones added later; otherwise a non-empty list of known features. Never []. */
   features: Feature[] | null;
   /** Tomorrow at the earliest; within the plan's term limits (Policy). */
@@ -619,6 +627,8 @@ export interface ChangeBody {
   licensee?: string;
   plan?: Plan;
   nodes?: number;
+  /** Absent: unchanged. null: no device number any more. */
+  devices?: number | null;
   features?: Feature[] | null;
   expiresOn?: ExpiresOn;
   /** Moves the license to another customer (audited as license.moved). */
@@ -797,6 +807,8 @@ export interface BusinessRequest {
   company: string;
   edition: BusinessEdition;
   nodes: number;
+  /** Managed devices they asked about; null when they left it empty. */
+  devices: number | null;
   details: string;
   status: BusinessRequestStatus;
   decidedBy: ActorRef | null;
@@ -850,6 +862,8 @@ export interface OrderFormTerms {
   namedModules: Feature[];
   /** Licensed Production Nodes: concurrent running nodes, 1 to MAX_NODES. */
   nodes: number;
+  /** Licensed Devices: managed devices enrolled at one time, 0 for none, at most MAX_DEVICES. */
+  devices: number;
   /** The environments the nodes run in. */
   environments: string;
   /** Permitted clusters and entities. */
@@ -869,7 +883,13 @@ export interface OrderFormTerms {
   subscriptionEnd: ExpiresOn;
   platformFeeCents: number;
   perNodeFeeCents: number;
-  /** The annual fee the customer pays (the price list prefills platform + nodes × per node; an admin may agree another). */
+  /**
+   * The agreed fee per Licensed Device and year; null: not entered yet, which
+   * sending refuses while the form has devices. There is no list price, so
+   * nothing ever proposes an amount. 0 is a typed answer (included).
+   */
+  perDeviceFeeCents: number | null;
+  /** The annual fee the customer pays (the price list prefills platform + nodes × per node; an admin may agree another, and adds the devices). */
   annualFeeCents: number;
   /** Invoicing and payment schedule. */
   paymentTerms: string;
@@ -909,6 +929,8 @@ export interface OrderFormSummary {
   customer: CustomerRef;
   edition: BusinessEdition;
   nodes: number;
+  /** Licensed Devices, 0 for none. */
+  devices: number;
   annualFeeCents: number;
   subscriptionStart: ExpiresOn;
   subscriptionEnd: ExpiresOn;
@@ -947,7 +969,8 @@ export interface OrderFormListQuery {
 
 /** POST /api/v1/order-forms: a draft for an existing customer or a new organization, never both. */
 export type CreateOrderFormBody = {
-  terms: OrderFormTerms;
+  /** `devices` and `perDeviceFeeCents` may be left out (none, not entered): a page loaded before they existed keeps working. */
+  terms: Omit<OrderFormTerms, 'devices' | 'perDeviceFeeCents'> & Partial<Pick<OrderFormTerms, 'devices' | 'perDeviceFeeCents'>>;
   /** Drafted from this business request (Requests, Business). */
   businessRequestId?: string;
 } & ({ customerId: string; newCustomer?: undefined } | { newCustomer: NewCustomerBody; customerId?: undefined });
@@ -1175,7 +1198,7 @@ export interface ApprovalPreview {
   /** The active personal license approving renews, or null for a new key. */
   renews: { licenseId: string; expiresOn: ExpiresOn } | null;
   /** What approving signs. */
-  terms: { plan: 'personal'; nodes: number; features: null; expiresOn: ExpiresOn };
+  terms: { plan: 'personal'; nodes: number; devices: null; features: null; expiresOn: ExpiresOn };
   status: RequestStatus;
   /** Who decided, when the request is no longer open. */
   decidedBy: string | null;

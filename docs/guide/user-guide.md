@@ -107,6 +107,47 @@ kudurru cannot always show the block page. These are the usual causes.
   secure DNS service. kudurru does not see these queries. Ask the
   administrator which setting to use.
 
+## If your laptop has the kudurru agent
+
+The administrator can install the kudurru agent on a laptop. The laptop then uses the
+same DNS server on each network, for example at home and in a hotel.
+
+You can see what the agent does. Open a terminal and run:
+
+```sh
+kudurru-agent status
+```
+
+The first line tells you if the laptop is protected. The page
+[What the colors mean](devices/status-colors.md) explains each state.
+[Pause and sign-in pages](devices/pause-and-sign-in.md) shows how to use the Wi-Fi of a
+hotel and how to pause the agent.
+
+If the agent does not work, run `kudurru-agent doctor`. Give the last two lines to the
+administrator.
+
+NOTE: While the agent is connected, the server can record the names that your laptop
+asks for on each network. It can also record the address that you ask from. The command
+`kudurru-agent status` tells you what the server records.
+
+### Add your laptop with a code
+
+Your administrator can ask you to add your laptop yourself.
+
+1. Install the agent and enter the link that your administrator gave you.
+2. Open the address that the agent shows.
+3. Sign in with your account.
+4. Enter the code that the agent shows.
+5. Compare the name of the computer.
+6. Click **Yes, add this computer**.
+
+![The page Add this computer. It shows the name, the system and the address of the computer that waits.](images/device-activate.png)
+
+*Figure 3. Add a computer only if you started this yourself.*
+
+In most networks an administrator must approve the laptop. After that the agent shows
+**Protected by**. You find your laptop in the dashboard on the page **Devices**.
+
 ## Use the dashboard
 
 An administrator can give you a dashboard account with the role Viewer. The
@@ -146,14 +187,15 @@ decides which pages work for you. A viewer can read these pages:
 - **Long-term**: the same statistics for 7 days to 1 year (this page needs a license key; ask the administrator)
 - **Lists**, **Domains**, **Allowlist** and **Denylist**: what kudurru blocks and allows
 - **Groups**, **Clients** and **Policies**: who gets which rules
+- **Devices**: your own laptops with the kudurru agent
 - **Zones**, **Upstreams** and **Settings**: how the network is set up
 
 A page that your role cannot read shows a **Not permitted** message
-(Figure 3). A button that your role cannot use is gray.
+(Figure 4). A button that your role cannot use is gray.
 
 ![The Requests page for a viewer. A yellow message with the title Not permitted says that the role needs the permission unblockrequests.read.](images/viewer-not-permitted.png)
 
-*Figure 3. A page that the role Viewer cannot read.*
+*Figure 4. A page that the role Viewer cannot read.*
 
 The role Viewer cannot read the **Query log**, the **Requests** page and the
 audit log. These pages show what each client asks for. The roles Auditor and

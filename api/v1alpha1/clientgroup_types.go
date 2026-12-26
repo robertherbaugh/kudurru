@@ -49,6 +49,112 @@ type ClientGroupSpec struct {
 	Clients []ClientMatcher `json:"clients,omitempty"`
 	// +optional
 	Sources *ClientGroupSources `json:"sources,omitempty"`
+	// Devices are the settings of the kudurru agent on managed devices that
+	// belong to this group. Absent means every default. They reach the devices
+	// that are already enrolled without a license.
+	// +optional
+	Devices *DeviceSettings `json:"devices,omitempty"`
+}
+
+// Values of DeviceSettings. The empty string means the first one of each kind.
+const (
+	DeviceFailOpen   = "open"
+	DeviceFailClosed = "closed"
+
+	DeviceChannelStable = "stable"
+	DeviceChannelBeta   = "beta"
+	DeviceChannelManual = "manual"
+
+	DevicePrivateZonesFollow = "follow"
+	DevicePrivateZonesAllow  = "allow"
+)
+
+// The defaults of DeviceSettings are filled in at one place, AgentPolicy in
+// api/devicekinds/v1alpha1, and never written into the object, so that a node of
+// another version cannot disagree about a stored default
+// (dev-docs/device-agent.md 4.3).
+
+// DeviceSettings tell the agent on a managed device how to behave. An absent
+// field means its default.
+type DeviceSettings struct {
+	// FailMode is what the device does while the server cannot be reached: open
+	// (the default) uses the DNS of the network it is in, with a visible warning;
+	// closed answers no names.
+	// +kubebuilder:validation:Enum=open;closed
+	// +optional
+	FailMode string `json:"failMode,omitempty"`
+	// PortalBypass is how long the sign-in page of a public Wi-Fi may use the
+	// network's DNS while failMode is closed: 0 to 30m, 5m by default. 0 forbids
+	// it. Without effect while failMode is open.
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('0s') && duration(self) <= duration('30m')",message="portalBypass must be between 0s and 30m"
+	// +optional
+	PortalBypass *metav1.Duration `json:"portalBypass,omitempty"`
+	// MaxPause is the longest pause a user of the device may ask for: 0 to 24h, 1h
+	// by default. 0 forbids it.
+	// +kubebuilder:validation:Type=string
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:XValidation:rule="duration(self) >= duration('0s') && duration(self) <= duration('24h')",message="maxPause must be between 0s and 24h"
+	// +optional
+	MaxPause *metav1.Duration `json:"maxPause,omitempty"`
+	// Strict makes the agent block other plain DNS and DNS over TLS that leaves
+	// the device.
+	// +optional
+	Strict bool `json:"strict,omitempty"`
+	// Protected asks for the removal code before the agent can be stopped, paused
+	// or removed. It guards against curiosity, not against an administrator of the
+	// device.
+	// +optional
+	Protected bool `json:"protected,omitempty"`
+	// InternalDomains are names below these suffixes that the device asks the DNS
+	// of its VPN or of its current network, for example corp.example. List only
+	// names that are useless without the VPN or the office network: in a foreign
+	// network its DNS server sees them.
+	// +kubebuilder:validation:MaxItems=100
+	// +kubebuilder:validation:items:MaxLength=254
+	// +kubebuilder:validation:items:Pattern=`^([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.)*[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.?$`
+	// +optional
+	InternalDomains []string `json:"internalDomains,omitempty"`
+	// TrustedNetworks are networks whose own DNS is used, such as an office that is
+	// already filtered.
+	// +kubebuilder:validation:MaxItems=20
+	// +optional
+	TrustedNetworks []DeviceTrustedNetwork `json:"trustedNetworks,omitempty"`
+	// UpdateChannel is stored for a later version and has no effect yet.
+	// +kubebuilder:validation:Enum=stable;beta;manual
+	// +optional
+	UpdateChannel string `json:"updateChannel,omitempty"`
+	// Notice is a text of at most 500 characters that the agent shows with what
+	// this server records.
+	// +kubebuilder:validation:MaxLength=500
+	// +optional
+	Notice string `json:"notice,omitempty"`
+	// PrivateZones decides about zones with queryAccess allowOnlyPrivate: follow
+	// (the default) refuses a device that asks from a public address, allow answers
+	// it. Explicit access lists and deny always apply.
+	// +kubebuilder:validation:Enum=follow;allow
+	// +optional
+	PrivateZones string `json:"privateZones,omitempty"`
+}
+
+// DeviceTrustedNetwork proves itself with a TLS handshake: the host of url,
+// resolved by the network the device is in, must present the key spki. It is never
+// matched by a Wi-Fi name or an address, which anyone can copy.
+type DeviceTrustedNetwork struct {
+	// Name is shown to the user of the device.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=64
+	Name string `json:"name"`
+	// URL is an https URL of a host that answers only inside this network. If it
+	// can be reached from the Internet, any network can pass for this one.
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:Pattern=`^https://[^/?#@\s]+(/[^?#\s]*)?$`
+	URL string `json:"url"`
+	// SPKI is the pin of the host's key: sha256/ and the base64 SHA-256 of its
+	// SubjectPublicKeyInfo.
+	// +kubebuilder:validation:Pattern=`^sha256/[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$`
+	SPKI string `json:"spki"`
 }
 
 // ClientGroupStatus is the observed state of a client group.

@@ -34,6 +34,9 @@ You can also select client rows on **Clients** and use **Add to group**.
 Use a [DHCP reservation](../dhcp/reservations.md) to keep an address matcher stable.
 Use [Groups](groups.md) to create a group first.
 
+A laptop with the kudurru agent appears under the name of its device on each network.
+Change its group on its [device page](devices.md), not with **Add to group**.
+
 ## Block a client at the edge
 
 When kudurru runs behind dnsdist edges, you can drop every query from one

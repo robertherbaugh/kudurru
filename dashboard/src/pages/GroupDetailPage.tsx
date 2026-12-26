@@ -6,7 +6,6 @@
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { Code } from '@astryxdesign/core/Code';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Link } from '@astryxdesign/core/Link';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
@@ -16,7 +15,10 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { qk, useApi, useCan, useScopeParams } from '../api/context';
+import { useDeviceIDs } from '../api/devices';
 import type { ClientGroup, ClientItem, ClientMatcher } from '../api/types';
+import { ClientName } from '../components/ClientName';
+import { GroupDevicesSection } from '../components/devices/GroupDevicesSection';
 import { EditableSection } from '../components/EditableSection';
 import { ErrorBanner, Loading, useNotify } from '../components/Feedback';
 import { cleanMatchers, kindLabel, matcherKind, matchersError, matcherValue, MatchersField } from '../components/fields/MatchersField';
@@ -25,9 +27,10 @@ import { Page, PageHeader, Panel } from '../components/layout/Page';
 import { ManagedBadge } from '../components/ManagedBadge';
 import { PolicyWizardDialog } from '../components/wizards/PolicyWizard';
 import { YamlDialog } from '../components/YamlDialog';
+import { isDeviceName } from '../lib/devices';
 import { formatExact, formatRelative } from '../lib/format';
 import { MANAGED_BY, objectComment, objectEnabled, objectOwnership, readOnlyReason, withMeta } from '../lib/managedBy';
-import { clientHref, DEFAULT_GROUP, derivePolicyState, identifyClient, objectHref, policiesOfGroup, policyBadge, refOfObject, scheduleSummary } from '../lib/policies';
+import { DEFAULT_GROUP, derivePolicyState, identifyClient, objectHref, policiesOfGroup, policyBadge, refOfObject, scheduleSummary } from '../lib/policies';
 import { useNavigate } from '../lib/router';
 import { useDeriveContext, usePolicyLimit } from '../lib/usePolicyData';
 import type { PageProps } from '../routes';
@@ -81,7 +84,8 @@ export default function GroupDetailPage({ params }: PageProps) {
   // would put into it (a client can be in several groups of one tier).
   const members = useMemo(() => {
     const all = clients.data?.items ?? [];
-    return all.filter((c) => c.group === ref || (ready && identifyClient(c.key, ctx.groups).groups.includes(ref)));
+    // A device is in its own group only; no matcher and no default applies to it.
+    return all.filter((c) => c.group === ref || (ready && !isDeviceName(c.key) && identifyClient(c.key, ctx.groups).groups.includes(ref)));
   }, [clients.data, ref, ready, ctx.groups]);
 
   if (q.error) {
@@ -159,6 +163,17 @@ export default function GroupDetailPage({ params }: PageProps) {
         onSave={async (rateLimitExempt) => {
           await put({ ...group, spec: { ...group.spec, rateLimitExempt } });
           notify.success(`Saved the UDP rate limit for ${name}`);
+        }}
+      />
+
+      <GroupDevicesSection
+        group={group}
+        groupRef={ref}
+        readOnlyReason={roReason}
+        onSave={async (devices) => {
+          const { devices: _old, ...spec } = group.spec;
+          await put({ ...group, spec: { ...spec, ...(devices ? { devices } : {}) } });
+          notify.success(`Saved the settings for devices of ${name}`);
         }}
       />
 
@@ -257,26 +272,16 @@ type MemberRow = ClientItem & Record<string, unknown>;
 
 /** The clients of the last 24 hours that resolved to the group or that its matchers would put into it. */
 function MembersTable({ members, groupRef, label }: { members: ClientItem[]; groupRef: string; label: string }) {
+  const devices = useDeviceIDs(members.map((c) => c.key));
   const columns: TableColumn<MemberRow>[] = [
     {
       key: 'key',
       header: 'Client',
       width: proportional(3, { minWidth: 180 }),
       renderCell: (c) => (
-        <Text>
-          <Link href={clientHref(c.key)} type="inherit" color="inherit" hasUnderline>
-            {c.name ?? c.key}
-          </Link>
-          {c.name ? (
-            <Text type="supporting">
-              {' '}
-              <Code color="inherit" size="inherit">
-                {c.key}
-              </Code>
-            </Text>
-          ) : null}
+        <ClientName client={c} device={devices.get(c.key)}>
           {c.group && c.group !== groupRef ? <Text type="supporting"> (resolved to {c.group.replace(/^default\//, '')})</Text> : null}
-        </Text>
+        </ClientName>
       ),
     },
     {
@@ -301,7 +306,7 @@ function MembersTable({ members, groupRef, label }: { members: ClientItem[]; gro
 type MatcherRow = ClientMatcher & { index: number } & Record<string, unknown>;
 
 function MatchersView({ matchers }: { matchers: ClientMatcher[] }) {
-  if (!matchers.length) return <Text color="secondary">No matchers: the group matches nobody.</Text>;
+  if (!matchers.length) return <Text color="secondary">No matchers: no address or name leads to this group. Managed devices are in their group without one.</Text>;
   const columns: TableColumn<MatcherRow>[] = [
     {
       key: 'kind',

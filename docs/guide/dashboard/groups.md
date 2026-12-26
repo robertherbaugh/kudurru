@@ -41,6 +41,24 @@ The detail page lists observed clients and policies that apply.
 **Disable** stops the group from matching; affected clients can fall into another group.
 File-managed and Kubernetes-managed groups need edits at their source.
 
+## Laptops with the agent
+
+A laptop with the kudurru agent belongs to the group in its device record. Matchers do
+not apply to it, and it is in no other group. To put it in a different group:
+
+1. Open **Filtering** > **Devices**.
+2. Select the device.
+3. Click **Move** and select the group.
+
+The section **Managed devices** of a group controls the agent. It sets what happens when
+your server is out of reach, and the longest pause. Read
+[what a person can do](../devices/pause-and-sign-in.md#change-what-a-person-can-do) and
+[all settings](../../deploy/devices.md#settings-of-a-client-group).
+
+![The Managed devices section of a client group in edit mode.](../images/device-group-settings.png)
+
+*Figure 2. The settings apply to each managed device of this group.*
+
 ## Check the result
 
 Generate a query from the device, then open its [client details](clients.md).

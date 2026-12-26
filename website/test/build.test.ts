@@ -380,7 +380,8 @@ describe("the license page", () => {
     expect(page).toContain("mailto:hello@kudurru.io?subject=kudurru%20commercial%20license");
     expect(page).not.toContain("Apache-2.0");
     // One row per row of the table in content.ts, each with its three cells.
-    expect(page.match(/<tr><th scope="row">/g)?.length).toBe(11);
+    expect(page.match(/<tr><th scope="row">/g)?.length).toBe(13);
+    expect(page).toContain('<td>No</td><td>Up to 100</td><td>Licensed number*</td>');
   });
 
   test("without a key a node has one policy, the default one", () => {
@@ -422,7 +423,7 @@ describe("the key request form", () => {
 
   test("has the fields the personal and the business request need", () => {
     const page = pages["license/index.html"]!;
-    for (const name of ["kind", "name", "email", "personal-use", "noncommercial", "edition", "company", "business-nodes", "business-use", "website"]) {
+    for (const name of ["kind", "name", "email", "personal-use", "noncommercial", "edition", "company", "business-nodes", "business-devices", "business-use", "website"]) {
       expect(page).toContain(`name="${name}"`);
     }
     const editions = [...page.matchAll(/<input\b[^>]*\bname="edition"[^>]*>/g)].map((match) => match[0]);
@@ -433,6 +434,8 @@ describe("the key request form", () => {
     // The server's limits are on the inputs too.
     expect(page).toMatch(/name="personal-use"[^>]*maxlength="1000"/);
     expect(page).toMatch(/name="name"[^>]*maxlength="200"/);
+    expect(page).toMatch(/<input type="number" name="business-devices" min="0" max="100000"[^>]*>/);
+    expect(page).not.toMatch(/name="business-devices"[^>]*required/);
     // The honeypot is out of the accessibility tree and the tab order.
     expect(page).toMatch(/aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1"/);
   });

@@ -473,6 +473,13 @@ ECS prefix and the DNSSEC state (`secure`, `insecure` or `bogus` for answers
 from recursive groups, cached ones included; `unknown` otherwise). The status, list and rule are what let the dashboard explain an
 answer in one line.
 
+A [managed device](devices.md) is logged as `device:<name>`. The Clients page and every
+ranking group such rows by that name instead of the address, so a laptop on five networks
+is one client, and `anonymize_client` derives its pseudonym from the name.
+`devices.recordAddress: false` leaves the address out. A query with a credential that
+does not verify is counted (`kudurru_device_auth_total`) and not logged: it comes from
+strangers on an open port.
+
 ### Storage and retention
 
 | Table | Granularity | Kept |
@@ -580,14 +587,14 @@ sequenceDiagram
     participant L as log observer
     participant X as export queue
     E->>C: PROXYv2 (secret TLV) + query with TRACEPARENT
-    C->>C: remove every TRACEPARENT; trusted peer? continue its trace
+    C->>C: remove every TRACEPARENT#59; trusted peer? continue its trace
     C->>S: kudurru.dns.query (server span) > kudurru.<stage> spans
     S->>U: kudurru.upstream.exchange (client span) per attempt
     U-->>S: option re-added only for tracePropagation groups
     S-->>C: response
     C->>C: keep? sampled, failed or slow (tail rule)
     C->>L: trace id on the event, exemplar on the histogram (kept only)
-    C->>X: non-blocking offer; full queue drops and counts
+    C->>X: non-blocking offer#59; full queue drops and counts
 ```
 
 1. **Option and trust.** `tracing.Begin` removes every EDNS option with the
@@ -702,6 +709,7 @@ never client addresses or query names.
 | Additional query-log sinks | `kudurru_sink_sent_total{sink}`, `kudurru_sink_errors_total{sink}` (failed attempts to open, write, flush or close), `kudurru_sink_queue_length{sink}`, `kudurru_sink_last_success_timestamp_seconds{sink}`; one series per configured `querylog.sinks` name, removed with the sink. `GET /querylog/sinks` returns the same state of the answering node (`SinkHost.Status`) |
 | Tracing | `kudurru_tracing_traceparent_total{result}` (accepted, untrusted, ignored, malformed), `kudurru_tracing_traces_total{result}` (not_kept, tail_limited, exported, queue_full, export_failed, shutdown), `kudurru_tracing_queue_length`; kept traces add a `trace_id` exemplar to `kudurru_dns_request_duration_seconds` |
 | Kubernetes controller Events | `kudurru_controller_events_dropped_total{reason}` (`queue_full`, `write_failed`, `invalid_event`); excludes intentional spam filtering and shutdown |
+| Managed devices | `kudurru_devices{state}`, `kudurru_device_auth_total{result}`, `kudurru_device_rate_limited_total`, `kudurru_devices_listener_up`, `kudurru_license_device_limit`; no label names a device. Last seen and the reports of the agents are not metrics: each node keeps them in `local.db` and answers its peers ([devices](devices.md#seen-and-reported)) |
 | API | `kudurru_api_requests_total`, `kudurru_api_request_duration_seconds` |
 | Edge and VIP | `kudurru_edge_renders_total`, `kudurru_edge_dnsdist_restarts_total`, `kudurru_edge_backend_up`, `kudurru_vip_master` (on the supervisors' own ports) |
 
@@ -762,7 +770,10 @@ including unknown readiness for failed or older peers.
 
 Upstream reachability is **never** a readiness condition: a node whose
 upstreams are down still answers its zones and its cache, and taking it out
-of rotation would make things worse.
+of rotation would make things worse. The devices listener is none either: a node
+whose port 8443 is taken serves the home network as before and reports
+`DevicesListenerFailed`. On Kubernetes a pod does wait, at its first start only, until it
+has read the registry of the devices or a saved copy of it.
 
 On SQLite, readiness requires an eligible complete publication and admitted,
 available committed routing for every desired primary and forward zone in that
@@ -800,7 +811,9 @@ flowchart LR
 
 Store writes are audited by the driver. The API adds what no store write
 covers: denied requests, the blocking toggle, cache flushes, query-log
-purges, NOTIFY and list refreshes.
+purges, NOTIFY and list refreshes. The events of managed devices (`device.*`,
+`devicetoken.*`) name the actor `device-token:<id>` or `device:<id>` for what an agent
+did itself, and hold no credential, token or removal code.
 
 Token creation and revocation are actual `apitoken.create` and
 `apitoken.delete` store writes. Their audit documents keep an allowlist of

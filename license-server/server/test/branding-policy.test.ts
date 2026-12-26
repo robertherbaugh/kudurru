@@ -6,7 +6,7 @@ import { HttpError } from '../http/errors';
 import { assertPolicy, claimsFor, policyIssues, type KeyTerms } from '../licensing/claims';
 
 const now = new Date('2026-10-12T09:30:00Z');
-const base: KeyTerms = { licensee: 'Organization', plan: 'enterprise', nodes: 1, features: null, expiresOn: '2026-11-12' };
+const base: KeyTerms = { licensee: 'Organization', plan: 'enterprise', nodes: 1, devices: null, features: null, expiresOn: '2026-11-12' };
 
 describe('branding terms policy', () => {
   test.each(PLANS.map((p) => p.key))('%s unrestricted terms remain signable', (plan) => {

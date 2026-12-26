@@ -115,8 +115,14 @@ func BenchmarkTracedChain(b *testing.B) {
 // the tracing fields must not push it into the next class (480 bytes),
 // which would make every query cost 32 bytes more with tracing off. A
 // field added later that needs the room should say so here.
+// Client.Device (dev-docs/device-agent.md 6.2) took the last 8 bytes: the
+// next field has to go behind a pointer that is already there.
 func TestRequestKeepsItsSizeClass(t *testing.T) {
-	if size := unsafe.Sizeof(Request{}); size > 448 {
+	size := unsafe.Sizeof(Request{})
+	if size > 448 {
 		t.Fatalf("Request is %d bytes, above the 448-byte size class it had before tracing", size)
+	}
+	if unsafe.Sizeof(uintptr(0)) == 8 && size != 448 {
+		t.Fatalf("Request is %d bytes and no longer exactly 448: correct the comments that say so", size)
 	}
 }

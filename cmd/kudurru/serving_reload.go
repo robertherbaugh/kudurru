@@ -38,6 +38,11 @@ func (s *servingRuntime) runServingReload(ctx context.Context, targets reloadTar
 				targets.qlOwner.adoptPublished(logging, next.Querylog)
 				operational.qlOwner, operational.qlAsync, operational.qlWriter = nil, nil, nil
 			}
+			if overFile && targets.devices != nil {
+				// The devices listener starts only now: whether devices are on
+				// is known from the store and not from kudurru.yaml.
+				targets.devices.apply(next)
+			}
 			paths := config.Changed(previous, next)
 			if len(paths) > 0 {
 				applyReload(ctx, operational, next, paths)

@@ -15,6 +15,7 @@ import { ROUTES, SECTIONS, resolveRoute } from '../routes';
 import { useLocation, Link } from '../lib/router';
 import { ScopeSelector } from './ScopeSelector';
 import { MessagesBadge } from './MessagesBadge';
+import { WaitingDevicesBadge } from './devices/WaitingDevices';
 import { AppearanceButton } from './AppearanceButton';
 import { AccountMenu } from './AccountMenu';
 import { useBranding } from '../lib/branding';
@@ -34,6 +35,13 @@ function Brand() {
     </BrandLink>
   );
 }
+
+/** The numbers beside an item: what waits for somebody. */
+const NAV_BADGES: Record<string, ReactNode> = {
+  '/messages': <MessagesBadge compact />,
+  '/requests': <UnblockBadge />,
+  '/devices': <WaitingDevicesBadge />,
+};
 
 function Navigation({ navKey }: { navKey?: string }) {
   const { isMobile } = useAppShellMobile();
@@ -75,7 +83,7 @@ function Navigation({ navKey }: { navKey?: string }) {
                 label={r.label}
                 icon={<Icon size={16} aria-hidden="true" />}
                 isSelected={navKey === r.navKey}
-                endContent={r.path === '/messages' ? <MessagesBadge compact /> : r.path === '/requests' ? <UnblockBadge /> : undefined}
+                endContent={NAV_BADGES[r.path]}
               />
             );
           })}

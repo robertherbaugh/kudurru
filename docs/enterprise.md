@@ -13,7 +13,8 @@ short overview.
 
 ## Features
 
-The following capabilities are available today. The accepted Order Form
+The following capabilities are available today, except the kudurru agent for
+Windows and macOS, which is a preview. The accepted Order Form
 identifies the Enterprise plan or the named modules included in a purchase.
 The public Enterprise subscription includes all currently shipped `ee/`
 modules together; named-module agreements remain available for exceptional
@@ -27,8 +28,10 @@ deployments.
 | Audit trail | Stored events, review of changes and audit export | [Audit](architecture/observability.md#audit) |
 | Long-term statistics | Query statistics for periods older than 24 hours, using rollups without retaining every query | [Long-term statistics](guide/admin/03-watch-the-network.md#read-the-long-term-statistics) |
 | Unblock requests | A request-access form on the block page and an administrator review workflow | [Access requests](guide/admin/06-access-requests.md) |
+| Managed devices | Laptops and desktops that use your kudurru server on any network, enrolled with the kudurru agent, with the policy of their client group; licensed by number. The agent for Linux is available today; those for Windows and macOS are previews that have never run on real computers | [Managed devices](deploy/devices.md), [what counts as one](#what-counts-as-a-managed-device) |
 | Edge and virtual IP | kudurru supervisors for dnsdist load balancing and keepalived VIP failover, with backend health and VIP visibility | [Compose HA](deploy/compose-ha.md) |
 | Integrations | The external-dns webhook provider for DNSRecordSet objects | [Configuration and stores](architecture/configuration-and-store.md) |
+| Custom branding | Your name, logos, browser icon and accent color on the dashboard, the sign-in page and the block page; Enterprise plan only | [Custom branding](deploy/custom-branding.md) |
 
 The Cloudflare split-horizon and UniFi inventory integrations stay on the
 roadmap. This version runs a first, partial form of them only on a licensed
@@ -73,9 +76,13 @@ licensed production nodes across its covered clusters and environments.
 |---|---|---|---|
 | Commercial Core | $99 | $99 | Commercial production rights for core DNS and its dashboard |
 | Enterprise | $499 | $299 | Commercial production rights plus all currently shipped enterprise modules |
+| Managed devices, with Enterprise | Quoted | Quoted | The number of laptops and desktops that the Order Form states |
 
-Neither commercial edition has DNS query, zone, CPU core or user limits.
-Support contracts are separate. Eligible Community/Homelab use remains free.
+Neither commercial edition limits DNS queries, zones, CPU cores or the people
+and devices that use your resolvers over the network. Laptops and desktops you
+enroll with the kudurru agent are managed devices: they are licensed by
+number, and the price is quoted. Support contracts are separate. Eligible
+Community/Homelab use remains free.
 
 The annual calculation is:
 
@@ -109,7 +116,8 @@ fees, payment terms, node allowance, subscription term and included features.
 
 A node is one independently running kudurru DNS server instance or replica,
 whether on a physical host, VM, container or Kubernetes workload. A replica
-that can actively serve or manage DNS is a node. DNS clients are not nodes.
+that can actively serve or manage DNS is a node. DNS clients are not nodes,
+and neither is a device that runs the kudurru agent.
 
 - Three running Kubernetes replicas count as 3 nodes, even on one host.
 - Concurrent production nodes count across the environments and clusters
@@ -129,12 +137,31 @@ increasing steady-state capacity. See
 [counting nodes](../COMMERCIAL_LICENSE_AGREEMENT.md#4-licensing-plans-keys-and-node-limits)
 for the full terms.
 
+## What counts as a managed device
+
+A managed device is one laptop or desktop that is enrolled with your kudurru
+server and not revoked. The Order Form and the license key state how many you
+can have at one time.
+
+- A disabled device counts. A revoked device does not, and its place is free
+  again at once.
+- One laptop with two users is one device.
+- A computer that waits for approval, or an enrollment link that nobody has
+  used, does not count.
+- Computers, phones and other clients that only use your resolvers over the
+  network are not managed devices. There is no limit on them.
+- DNS never depends on the number. When a key expires or covers fewer devices
+  than you have, all of them keep working; you cannot add another one.
+
+A free personal/nonprofit key covers 100 managed devices for its eligible
+community use.
+
 ## Commercial Core and Enterprise
 
 | Plan | Scope |
 |---|---|
 | Commercial Core | Business or government production rights for the core DNS server and dashboard, within the agreed node count and organizational scope |
-| Enterprise | Commercial production rights plus all currently shipped enterprise modules and advanced entitlements, recorded in the Order Form |
+| Enterprise | Commercial production rights plus all currently shipped enterprise modules and advanced entitlements, recorded in the Order Form; managed devices up to the number stated there |
 
 A Commercial Core purchase does not automatically include enterprise
 modules. MSP, service-provider, affiliate and government scope must be
@@ -148,11 +175,12 @@ scope, response times and any SLA depend on the Order Form or an
 incorporated support schedule.
 
 Eligible personal, homelab and qualifying nonprofit use remains free under
-the Community License. A free personal/nonprofit key covers up to 3 nodes
-and additional features for that eligible use. It does not grant business
-or government production rights. The Kudurru Community License specifically
-excludes government production use. See [Licensing](../LICENSING.md) for the
-eligibility rules and the full feature comparison.
+the Community License. A free personal/nonprofit key covers up to 3 nodes,
+100 managed devices and additional features for that eligible use. It does
+not grant business or government production rights. The Kudurru Community
+License specifically excludes government production use. See
+[Licensing](../LICENSING.md) for the eligibility rules and the full feature
+comparison.
 
 ## Deployment and license keys
 
@@ -171,6 +199,6 @@ describes verification and expiry behavior.
 ## Discuss your deployment
 
 Email [hello@kudurru.io](mailto:hello@kudurru.io?subject=kudurru%20Enterprise)
-with your organization, expected node count, deployment model, required
-features and timeline. Include staging, failover, support and any
+with your organization, expected node count, the number of laptops and
+desktops to manage, deployment model, required features and timeline. Include staging, failover, support and any
 service-provider needs so the Order Form can cover the intended scope.

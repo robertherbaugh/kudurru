@@ -9,7 +9,6 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Code } from '@astryxdesign/core/Code';
 import { Link } from '@astryxdesign/core/Link';
 import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
@@ -18,7 +17,9 @@ import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { qk, useApi, useCan, useScopeParams } from '../api/context';
+import { useDeviceIDs } from '../api/devices';
 import type { ClientGroup, ClientItem } from '../api/types';
+import { ClientName } from '../components/ClientName';
 import { matcherFor } from '../components/fields/MatchersField';
 import { SelectField } from '../components/fields/SelectField';
 import { TextField } from '../components/fields/TextField';
@@ -27,10 +28,11 @@ import { ErrorBanner, Loading, useNotify } from '../components/Feedback';
 import { FormDialog } from '../components/FormDialog';
 import { Page, PageHeader } from '../components/layout/Page';
 import { ScopeNote } from '../components/ScopeSelector';
+import { isDeviceName } from '../lib/devices';
 import { formatExact, formatRelative } from '../lib/format';
 import { objectOwnership } from '../lib/managedBy';
 import { ipError } from '../lib/objectSchemas';
-import { clientHref, objectHref } from '../lib/policies';
+import { objectHref } from '../lib/policies';
 import { useSearchParams } from '../lib/router';
 
 export { matcherFor };
@@ -63,6 +65,8 @@ export default function ClientsPage() {
     const all = inv.data?.items ?? [];
     return s ? all.filter((c) => c.key.toLowerCase().includes(s) || (c.name ?? '').toLowerCase().includes(s) || (c.group ?? '').toLowerCase().includes(s)) : all;
   }, [inv.data, search]);
+
+  const devices = useDeviceIDs((inv.data?.items ?? []).map((c) => c.key));
 
   const assign = useMutation({
     mutationFn: async () => {
@@ -98,27 +102,15 @@ export default function ClientsPage() {
       key: 'select',
       header: <VisuallyHidden>Select</VisuallyHidden>,
       width: pixel(44),
-      renderCell: (c) => <CheckboxInput label={`Select ${c.name ?? c.key}`} isLabelHidden value={selected.has(c.key)} onChange={(on) => toggle(c, on)} />,
+      renderCell: (c) =>
+        // A device is in the group its own page sets; a matcher cannot name it.
+        isDeviceName(c.key) ? null : <CheckboxInput label={`Select ${c.name ?? c.key}`} isLabelHidden value={selected.has(c.key)} onChange={(on) => toggle(c, on)} />,
     },
     {
       key: 'key',
       header: 'Client',
       width: proportional(3, { minWidth: 180 }),
-      renderCell: (c) => (
-        <Text>
-          <Link href={clientHref(c.key)} type="inherit" color="inherit" hasUnderline>
-            {c.name ?? c.key}
-          </Link>
-          {c.name ? (
-            <Text type="supporting">
-              {' '}
-              <Code color="inherit" size="inherit">
-                {c.key}
-              </Code>
-            </Text>
-          ) : null}
-        </Text>
-      ),
+      renderCell: (c) => <ClientName client={c} device={devices.get(c.key)} />,
     },
     {
       key: 'group',

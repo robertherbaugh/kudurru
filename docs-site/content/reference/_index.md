@@ -9,4 +9,5 @@ weight: 40
 | [Settings](configuration.md) | the settings metadata table, `internal/config/schema.go` (`kudurru config schema`) |
 | [CRDs](crds/_index.md) | the OpenAPI v3 schemas of `deploy/kustomize/crd/bases` (`make manifests`) |
 | [CLI](cli.md) | the `kudurru` command tree (`kudurru --help`) |
+| [Agent CLI](agent-cli.md) | the command table of the agent for laptops, `ee/agent/cli` (`kudurru-agent --help`) |
 | [REST API](api/_index.md) | the OpenAPI document `api/openapi.json` (`make openapi`) |

@@ -1,0 +1,58 @@
+{{- with .Values.agentIngress }}
+{{- if .enabled }}
+{{- $traefik := eq .kind "IngressRoute" -}}
+{{- $ann := deepCopy (.annotations | default dict) -}}
+{{- if and $traefik .className -}}
+{{- $_ := set $ann "kubernetes.io/ingress.class" .className -}}
+{{- end }}
+# The agent API only (dev-docs/device-agent.md 7.3). This object must never
+# route another path: the same Service answers with the dashboard and the API.
+{{- if $traefik }}
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+{{- else }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+{{- end }}
+metadata:
+  name: {{ include "kudurru.fullname" $ }}-agent
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kudurru.labels" $ | nindent 4 }}
+  {{- with $ann }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if $traefik }}
+  entryPoints:
+    {{- toYaml .traefik.entryPoints | nindent 4 }}
+  routes:
+    - kind: Rule
+      match: {{ printf "Host(`%s`) && PathPrefix(`/kudurru-agent/v1/`)" .host | quote }}
+      services:
+        - name: {{ include "kudurru.fullname" $ }}-api
+          port: {{ $.Values.service.api.port }}
+  tls: {{ toJson (.traefik.tls | default dict) }}
+  {{- else }}
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .host }}
+      http:
+        paths:
+          - path: /kudurru-agent/v1/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "kudurru.fullname" $ }}-api
+                port:
+                  name: api
+  {{- end }}
+{{- end }}
+{{- end }}

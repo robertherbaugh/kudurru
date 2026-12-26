@@ -1,6 +1,6 @@
 // The Order Forms table's columns, shared by the Order Forms page and a
 // customer's page: the number (linking to the form), the customer, the
-// edition and nodes, the annual fee, the subscription, the state and when
+// edition, nodes and devices, the annual fee, the subscription, the state and when
 // it was sent. `customer: false` drops the customer column.
 import { Link } from '@astryxdesign/core/Link';
 import { VStack } from '@astryxdesign/core/Stack';
@@ -40,6 +40,7 @@ export function orderFormColumns(opts: { customer?: boolean } = {}): TableColumn
   cols.push(
     { key: 'edition', header: 'Plan', width: proportional(1, { minWidth: 140 }), renderCell: (f) => editionLabel(f.edition) },
     { key: 'nodes', header: 'Nodes', width: pixel(90), align: 'end', renderCell: (f) => formatExact(f.nodes) },
+    { key: 'devices', header: 'Devices', width: pixel(100), align: 'end', renderCell: (f) => (f.devices === 0 ? '–' : formatExact(f.devices)) },
     { key: 'annualFeeCents', header: 'Annual fee', width: pixel(130), align: 'end', renderCell: (f) => usd(f.annualFeeCents) },
     {
       key: 'term',

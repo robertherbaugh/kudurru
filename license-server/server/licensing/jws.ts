@@ -4,15 +4,16 @@
 // Signing: the header is {"alg":"EdDSA","kid":<kid>,"typ":"JWT"} (go-jose
 // marshals a map, so the keys are sorted; never "Ed25519", which the nodes
 // refuse); the payload is encoding/json's output for license.Claims: struct
-// order jti, iss, sub, plan, nodes, features (omitted when empty), iat, nbf
-// (omitted when 0), exp, whole seconds, no whitespace, and Go's HTML-safe
+// order jti, iss, sub, plan, nodes, devices (omitted when 0), features
+// (omitted when empty), iat, nbf (omitted when 0), exp, whole seconds, no whitespace, and Go's HTML-safe
 // escaping (< > & U+2028 U+2029 as \u003c \u003e \u0026 \u2028 \u2029;
 // everything else as JSON.stringify writes it, which matches Go since 1.22).
 // The three parts are base64url without padding and the signature is
 // Ed25519 over "<header>.<payload>" (WebCrypto; Ed25519 is deterministic,
 // so the same seed and claims give Go's exact string: server/test/golden).
 // The signer also refuses what the portal must never sign: features: [],
-// an nbf, fractional numbers and strings Go would rewrite (lone surrogates).
+// an nbf, a device number in a personal key or one that contradicts the
+// features, fractional numbers and strings Go would rewrite (lone surrogates).
 //
 // Verifying (import): whitespace is removed as strings.Fields does (Go's
 // unicode.IsSpace set), the compact form is split and decoded strictly
@@ -45,9 +46,10 @@ export function encodeHeader(kid: string): string {
   return `{"alg":"EdDSA","kid":${goJsonString(kid)},"typ":"JWT"}`;
 }
 
-/** The payload json.Marshal writes for license.Claims (struct order, omitempty features and nbf). */
+/** The payload json.Marshal writes for license.Claims (struct order, omitempty devices, features and nbf). */
 export function encodeClaims(c: Claims | ForeignClaims): string {
   let out = `{"jti":${goJsonString(c.jti)},"iss":${goJsonString(c.iss)},"sub":${goJsonString(c.sub)},"plan":${goJsonString(c.plan)},"nodes":${String(c.nodes)}`;
+  if (c.devices !== undefined && c.devices !== 0) out += `,"devices":${String(c.devices)}`;
   if (c.features && c.features.length > 0) out += `,"features":[${c.features.map(goJsonString).join(',')}]`;
   out += `,"iat":${String(c.iat)}`;
   if (c.nbf !== undefined && c.nbf !== 0) out += `,"nbf":${String(c.nbf)}`;
@@ -72,12 +74,13 @@ function goBlank(s: string): boolean {
  * internal/license Claims.Validate: the reason the claims fail, worded as
  * Go words it, or null when they pass. Shape only, never the time window.
  */
-export function validateClaims(c: { jti: string; iss: string; sub: string; plan: string; nodes: number | bigint; iat: number | bigint; exp: number | bigint }): string | null {
+export function validateClaims(c: { jti: string; iss: string; sub: string; plan: string; nodes: number | bigint; devices?: number | bigint; iat: number | bigint; exp: number | bigint }): string | null {
   if (c.jti === '') return 'jti is empty';
   if (c.iss !== ISSUER) return `iss is ${JSON.stringify(c.iss)}, want "${ISSUER}"`;
   if (goBlank(c.sub)) return 'sub (licensee) is empty';
   if (!isPlan(c.plan)) return `plan ${JSON.stringify(c.plan)} is not one of personal, business, enterprise, trial`;
   if (BigInt(c.nodes) < 1n) return `nodes is ${String(c.nodes)}, want at least 1`;
+  if (BigInt(c.devices ?? 0) < 0n) return `devices is ${String(c.devices)}, want at least 0`;
   if (BigInt(c.exp) <= BigInt(c.iat)) return 'exp is not after iat';
   return null;
 }
@@ -90,8 +93,9 @@ export class SignRefusedError extends Error {
 /**
  * Throws SignRefusedError unless the portal may sign `c`: Go's Validate,
  * plus whole safe-integer numbers, no nbf (spec §0.4), features absent or a
- * non-empty list of known, distinct features (§0.3), Enterprise for branding, and no lone
- * surrogates in any string.
+ * non-empty list of known, distinct features (§0.3), Enterprise for branding,
+ * a device number only outside Personal and only together with the feature
+ * (dev-docs/device-agent.md 10.1), and no lone surrogates in any string.
  */
 export function assertSignable(kid: string, c: Claims): void {
   const refuse = (why: string): never => {
@@ -100,6 +104,11 @@ export function assertSignable(kid: string, c: Claims): void {
   for (const [name, n] of [['nodes', c.nodes], ['iat', c.iat], ['exp', c.exp]] as const) {
     if (!Number.isSafeInteger(n)) refuse(`${name} must be a whole number of seconds or nodes`);
   }
+  if (c.devices !== undefined) {
+    if (c.plan === 'personal') refuse('a personal key carries no device number');
+    if (!Number.isSafeInteger(c.devices) || c.devices < 1) refuse('devices must be a whole number of at least 1 (omit it for no device number)');
+    if (c.features !== undefined && !c.features.includes('devices')) refuse('a device number needs managed devices among the features');
+  } else if (c.plan !== 'personal' && c.features?.includes('devices')) refuse('managed devices need a device number');
   if (c.nbf !== undefined) refuse('nbf is never set (a future nbf breaks a node that installs the key early)');
   if (c.features !== undefined) {
     if (c.features.length === 0) refuse('features is never empty (omit it to grant all features available to the plan)');
@@ -228,7 +237,7 @@ function goInt(field: string, v: unknown): bigint {
 }
 
 /** The Claims field a JSON key decodes into (exact name first, then Go's case folding), or null. */
-const FIELDS = ['jti', 'iss', 'sub', 'plan', 'nodes', 'features', 'iat', 'nbf', 'exp'] as const;
+const FIELDS = ['jti', 'iss', 'sub', 'plan', 'nodes', 'devices', 'features', 'iat', 'nbf', 'exp'] as const;
 type Field = (typeof FIELDS)[number];
 
 function fieldOf(key: string): Field | null {
@@ -253,7 +262,7 @@ function decodeClaims(payload: Uint8Array): ForeignClaims {
   } catch {
     throw new VerifyError('malformed', 'the payload is not JSON');
   }
-  const c = { jti: '', iss: '', sub: '', plan: '', nodes: 0n, features: null as string[] | null, iat: 0n, nbf: 0n, exp: 0n };
+  const c = { jti: '', iss: '', sub: '', plan: '', nodes: 0n, devices: 0n, features: null as string[] | null, iat: 0n, nbf: 0n, exp: 0n };
   if (raw !== null) {
     if (!isPlainObject(raw)) throw new VerifyError('malformed', 'json: cannot unmarshal the payload into Go value of type license.Claims');
     const seen = new Map<Field, string>();
@@ -275,6 +284,7 @@ function decodeClaims(payload: Uint8Array): ForeignClaims {
           c[field] = goString(value);
           break;
         case 'nodes':
+        case 'devices':
         case 'iat':
         case 'nbf':
         case 'exp':
@@ -291,7 +301,7 @@ function decodeClaims(payload: Uint8Array): ForeignClaims {
   }
   const invalid = validateClaims(c);
   if (invalid) throw new VerifyError('malformed', invalid);
-  for (const [name, n] of [['nodes', c.nodes], ['iat', c.iat], ['nbf', c.nbf], ['exp', c.exp]] as const) {
+  for (const [name, n] of [['nodes', c.nodes], ['devices', c.devices], ['iat', c.iat], ['nbf', c.nbf], ['exp', c.exp]] as const) {
     if (n > BigInt(Number.MAX_SAFE_INTEGER) || n < BigInt(Number.MIN_SAFE_INTEGER)) throw new VerifyError('unsupported', `${name} is out of range`);
   }
   const claims: ForeignClaims = {
@@ -303,6 +313,7 @@ function decodeClaims(payload: Uint8Array): ForeignClaims {
     iat: Number(c.iat),
     exp: Number(c.exp),
   };
+  if (c.devices !== 0n) claims.devices = Number(c.devices);
   if (c.features && c.features.length > 0) claims.features = c.features;
   if (c.nbf !== 0n) claims.nbf = Number(c.nbf);
   return claims;

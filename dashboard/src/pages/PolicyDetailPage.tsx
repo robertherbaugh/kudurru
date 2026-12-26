@@ -33,6 +33,7 @@ import { EngineList, LogoStack } from '../components/ServiceGrid';
 import { ResponsePolicyFields, responsePolicyError, responsePolicySummary } from '../components/ResponsePolicyFields';
 import { YamlDialog } from '../components/YamlDialog';
 import { contentCategoryOfList, ensureContentLists } from '../lib/contentCategories';
+import { clientLabel } from '../lib/devices';
 import { formatDateTime, formatExact, formatPercent, formatRelative } from '../lib/format';
 import { MANAGED_BY, objectComment, objectEnabled, objectOwnership, readOnlyReason, withMeta } from '../lib/managedBy';
 import { blockResponseLabel, clientHref, objectHref, policyBadge, shortRef } from '../lib/policies';
@@ -601,7 +602,7 @@ function ActivitySection({ policyRef, state, derived }: { policyRef: string; sta
             <VStack gap={2}>
               <Heading level={3}>Top clients</Heading>
               {s.topClients.length ? (
-                <RankList label="Top clients" items={s.topClients.map((c) => ({ key: c.key, label: c.name ?? c.key, href: clientHref(c.key), count: c.count }))} />
+                <RankList label="Top clients" items={s.topClients.map((c) => ({ key: c.key, label: c.name ?? clientLabel(c.key), href: clientHref(c.key), count: c.count }))} />
               ) : (
                 <Text type="supporting">No queries.</Text>
               )}

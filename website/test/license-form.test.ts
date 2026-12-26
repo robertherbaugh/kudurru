@@ -6,6 +6,7 @@ import {
   businessPayload,
   businessURL,
   mailto,
+  numberText,
   personalPayload,
   requestURL,
   sendBusiness,
@@ -16,11 +17,11 @@ import {
 
 const personal: Fields = {
   kind: "personal", name: "Homelab Hank", email: "hank@example.org", use: "DNS for my home network",
-  company: "", nodes: "", edition: "core", noncommercial: true, website: "",
+  company: "", nodes: "", devices: "", edition: "core", noncommercial: true, website: "",
 };
 const business: Fields = {
   kind: "business", name: "Ada Admin", email: "ada@example.com", use: "OIDC and the audit trail, by January",
-  company: "Example GmbH", nodes: "12", edition: "enterprise", noncommercial: false, website: "",
+  company: "Example GmbH", nodes: "12", devices: "", edition: "enterprise", noncommercial: false, website: "",
 };
 
 const reply = (status: number, body?: unknown, headers: Record<string, string> = {}) =>
@@ -52,6 +53,26 @@ describe("validate", () => {
       expect(validate({ ...business, nodes })).toContain("Enter the number of nodes, a whole number of 1 or more.");
     }
     expect(validate({ ...business, use: "", noncommercial: false })).toEqual([]);
+  });
+
+  test("the number of laptops and desktops is optional: empty and 0 pass, anything but a whole number up to the server's limit does not", () => {
+    for (const devices of ["", " ", "0", "40", "100000"]) expect(validate({ ...business, devices })).toEqual([]);
+    for (const devices of ["-1", "1.5", "many", "100001"]) {
+      expect(validate({ ...business, devices })).toEqual(["Enter how many laptops and desktops to manage, a whole number up to 100000, or leave it empty."]);
+    }
+    // A personal key has a fixed number, so the form does not ask.
+    expect(validate({ ...personal, devices: "250" })).toEqual([]);
+    expect(personalPayload({ ...personal, devices: "250" })).not.toHaveProperty("devices");
+  });
+
+  test("text the browser cannot read as a number is refused, not taken for an empty answer", () => {
+    // A number field reports "" for "40-50" and says so in validity.badInput.
+    const typed = numberText({ value: "", validity: { badInput: true } });
+    expect(validate({ ...business, devices: typed })).toEqual(["Enter how many laptops and desktops to manage, a whole number up to 100000, or leave it empty."]);
+    expect(validate({ ...business, nodes: typed })).toEqual(["Enter the number of nodes, a whole number of 1 or more."]);
+    expect(numberText({ value: "40", validity: { badInput: false } })).toBe("40");
+    expect(numberText({ value: "", validity: { badInput: false } })).toBe("");
+    expect(numberText(null)).toBe("");
   });
 
   test("only business requests require a valid commercial edition", () => {
@@ -135,6 +156,20 @@ describe("the business request", () => {
     expect(businessPayload({ ...business, name: " Ada Admin ", company: " Example GmbH ", use: "  OIDC  " })).toEqual({
       name: "Ada Admin", email: "ada@example.com", company: "Example GmbH", edition: "enterprise", nodes: 12, details: "OIDC", website: "",
     });
+  });
+
+  test("sends the devices as a number when they are answered, and leaves them out when not", () => {
+    expect(businessPayload({ ...business, devices: " 40 " })).toMatchObject({ nodes: 12, devices: 40 });
+    expect(businessPayload({ ...business, devices: "0" }).devices).toBe(0);
+    expect(businessPayload(business)).not.toHaveProperty("devices");
+    // The mail that stands in for the server says the same.
+    expect(businessBody({ ...business, devices: "40" })).toContain("Nodes: 12\nDevices: 40\n");
+    expect(businessBody(business)).not.toContain("Devices");
+  });
+
+  test("a refusal of the number is named", async () => {
+    const out = await sendBusiness("u", { ...business, devices: "40" }, reply(400, { error: { key: "invalid", message: "check it", fields: ["devices"] } }));
+    expect(out.message).toContain("the number of laptops and desktops");
   });
 
   test("posts to the server's business path below its origin", () => {

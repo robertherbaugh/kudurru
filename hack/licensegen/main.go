@@ -24,6 +24,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,6 +94,7 @@ func sign(args []string) error {
 	licensee := fs.String("licensee", "", "who the license is for")
 	plan := fs.String("plan", "personal", "personal, business, enterprise or trial")
 	nodes := fs.Int("nodes", 3, "node limit")
+	devices := fs.Int("devices", 0, "device number; 0 leaves it out: the key then covers no managed devices. Not for a personal key, which always covers "+strconv.Itoa(license.PersonalDevices))
 	features := fs.String("features", "", "comma-separated features ("+featureNames()+"); empty grants all")
 	allowUnknown := fs.Bool("allow-unknown-features", false, "issue feature names this build does not know (for a key that a newer kudurru reads); a typo is otherwise an error")
 	days := fs.Int("days", 365, "term in days")
@@ -130,7 +133,7 @@ func sign(args []string) error {
 	}
 	now := time.Now()
 	c := license.Claims{
-		ID: *id, Licensee: *licensee, Plan: license.Plan(*plan), Nodes: *nodes,
+		ID: *id, Licensee: *licensee, Plan: license.Plan(*plan), Nodes: *nodes, Devices: *devices,
 		IssuedAt: now.Unix(), ExpiresAt: now.AddDate(0, 0, *days).Unix(),
 	}
 	feats, err := parseFeatures(*features, *allowUnknown)
@@ -138,11 +141,33 @@ func sign(args []string) error {
 		return err
 	}
 	c.Features = feats
+	if err := checkDevices(c); err != nil {
+		return err
+	}
 	key, err := license.Sign(ed25519.NewKeyFromSeed(seed), *kid, c)
 	if err != nil {
 		return err
 	}
 	fmt.Println(key)
+	return nil
+}
+
+// checkDevices refuses a device number that would not do what it says. The library
+// signs such a key, because a node reads it without an error; the licensee would
+// find out in production.
+func checkDevices(c license.Claims) error {
+	switch {
+	case c.Devices < 0:
+		return errors.New("-devices must not be negative")
+	case c.Plan == license.PlanPersonal:
+		if c.Devices != 0 {
+			return fmt.Errorf("-devices: a personal key always covers %d devices and carries no number", license.PersonalDevices)
+		}
+	case c.Devices == 0 && slices.Contains(c.Features, license.FeatureDevices):
+		return errors.New("-features names devices, which needs a number: add -devices")
+	case c.Devices > 0 && len(c.Features) > 0 && !slices.Contains(c.Features, license.FeatureDevices):
+		return errors.New("-devices has no effect with a -features list that does not name devices")
+	}
 	return nil
 }
 
@@ -217,6 +242,11 @@ func inspect(args []string) error {
 	}
 	out, _ := json.MarshalIndent(c, "", "  ")
 	fmt.Println(string(out))
+	covers := "none"
+	if n := c.DeviceLimit(); n > 0 {
+		covers = strconv.Itoa(n)
+	}
+	fmt.Fprintln(os.Stderr, "devices", covers)
 	fmt.Fprintln(os.Stderr, "expires", c.Expires().Format(time.RFC3339))
 	return nil
 }

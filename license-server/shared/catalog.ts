@@ -8,7 +8,7 @@
 export type Plan = 'personal' | 'business' | 'enterprise' | 'trial';
 
 /** A licensed feature. The list is open on the node: unknown names are ignored. */
-export type Feature = 'oidc' | 'edge' | 'integrations' | 'rbac' | 'audit' | 'longterm' | 'requests' | 'branding';
+export type Feature = 'oidc' | 'edge' | 'integrations' | 'rbac' | 'audit' | 'longterm' | 'requests' | 'devices' | 'branding';
 
 /** The iss claim of every key. */
 export const ISSUER = 'kudurru';
@@ -41,6 +41,14 @@ export const BUSINESS_DEFAULT_TERM_DAYS = 365;
 export const MAX_TERM_DAYS = 3653;
 /** The largest node limit a key may carry (licenses.nodes check). */
 export const MAX_NODES = 100_000;
+/**
+ * How many managed devices every personal key covers (license.PersonalDevices).
+ * The key says nothing about it: the node knows the number, and the portal
+ * neither takes nor writes one for a personal key (dev-docs/device-agent.md 10.1).
+ */
+export const PERSONAL_DEVICES = 100;
+/** The largest device number a key may carry (licenses.devices check). */
+export const MAX_DEVICES = 100_000;
 /** A confirmation link of the public form works this many hours. */
 export const CONFIRM_TTL_HOURS = 24;
 /** An invite link to a customer's licenses works this many days. */
@@ -57,6 +65,8 @@ export interface Policy {
   businessDefaultTermDays: number;
   maxTermDays: number;
   maxNodes: number;
+  personalDevices: number;
+  maxDevices: number;
   graceDays: number;
   expiryWarningDays: number;
   confirmTtlHours: number;
@@ -72,6 +82,8 @@ export const POLICY: Readonly<Policy> = Object.freeze({
   businessDefaultTermDays: BUSINESS_DEFAULT_TERM_DAYS,
   maxTermDays: MAX_TERM_DAYS,
   maxNodes: MAX_NODES,
+  personalDevices: PERSONAL_DEVICES,
+  maxDevices: MAX_DEVICES,
   graceDays: GRACE_DAYS,
   expiryWarningDays: EXPIRY_WARNING_DAYS,
   confirmTtlHours: CONFIRM_TTL_HOURS,
@@ -121,11 +133,24 @@ export type BusinessEdition = keyof typeof BUSINESS_EDITIONS;
 /** The most nodes a business request may ask for (the kudurru.io form's limit). */
 export const BUSINESS_REQUEST_MAX_NODES = 10_000;
 
+/** The most managed devices a business request may ask about (the kudurru.io form's limit). */
+export const BUSINESS_REQUEST_MAX_DEVICES = 100_000;
+
 /** The licensor named on every Order Form (COMMERCIAL_LICENSE_AGREEMENT.md); the address is the form's licensorContact. */
 export const LICENSOR_NAME = 'Robert Herbaugh';
 
 /** Where the Kudurru Commercial Software License Agreement an Order Form references is published. */
 export const COMMERCIAL_AGREEMENT_URL = 'https://docs.kudurru.io/project/commercial-license/';
+
+/**
+ * Where the Kudurru Device Terms are published, or null while they are not
+ * in force. The commercial agreement defines neither a Device nor the right
+ * to install software on end-user machines, so an Order Form with managed
+ * devices can be drafted but not sent while this is null (orderFormGaps).
+ * The draft for counsel is dev-docs/device-agent-legal-draft.md; its
+ * checklist says what else changes together with this line.
+ */
+export const DEVICE_TERMS_URL: string | null = null;
 
 /** The most authorized contacts one Order Form names. */
 export const ORDER_FORM_MAX_CONTACTS = 10;
@@ -151,9 +176,9 @@ export interface PlanInfo {
 
 /** The plans, in the order pickers list them. Portal labels; plan identifiers match the dashboard. */
 export const PLANS: readonly PlanInfo[] = [
-  { key: 'personal', label: 'Personal / nonprofit (free)', description: 'Free key for eligible personal, homelab, nonprofit or community-development use under the Community License. Up to 3 nodes, all features available to Personal. Custom branding requires Enterprise.' },
-  { key: 'business', label: 'Business', description: 'A business key under a commercial agreement: nodes and features as agreed.' },
-  { key: 'enterprise', label: 'Enterprise', description: 'Enterprise features authorized by an accepted commercial agreement and Order Form.' },
+  { key: 'personal', label: 'Personal / nonprofit (free)', description: 'Free key for eligible personal, homelab, nonprofit or community-development use under the Community License. Up to 3 nodes and 100 managed devices, all features available to Personal. Custom branding requires Enterprise.' },
+  { key: 'business', label: 'Business', description: 'A business key under a commercial agreement: nodes and features as agreed. Managed devices only with a device number.' },
+  { key: 'enterprise', label: 'Enterprise', description: 'Enterprise features authorized by an accepted commercial agreement and Order Form. Managed devices only with a device number.' },
   { key: 'trial', label: 'Trial', description: 'A short evaluation key. Nodes keep it working for 30 days after it expires, like any key.' },
 ];
 
@@ -171,6 +196,7 @@ export const FEATURES: readonly FeatureInfo[] = [
   { key: 'audit', label: 'Audit trail', unlocks: 'The stored audit events, the Audit tab and the export. Audit log lines are always written.' },
   { key: 'longterm', label: 'Long-term statistics', unlocks: 'Statistics for periods older than 24 hours. They are collected either way.' },
   { key: 'requests', label: 'Unblock requests', unlocks: 'The request form on the block page and the Requests page. The block page itself is free.' },
+  { key: 'devices', label: 'Managed devices', unlocks: `Enrolling laptops and desktops whose DNS stays on this server on any network. Needs a device number; a personal key covers ${PERSONAL_DEVICES} without one. Enrolled devices keep working without a key.` },
   { key: 'edge', label: 'High-availability edge', unlocks: 'The dnsdist and keepalived supervisors and the floating address.' },
   { key: 'integrations', label: 'Integrations', unlocks: 'The external-dns webhook and other integrations.' },
   { key: 'branding', label: 'Custom branding', unlocks: 'An organization name, logos, favicon and accent color on the dashboard, sign-in page and block page. Requires the Enterprise plan.' },
@@ -193,6 +219,40 @@ export function planLabel(plan: string): string {
 
 export function featureLabel(feature: string): string {
   return FEATURES.find((f) => f.key === feature)?.label ?? feature;
+}
+
+/** What a key says about managed devices. */
+export interface DeviceTerms {
+  plan: Plan;
+  /** The device number, null for none. */
+  devices: number | null;
+  features: readonly string[] | null;
+}
+
+/**
+ * How many managed devices a node grants for these terms, exactly as
+ * internal/license Claims.DeviceLimit: a personal key covers
+ * PERSONAL_DEVICES whatever its feature list or a smaller number says; any
+ * other key its number, and none without a number or with a feature list
+ * that leaves devices out. The node oracle test compares the two.
+ */
+export function deviceLimitOf(t: DeviceTerms): number {
+  if (t.plan === 'personal') return Math.max(t.devices ?? 0, PERSONAL_DEVICES);
+  if (t.features !== null && t.features.length > 0 && !t.features.includes('devices')) return 0;
+  return t.devices ?? 0;
+}
+
+/** Whole numbers as the portal's texts write them: 1,000. */
+function exact(n: number): string {
+  return new Intl.NumberFormat('en-US').format(n);
+}
+
+/** The devices of a key in words: "Up to 100 (included)", "Up to 250", "None", or "None (…)" when the number has no effect. */
+export function devicesInWords(t: DeviceTerms): string {
+  const limit = deviceLimitOf(t);
+  if (t.plan === 'personal') return `Up to ${exact(limit)} (included)`;
+  if (limit > 0) return `Up to ${exact(limit)}`;
+  return t.devices === null ? 'None' : 'None (Managed devices is not among the features)';
 }
 
 /**
@@ -274,3 +334,6 @@ export const KEY_SOURCES: readonly string[] = [
   'KUDURRU_LICENSE_KEY_FILE=/run/secrets/license_key',
   '<node.dataDir>/license.key',
 ];
+
+/** The other way in, which writes the last of KEY_SOURCES. Older releases have no such field, so it is worded for any version. */
+export const DASHBOARD_KEY_HINT = 'Where the License page of your kudurru dashboard has a field for the key, an administrator can paste the key there instead.';

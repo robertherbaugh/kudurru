@@ -266,7 +266,7 @@ export interface ClientMatcher {
 
 export type ClientGroup = KObject<
   'ClientGroup',
-  { clients?: ClientMatcher[]; rateLimitExempt?: boolean; sources?: { integrationRef?: { name: string; namespace?: string } } },
+  { clients?: ClientMatcher[]; rateLimitExempt?: boolean; sources?: { integrationRef?: { name: string; namespace?: string } }; devices?: GroupDevices },
   { observedGeneration?: number; members?: number; conditions?: Condition[] }
 >;
 
@@ -805,6 +805,60 @@ export type RootAnchorStatus = S['RootAnchorStatus'];
 
 /** GET /license: the effective license of the node (state, limits, licensed features). */
 export type LicenseInfo = S['LicenseInfo'];
+
+// ---------------------------------------------------------------------------
+// Managed devices (dev-docs/device-agent.md 8). A list or a detail never
+// carries a private DNS address, an enrollment token or its hash.
+
+/** ClientGroup.spec.devices (api/v1alpha1 DeviceSettings): what the managed
+ * devices of one group do. An absent field means its default (4.3). */
+export interface GroupDevices {
+  failMode?: 'open' | 'closed';
+  portalBypass?: string;
+  maxPause?: string;
+  strict?: boolean;
+  protected?: boolean;
+  internalDomains?: string[];
+  trustedNetworks?: DeviceTrustedNetwork[];
+  updateChannel?: string;
+  notice?: string;
+  privateZones?: 'follow' | 'allow';
+}
+
+export interface DeviceTrustedNetwork {
+  name: string;
+  url: string;
+  spki: string;
+}
+
+export type DeviceStatus = S['DeviceStatus'];
+/** `status` is absent (or null) for a device that has never reported. */
+export type DeviceInfo = Omit<S['DeviceInfo'], 'status'> & { status?: DeviceStatus | null };
+export type DeviceList = Omit<S['DeviceList'], 'items'> & { items: DeviceInfo[] };
+export type DeviceSeats = S['DeviceSeats'];
+export type DeviceUpdate = S['DeviceUpdate'];
+export type DeviceApproval = S['DeviceApproval'];
+export type DeviceBatch = S['DeviceBatch'];
+export type DeviceTokenInfo = S['DeviceTokenInfo'];
+export type DeviceTokenRequest = S['DeviceTokenRequest'];
+export type DeviceTokenCreated = S['DeviceTokenCreated'];
+export type DeviceSetup = S['DeviceSetup'];
+export type DeviceEndpointSetting = S['DeviceEndpointSetting'];
+export type DeviceCheckResult = S['DeviceCheckResult'];
+export type DeviceWarning = S['DeviceWarning'];
+export type DeviceProfileRequest = S['DeviceProfileRequest'];
+export type DeviceProfile = Omit<S['DeviceProfile'], 'device'> & { device: DeviceInfo };
+export type DeviceActivation = S['DeviceActivation'];
+export type DeviceState = DeviceInfo['state'];
+export type DevicePlatform = DeviceInfo['platform'];
+
+export interface DeviceQuery {
+  state?: string;
+  group?: string;
+  q?: string;
+  limit?: number;
+  continue?: string;
+}
 
 /** GET /edge: the dnsdist and keepalived supervisors and the dnsdist backends. */
 export type EdgeInfo = S['EdgeInfo'];
