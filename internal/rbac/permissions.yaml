@@ -12,6 +12,7 @@ resources:
   policies: [read, write, delete]
   clientgroups: [read, write, delete]
   clients: [read, write]
+  devices: [read, write, delete, enroll, approve, own]
   inventory: [read]
   querylog: [read, export, purge, raw]
   stats: [read]
@@ -48,6 +49,7 @@ roles:
     - blocking.read
     - settings.read
     - dhcp.read
+    - devices.own
     - tokens.own
   auditor:
     - zones.read
@@ -69,6 +71,8 @@ roles:
     - audit.read
     - unblockrequests.read
     - edgeblocks.read
+    - devices.read
+    - devices.own
     - tokens.own
   operator:
     - zones.read
@@ -91,6 +95,7 @@ roles:
     - querylog.read
     - unblockrequests.*
     - edgeblocks.*
+    - devices.*
     - tokens.own
   zone-admin:
     - zones.read
@@ -102,6 +107,7 @@ roles:
     - records.*
     - stats.read
     - cache.read
+    - devices.own
     - tokens.own
   admin:
     - "*.*"

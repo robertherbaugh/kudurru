@@ -29,6 +29,12 @@
 // mistake. The result is a *Membership whose GroupIDs ("namespace/name")
 // are precomputed and shared.
 //
+// Before all of these stands the device tier: a query that came with the
+// credential of a managed device is in the one group of that device and is
+// never matched by address, MAC, name or client ID, because on a foreign
+// network those describe another machine (dev-docs/device-agent.md 6.2).
+// VerifyDevice checks the credential against the same Index.
+//
 // # Policy selection
 //
 // The candidate policies are those whose clientGroupRefs name one of the

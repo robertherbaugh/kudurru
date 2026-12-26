@@ -332,7 +332,7 @@ func serveMiekg(h *Handler, e *env, proto pipeline.Proto, w dns.ResponseWriter, 
 	}
 	padding := paddingFor(r, proto)
 	client := clientFrom(w.RemoteAddr(), proto)
-	if client.ClientID == "" && proto == pipeline.ProtoDoT && len(clientIDDomain) > 0 {
+	if client.ClientID == "" && client.Device == nil && proto == pipeline.ProtoDoT && len(clientIDDomain) > 0 {
 		if cs, ok := w.(dns.ConnectionStater); ok {
 			if state := cs.ConnectionState(); state != nil {
 				client.ClientID = clientid.FromSNI(state.ServerName, clientIDDomain[0])

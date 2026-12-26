@@ -3,13 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -196,6 +201,57 @@ func TestCLILoginTOTPSafeStageErrors(t *testing.T) {
 	}
 	if other := loginStageError("login", &apiclient.Error{StatusCode: http.StatusServiceUnavailable, Key: "unavailable", Message: marker}); apiclient.IsKey(other, "unavailable") || strings.Contains(other.Error(), marker) {
 		t.Fatal("another refusal kept its key or server text:", other)
+	}
+}
+
+// A person who signs in for the first time meets the certificate that kudurru made itself.
+// The error says so, and that nothing was sent.
+func TestLoginNamesTheCertificate(t *testing.T) {
+	var requests atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	defer srv.Close()
+	ca := filepath.Join(t.TempDir(), "api.crt")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	port := srv.URL[strings.LastIndex(srv.URL, ":"):]
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"unknown certificate": {[]string{"--server", srv.URL}, "not from an authority that this computer trusts; nothing was sent. For the certificate that kudurru made itself, pass its copy with --ca-file"},
+		"another name":        {[]string{"--server", "https://localhost" + port, "--ca-file", ca}, "for other names than the address in the URL; nothing was sent"},
+		"no server":           {[]string{"--server", closed.URL}, "no connection to the server; nothing was sent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.stdin = "test-password\n"
+			_, _, err := runLoginTOTP(t, h.opts(), h.cfgPath, append(tc.args, "--username", "local", "--password-stdin")...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "unknown;") {
+				t.Fatalf("%v, want %q", err, tc.want)
+			}
+		})
+	}
+	if requests.Load() != 0 {
+		t.Error("a request reached the server")
+	}
+}
+
+// The file system of a container is often read-only. The error names the file and what to do,
+// and nothing of an error that could hold the token.
+func TestLoginSaveError(t *testing.T) {
+	err := loginSaveError("/home/nonroot/.config/kudurru/config.yaml", &fs.PathError{Op: "mkdir", Path: "/home/nonroot/.config", Err: syscall.EROFS})
+	for _, want := range []string{"/home/nonroot/.config/kudurru/config.yaml: read-only file system", "--cli-config", "has created a token already"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q is missing in %v", want, err)
+		}
+	}
+	if err := loginSaveError("f", errors.New("kdr_secret")); strings.Contains(err.Error(), "kdr_secret") {
+		t.Error(err)
 	}
 }
 

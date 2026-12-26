@@ -164,6 +164,12 @@ func (h *servingHTTP) anyTokenScope(ctx context.Context) (rbac.Attributes, error
 // intersection must still permit own-token management at the owner's scope.
 // These are candidate scopes only; every choice is checked by the same View.
 func servingHTTPTokenScope(v *servingauth.View, p auth.Principal, bindings []rbac.Binding, now time.Time) (rbac.Attributes, error) {
+	return servingHTTPAnyScope(v, p, bindings, rbac.Attributes{Resource: "tokens", Verb: "own"}, now)
+}
+
+// servingHTTPAnyScope is servingHTTPTokenScope for the permission of want, whose
+// scope it fills in.
+func servingHTTPAnyScope(v *servingauth.View, p auth.Principal, bindings []rbac.Binding, want rbac.Attributes, now time.Time) (rbac.Attributes, error) {
 	scopes := []rbac.Scope{{Kind: rbac.ScopeCluster}}
 	for _, wire := range append(append([]string{}, p.Scopes...), p.Grants...) {
 		g, err := rbac.ParseGrant(wire)
@@ -189,7 +195,7 @@ func servingHTTPTokenScope(v *servingauth.View, p auth.Principal, bindings []rba
 			continue
 		}
 		seen[s] = true
-		a := rbac.Attributes{Resource: "tokens", Verb: "own", Scope: s}
+		a := rbac.Attributes{Resource: want.Resource, Verb: want.Verb, Scope: s}
 		d, err := v.Authorize(p, a, now)
 		if err == nil && d.Allowed {
 			return a, nil

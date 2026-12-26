@@ -3,6 +3,7 @@ package auditdocument
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,13 +68,42 @@ func TestUntrustedSummariesAndMalformedDocuments(t *testing.T) {
 }
 
 func TestPrivateKindCaseDoesNotExposeCarrier(t *testing.T) {
+	// These describe themselves with an allowlist; every other private kind is
+	// omitted completely.
+	described := []string{"APIToken", "Device", "DeviceToken"}
 	for _, kind := range runtimekinds.Private() {
 		safe := Redact(strings.ToLower(kind), json.RawMessage(`{"opaque":"fixture-private"}`))
-		if kind != "APIToken" && safe != nil {
-			t.Fatal("private-kind spelling bypassed omission")
+		if (safe != nil) != slices.Contains(described, kind) {
+			t.Fatalf("private kind %s: document %s", kind, safe)
 		}
 		if bytes.Contains(safe, []byte("fixture-private")) {
 			t.Fatal("private-kind spelling exposed data")
+		}
+	}
+}
+
+// Digests and the machine hash never reach the audit trail, neither from a whole
+// device record nor from one with fields this release does not know.
+func TestDeviceDocumentsHoldNoDigest(t *testing.T) {
+	digest := strings.Repeat("ab", 32)
+	for kind, doc := range map[string]string{
+		"Device":      `{"metadata":{"name":"k7q2mfa5xw3c","annotations":{"x":"` + digest + `"}},"spec":{"name":"danas-laptop","group":"default/default","state":"pending","machineHash":"` + digest + `","credentials":[{"id":"k7q2mfa5xw3c","form":"header","sha256":"` + digest + `","later":"` + digest + `"}],"activation":{"codeSHA256":"` + digest + `","expiresAt":"2026-12-25T08:10:00Z"},"secret":"` + digest + `"}}`,
+		"devicetoken": `{"metadata":{"name":"t4m6zqp2hd7n"},"spec":{"sha256":"` + digest + `","description":"danas-laptop","group":"default/default","maxUses":1}}`,
+	} {
+		safe := Redact(kind, json.RawMessage(doc))
+		if bytes.Contains(safe, []byte(digest)) || !bytes.Contains(safe, []byte("danas-laptop")) || !bytes.Contains(safe, []byte("default/default")) {
+			t.Fatalf("%s: %s", kind, safe)
+		}
+		// The devices service records the description itself, and the store describes it
+		// once more: it still says which device or token it is about.
+		var object struct {
+			Metadata struct{ Name string }
+		}
+		if err := json.Unmarshal([]byte(doc), &object); err != nil {
+			t.Fatal(err)
+		}
+		if again := Redact(kind, safe); !bytes.Contains(again, []byte(`"id":"`+object.Metadata.Name+`"`)) || !bytes.Contains(again, []byte("danas-laptop")) {
+			t.Fatalf("%s described twice: %s", kind, again)
 		}
 	}
 }

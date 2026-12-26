@@ -52,7 +52,8 @@ func anchorRuntimePreservedRows(t *testing.T, db *sql.DB) map[string][]string {
 	if err := db.QueryRowContext(t.Context(), `SELECT value FROM meta WHERE key=?`, metaSchemaVersion).Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
-	if schema == "9" {
+	// Schema 10 changes no row, so it shows what schema 9 added.
+	if schema == "9" || schema == "10" {
 		added := 0
 		rows["sections"] = slices.DeleteFunc(rows["sections"], func(raw string) bool {
 			var row []string

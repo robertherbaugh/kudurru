@@ -337,6 +337,74 @@ func (c *Client) Dispatch(ctx context.Context, method, path, contentType string,
 		response, err := c.BatchDenylistEntriesWithBody(ctx, contentType, body, editors...)
 		return response, true, err
 	}
+	if method == "GET" && len(parts) == 1 && parts[0] == "devices" {
+		response, err := c.ListDevices(ctx, nil, editors...)
+		return response, true, err
+	}
+	if method == "POST" && len(parts) == 2 && parts[0] == "devices" && parts[1] == "activation" {
+		response, err := c.ActivateDeviceWithBody(ctx, contentType, body, editors...)
+		return response, true, err
+	}
+	if method == "POST" && len(parts) == 3 && parts[0] == "devices" && parts[1] == "activation" && parts[2] == "lookup" {
+		response, err := c.LookupDeviceActivationWithBody(ctx, contentType, body, editors...)
+		return response, true, err
+	}
+	if method == "POST" && len(parts) == 2 && parts[0] == "devices" && parts[1] == "batch" {
+		response, err := c.BatchDevicesWithBody(ctx, contentType, body, editors...)
+		return response, true, err
+	}
+	if method == "GET" && len(parts) == 2 && parts[0] == "devices" && parts[1] == "own" {
+		response, err := c.ListOwnDevices(ctx, editors...)
+		return response, true, err
+	}
+	if method == "DELETE" && len(parts) == 3 && parts[0] == "devices" && parts[1] == "own" {
+		response, err := c.RemoveOwnDevice(ctx, parts[2], editors...)
+		return response, true, err
+	}
+	if method == "POST" && len(parts) == 2 && parts[0] == "devices" && parts[1] == "profiles" {
+		response, err := c.CreateDeviceProfileWithBody(ctx, contentType, body, editors...)
+		return response, true, err
+	}
+	if method == "GET" && len(parts) == 2 && parts[0] == "devices" && parts[1] == "setup" {
+		response, err := c.GetDeviceSetup(ctx, editors...)
+		return response, true, err
+	}
+	if method == "POST" && len(parts) == 3 && parts[0] == "devices" && parts[1] == "setup" && parts[2] == "check" {
+		response, err := c.CheckDeviceSetupWithBody(ctx, contentType, body, editors...)
+		return response, true, err
+	}
+	if method == "GET" && len(parts) == 2 && parts[0] == "devices" && parts[1] == "tokens" {
+		response, err := c.ListDeviceTokens(ctx, editors...)
+		return response, true, err
+	}
+	if method == "POST" && len(parts) == 2 && parts[0] == "devices" && parts[1] == "tokens" {
+		response, err := c.CreateDeviceTokenWithBody(ctx, contentType, body, editors...)
+		return response, true, err
+	}
+	if method == "DELETE" && len(parts) == 3 && parts[0] == "devices" && parts[1] == "tokens" {
+		response, err := c.DeleteDeviceToken(ctx, parts[2], editors...)
+		return response, true, err
+	}
+	if method == "DELETE" && len(parts) == 2 && parts[0] == "devices" {
+		response, err := c.RevokeDevice(ctx, parts[1], editors...)
+		return response, true, err
+	}
+	if method == "GET" && len(parts) == 2 && parts[0] == "devices" {
+		response, err := c.GetDevice(ctx, parts[1], editors...)
+		return response, true, err
+	}
+	if method == "PATCH" && len(parts) == 2 && parts[0] == "devices" {
+		response, err := c.UpdateDeviceWithBody(ctx, parts[1], contentType, body, editors...)
+		return response, true, err
+	}
+	if method == "POST" && len(parts) == 3 && parts[0] == "devices" && parts[2] == "approve" {
+		response, err := c.ApproveDeviceWithBody(ctx, parts[1], contentType, body, editors...)
+		return response, true, err
+	}
+	if method == "GET" && len(parts) == 3 && parts[0] == "devices" && parts[2] == "removal-code" {
+		response, err := c.GetDeviceRemovalCode(ctx, parts[1], editors...)
+		return response, true, err
+	}
 	if method == "POST" && len(parts) == 1 && parts[0] == "dhcpscopes:batchDelete" {
 		response, err := c.BatchDeleteDhcpscopesWithBody(ctx, contentType, body, editors...)
 		return response, true, err
@@ -587,6 +655,10 @@ func (c *Client) Dispatch(ctx context.Context, method, path, contentType string,
 	}
 	if method == "GET" && len(parts) == 1 && parts[0] == "license" {
 		response, err := c.GetLicense(ctx, editors...)
+		return response, true, err
+	}
+	if method == "PUT" && len(parts) == 1 && parts[0] == "license" {
+		response, err := c.PutLicenseWithBody(ctx, contentType, body, editors...)
 		return response, true, err
 	}
 	if method == "GET" && len(parts) == 2 && parts[0] == "node" && parts[1] == "config" {

@@ -389,6 +389,11 @@ func (s *Server) infoMessages(ctx context.Context, _ *struct{}) (*messagesOutput
 		add(DiagnosisMessage{Severity: "info", Source: "cluster", Reason: "ReadOnly", Message: "objects are read-only through the API (ha-static)",
 			Hint: "edit objects.d on every node"})
 	}
+	if s.opts.DeviceMessages != nil {
+		for _, m := range s.opts.DeviceMessages(ctx) {
+			add(m)
+		}
+	}
 	if s.opts.Central != nil {
 		if m, ok := centralMessage(s.opts.Central.State(), s.opts.Now()); ok {
 			add(m)
@@ -432,6 +437,13 @@ func (s *Server) infoOperationalMessages(ctx context.Context, now time.Time, add
 	}
 	if err := s.rpzFeedMessages(add); err != nil {
 		return err
+	}
+	if s.opts.DeviceMessages != nil {
+		for _, m := range s.opts.DeviceMessages(ctx) {
+			if err := add(m); err != nil {
+				return err
+			}
+		}
 	}
 	if s.opts.Central != nil {
 		st := s.opts.Central.State()

@@ -55,16 +55,18 @@ type Config struct {
 	BlockPage BlockPage          `koanf:"blockPage" json:"blockPage"`
 	Branding  Branding           `koanf:"branding" json:"branding"`
 	// UnblockRequests configures the block page's request form.
-	UnblockRequests UnblockRequests  `koanf:"unblockRequests" json:"unblockRequests"`
-	Querylog        Querylog         `koanf:"querylog" json:"querylog"`
-	Audit           Audit            `koanf:"audit" json:"audit"`
-	Database        Database         `koanf:"database" json:"database"`
-	RateLimit       RateLimit        `koanf:"ratelimit" json:"ratelimit"`
-	Log             Log              `koanf:"log" json:"log"`
-	Tracing         Tracing          `koanf:"tracing" json:"tracing"`
-	Auth            Auth             `koanf:"auth" json:"auth"`
-	Credentials     CredentialGrants `koanf:"credentials" json:"credentials"`
-	RBAC            RBAC             `koanf:"rbac" json:"rbac"`
+	UnblockRequests UnblockRequests `koanf:"unblockRequests" json:"unblockRequests"`
+	// Devices configures managed devices (devices.go).
+	Devices     Devices          `koanf:"devices" json:"devices"`
+	Querylog    Querylog         `koanf:"querylog" json:"querylog"`
+	Audit       Audit            `koanf:"audit" json:"audit"`
+	Database    Database         `koanf:"database" json:"database"`
+	RateLimit   RateLimit        `koanf:"ratelimit" json:"ratelimit"`
+	Log         Log              `koanf:"log" json:"log"`
+	Tracing     Tracing          `koanf:"tracing" json:"tracing"`
+	Auth        Auth             `koanf:"auth" json:"auth"`
+	Credentials CredentialGrants `koanf:"credentials" json:"credentials"`
+	RBAC        RBAC             `koanf:"rbac" json:"rbac"`
 
 	// TSIGKeys are the node's TSIG keys (RFC 8945) for zone transfers and
 	// NOTIFY; secrets stay in files and never pass through the API.
@@ -135,6 +137,8 @@ type Listeners struct {
 	Internal InternalListener `koanf:"internal" json:"internal"`
 	// BlockPage is the block page listener (blockPage.enabled).
 	BlockPage BlockPageListener `koanf:"blockPage" json:"blockPage"`
+	// Devices is the listener for managed devices (devices.enabled).
+	Devices DevicesListener `koanf:"devices" json:"devices"`
 }
 
 // ListenerLimits controls native DNS transports. Changes require restart.
@@ -190,6 +194,9 @@ type HTTPListener struct {
 	TLS     TLSFiles `koanf:"tls" json:"tls"`
 	// ClientIDs opts into /path/<id> policy selectors, never authentication.
 	ClientIDs bool `koanf:"clientIDs" json:"clientIDs,omitempty"`
+	// Devices is DevicesOff (also when empty), DevicesAllow or DevicesOnly: whether
+	// managed devices are served here (dev-docs/device-agent.md 7.1).
+	Devices string `koanf:"devices" json:"devices,omitempty"`
 }
 
 // Listener is an HTTP bind.
@@ -926,6 +933,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.Database.validate()...)
 	errs = append(errs, c.validateDHCP()...)
 	errs = append(errs, c.validateSupervisors()...)
+	errs = append(errs, c.validateDevices()...)
 	if t := c.Listeners.Internal.TLS; (t.CertFile == "") != (t.KeyFile == "") {
 		errs = append(errs, errors.New("listeners.internal.tls: certFile and keyFile must be set together"))
 	}

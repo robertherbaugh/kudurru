@@ -75,7 +75,8 @@ func TestAuditAtRestDocuments(t *testing.T) {
 		if strings.Contains(before.String, secret) || strings.Contains(after.String, secret) {
 			t.Fatalf("private kind %s leaked a credential", kind)
 		}
-		if kind != "APIToken" && (before.Valid || after.Valid) {
+		// These describe themselves with an allowlist (internal/auditdocument).
+		if kind != "APIToken" && kind != "Device" && kind != "DeviceToken" && (before.Valid || after.Valid) {
 			t.Fatalf("private kind %s retained documents", kind)
 		}
 	}

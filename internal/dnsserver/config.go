@@ -42,6 +42,7 @@ func SpecsFromConfig(l config.Listeners) []Spec {
 	for _, x := range l.DoH {
 		s := tlsSpec(ProtoDoH, x.Address, x.Path, x.TLS)
 		s.ClientIDs = x.ClientIDs
+		s.Devices = deviceMode(x.Devices)
 		specs = append(specs, s)
 	}
 	for _, x := range l.DoQ {
@@ -52,9 +53,22 @@ func SpecsFromConfig(l config.Listeners) []Spec {
 	for _, x := range l.DoH3 {
 		s := tlsSpec(ProtoDoH3, x.Address, x.Path, x.TLS)
 		s.ClientIDs = x.ClientIDs
+		s.Devices = deviceMode(x.Devices)
 		specs = append(specs, s)
 	}
 	return specs
+}
+
+// deviceMode maps the value of listeners.doh[].devices; empty is off. Loading the
+// configuration has refused every other value.
+func deviceMode(v string) DeviceMode {
+	switch v {
+	case config.DevicesAllow:
+		return DevicesAllow
+	case config.DevicesOnly:
+		return DevicesOnly
+	}
+	return DevicesOff
 }
 
 // PolicyFromConfig builds the PROXYv2 policy from

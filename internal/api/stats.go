@@ -573,7 +573,10 @@ func (s *Server) listClients(ctx context.Context, in *WindowParams) (*clientsOut
 		return nil, err
 	}
 	// The top list ranks by permitted or by blocked queries; a client
-	// that only had blocked queries is in the second list only.
+	// that only had blocked queries is in the second list only. Rows of one
+	// key within a list are parts of the client (an address seen under two
+	// names) and are added up; both lists carry the totals, so across the
+	// two the larger sum counts.
 	byKey := map[string]*ClientItem{}
 	var order []string
 	var scope sqlitelog.Scope
@@ -597,13 +600,19 @@ func (s *Server) listClients(ctx context.Context, in *WindowParams) (*clientsOut
 				scope.Nodes = append(scope.Nodes, node)
 			}
 		}
+		sums := map[string]*[2]int64{}
 		for _, it := range res.Items {
 			if _, ok := byKey[it.Key]; !ok {
 				order = append(order, it.Key)
 				byKey[it.Key] = &ClientItem{Key: it.Key, Name: it.Name, Group: it.Group}
 			}
+			if sums[it.Key] == nil {
+				sums[it.Key] = new([2]int64)
+			}
+			sum := sums[it.Key]
+			sum[0], sum[1] = sum[0]+it.Total, sum[1]+it.Blocked
 			c := byKey[it.Key]
-			c.Count, c.Blocked = max(c.Count, it.Total), max(c.Blocked, it.Blocked)
+			c.Count, c.Blocked = max(c.Count, sum[0]), max(c.Blocked, sum[1])
 			if it.LastSeen != nil && (c.LastSeen == nil || it.LastSeen.After(*c.LastSeen)) {
 				c.LastSeen = it.LastSeen
 			}

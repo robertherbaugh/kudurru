@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	devicekinds "github.com/robertherbaugh/kudurru/api/devicekinds/v1alpha1"
 	"github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/validator"
@@ -193,6 +195,23 @@ func decodeSecret(ki *kindInfo, sec *corev1.Secret) (store.Object, error) {
 	obj.SetCreationTimestamp(sec.CreationTimestamp)
 	normalize(ki, obj)
 	return obj, nil
+}
+
+// damagedObject is what is left of a managed device or an enrollment token whose Secret
+// does not decode, because somebody has edited it by hand: name, UID and
+// resourceVersion. Revoking a device must work all the same, and its deletion must be
+// noticed. The other kinds keep their error.
+func damagedObject(ki *kindInfo, sec *corev1.Secret) (store.Object, bool) {
+	name, ok := strings.CutPrefix(sec.Name, InternalSecretName(ki.kind, "", ""))
+	if !ok || !slices.Contains(devicekinds.Kinds, string(ki.kind)) {
+		return nil, false
+	}
+	obj := ki.newObject()
+	obj.SetName(name)
+	obj.SetUID(sec.UID)
+	obj.SetResourceVersion(sec.ResourceVersion)
+	normalize(ki, obj)
+	return obj, true
 }
 
 // encodeObject renders the stored JSON: no resourceVersion, uid or
@@ -437,7 +456,15 @@ func (s *Store) deleteInternal(ctx context.Context, ki *kindInfo, key store.Key,
 		}
 		prev, err := decodeSecret(ki, sec)
 		if err != nil {
-			return err
+			var ok bool
+			if prev, ok = damagedObject(ki, sec); !ok {
+				return err
+			}
+			if opts.ExpectedUID != "" {
+				// Nobody can have read this version. The UID says that it is the
+				// object that the caller knows.
+				opts.ExpectedResourceVersion = ""
+			}
 		}
 		if err := store.CheckDeletePreconditions(prev, opts); err != nil {
 			return err
@@ -554,13 +581,18 @@ func (s *Store) watchInternal(ctx context.Context, ki *kindInfo, opts store.Watc
 	}
 	s.catchUpInternal(ctx, ki, inf)
 	w := &watcher{ch: make(chan store.Event, watchBuffer), done: make(chan struct{}), ki: ki, ns: opts.Namespace}
-	w.convert = func(obj any) (store.Object, bool) {
+	w.convert = func(t store.EventType, obj any) (store.Object, bool) {
 		sec, ok := obj.(*corev1.Secret)
 		if !ok || sec.Labels[InternalKindLabel] != string(ki.kind) {
 			return nil, false
 		}
 		o, err := decodeSecret(ki, sec)
 		if err != nil {
+			if t == store.Deleted {
+				if o, ok := damagedObject(ki, sec); ok {
+					return o, true
+				}
+			}
 			s.log.Warn("skipping undecodable internal object", "secret", sec.Name, "err", err)
 			return nil, false
 		}

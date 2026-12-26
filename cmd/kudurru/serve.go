@@ -470,7 +470,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	loader, err := objects.New(objects.Options{
 		Store: st, Validator: v, Logger: logger, Registerer: reg,
 		Static:       cfg.Cluster.Static(),
-		RoleBindings: sourceBindings, RequireRoleBindings: sql != nil,
+		RoleBindings: sourceBindings, RequireRoleBindings: sql != nil, Devices: sql != nil,
 		Inline: cfg.Objects, InlineFile: inlineFile, InlineSource: inlineSource, Dir: cfg.ObjectsDir,
 	})
 	if err != nil {
@@ -536,7 +536,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	policyOptions := policy.Options{DefaultNamespace: namespace, Services: catalogs, Inventory: true, Hostnames: leaseDNS}
 	if kubeStore != nil {
 		kubeSources = newKubeSourceRuntime(kubeStore, zc, releaseNamespace, time.Now, logger)
-		policyOptions.MACGrantsInput = kubeMACGrantsInput
+		policyOptions.MACGrantsInput, policyOptions.DevicesInput = kubeMACGrantsInput, kubeDevicesInput
 	}
 	if err := zc.Register(policy.Builder(policyOptions, logger)); err != nil {
 		return err
@@ -796,6 +796,15 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	} else if cfg.Store.Driver == "kube" {
 		return errors.New("KUDURRU_ENCRYPTION_KEY (or listeners.internal.tokenFile) is required for the internal listener in Kubernetes")
 	}
+	// Managed devices (dev-docs/device-agent.md): what does not depend on the
+	// store. The query path below takes its gate and its status registry; the
+	// store is mounted once it can serve (deviceRuntime.mount).
+	deviceNode, err := newDeviceRuntime(deviceRuntimeOptions{Config: cfg, Version: info.Version, Key: encKey, PreviousKey: encPrev,
+		License: lic, Client: internalClient, Blobs: snapDB, Registerer: reg, Logger: logger})
+	if err != nil {
+		return err
+	}
+	internalOpts.Devices = deviceNode.internalStatus
 	notifyFanout := internalapi.NewEventFanout(membership, internalClient, reg, logger)
 	notifyReceiver.Accepted = func(identity string) {
 		notifyFanout.Enqueue(internalapi.Event{Type: "secondary-notify", Identity: identity})
@@ -994,12 +1003,12 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	if err != nil {
 		return err
 	}
-	controlStage := control.New(control.Options{})
+	controlStage := control.New(control.Options{Devices: deviceNode.gate, DeviceExempt: idStage.RateLimitExempt})
 	if err := controlStage.Replace(controlView); err != nil {
 		return err
 	}
 	stages := []pipeline.Stage{
-		&ingress.Stage{NodeID: cfg.Node.Name, Hostname: hostname, Version: info.Version, Limiter: limiter, GroupExempt: idStage.RateLimitExempt, Lameduck: checker.IsLameduck},
+		&ingress.Stage{NodeID: cfg.Node.Name, Hostname: hostname, Version: info.Version, Limiter: limiter, GroupExempt: idStage.RateLimitExempt, Device: idStage.DeviceVerified, Lameduck: checker.IsLameduck},
 		idStage,
 		controlStage,
 		post,
@@ -1039,6 +1048,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	}
 	loggingObserver := &logstage.Observer{Node: cfg.Node.Name, Collector: qlAsync, Metrics: dnsMetrics}
 	chain.Observe(loggingObserver)
+	chain.Observe(deviceNode)
 	logger.Info("pipeline ready", "stages", chain.Stages(), "upstreamGroups", upSet.Groups())
 
 	// TSIG keys for transfers and NOTIFY (RFC 8945).
@@ -1163,6 +1173,9 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	var zoneNotifyCommand api.ZoneNotifyCommand
 	var tsigKeyReads api.TSIGKeyReadSource
 	var tsigKeyCommand api.TSIGKeyCommand
+	var deviceStore deviceBackend
+	var deviceIdentity func(*pipeline.Request, string) (*pipeline.DeviceIdentity, bool)
+	var licenseKeys api.LicenseInstaller
 	catalogSource := catalogueAPI(catalogs, catRefreshers)
 	if sql == nil {
 		authHandler = legacyAuthHandler(ids)
@@ -1186,6 +1199,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 			Store: sql, Config: cfg, Validator: v, License: lic, AuthKeys: authKeys,
 			Keyrings: rings, TSIG: tsigSource, Catalog: catalogs, Transferred: servingbuild.NewTransferredRuntime(secondaries, stubs, feeds),
 			Lists: lists, Namespace: namespace, Upstreams: upOpts, Logging: qlLogs, InternalClient: internalClient,
+			DevicePins: deviceNode.pins,
 			Registerer: reg,
 		})
 		if err != nil {
@@ -1267,6 +1281,17 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		zoneNotifyCommand = complete.ZoneNotifyCommand
 		tsigKeyReads, tsigKeyCommand = complete.TSIGKeyReads, complete.TSIGKeyCommand
 		catalogSource.Read = servingbuild.NewCatalogueReads().Catalogue
+		var static cluster.Membership
+		if cfg.Cluster.Static() {
+			static = membership
+		}
+		complete.devices = newServingDevices(complete, static, httpAuth.adapter.CaptureMiddleware, logger)
+		deviceStore, deviceIdentity = complete.devices, complete.devices.DeviceIdentity
+		captured := authenticate
+		authenticate = func(next http.Handler) http.Handler { return complete.devices.group.admins.track(captured(next)) }
+		if !cfg.Cluster.Static() {
+			licenseKeys = newLicenseInstaller(lic, licSources, cfg.Node.DataDir, logger)
+		}
 	}
 	if kubeTSIGManaged != nil {
 		tsigKeyReads, tsigKeyCommand = kubeTSIGManaged.reads, kubeTSIGManaged.command
@@ -1308,6 +1333,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	if kubeTSIG != nil {
 		dnsHandler.Keys = kubeTSIG.requestKeys
 	}
+	deviceNode.listener.dns, deviceNode.listener.sockets = dnsHandler, cfg.Listeners.Sockets
 	registry, err := dnsserver.NewRegistry(dnsserver.Options{
 		Handler:       dnsHandler,
 		Logger:        logger,
@@ -1458,6 +1484,32 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	if sql != nil && !cfg.Cluster.Static() {
 		apiMembership = cluster.Authority{SelfName: cfg.Node.Name, Elector: st.Elector(cluster.ElectionController)}
 	}
+	var kubeDeviceStore *kubeDevices
+	if kubeStore != nil {
+		scheme, err := runtimekinds.NewScheme()
+		if err != nil {
+			return err
+		}
+		kubeDeviceStore = newKubeDevices(kubeDevicesOptions{
+			Store: kubeStore, Scheme: scheme, Cache: zc, Blobs: snapDB, Authorizer: authorizer, Recorder: recorders, Membership: membership,
+			Settings: reload.Current, Pins: deviceNode.pins, Namespace: namespace, Node: cfg.Node.Name,
+			ExpectedClusterID: cfg.Store.Kube.ExpectedClusterID, StartupTimeout: cfg.Store.Kube.StartupTimeout.Std(), MaxAge: cfg.Store.Kube.Snapshot.MaxAge.Std(),
+			Logger: logger,
+		})
+		deviceStore, deviceIdentity = kubeDeviceStore, kubeDeviceStore.DeviceIdentity
+		checker.Register("devices", kubeDeviceStore.Ready)
+	}
+	if deviceStore != nil {
+		if err := deviceNode.mount(deviceStore, namespace, func(ctx context.Context) (int, error) {
+			peers, err := apiMembership.Peers(ctx)
+			return len(peers), err
+		}); err != nil {
+			return err
+		}
+		if complete != nil {
+			complete.devices.service = deviceNode.service
+		}
+	}
 	var kubeRPZPolicyListState func(*public.BlockList, time.Time) (int, bool, bool)
 	if kubeFeeds != nil {
 		kubeRPZPolicyListState = kubeFeeds.policyListState
@@ -1494,6 +1546,8 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		Catalogue:        catalogSource,
 		BlockPage:        blockPagePreview,
 		Unblock:          unblockBook,
+		Devices:          deviceNode.api(), DevicesInUse: deviceNode.inUse, DeviceMessages: deviceNode.messages, DeviceIdentity: deviceIdentity,
+		AgentHandler: deviceNode.agent, LicenseInstaller: licenseKeys,
 	})
 	if err != nil {
 		return err
@@ -1770,6 +1824,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		listFetcher: fetcher, listResolver: listResolver,
 		logger: logger, level: logLevel, upstreams: fwd, upOpts: upOpts, cache: rc, cacheStg: cs,
 		control: controlStage, blocking: bs, blockPage: blockPage, edgeFlush: edgeFlush, limiter: limiter, qlOwner: qlLogs, postprocess: post,
+		devices: deviceNode,
 	}
 	if complete != nil {
 		// Complete requests use immutable settings and resource owners. Legacy
@@ -1786,6 +1841,15 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		}
 	} else {
 		subscribeReload(ctx, reload, reloadConsumers)
+		deviceNode.apply(reload.Current())
+	}
+	if err := deviceNode.runnables(add); err != nil {
+		return err
+	}
+	if kubeDeviceStore != nil {
+		if err := add("devices-registry", false, kubeDeviceStore.Serve); err != nil {
+			return err
+		}
 	}
 	if ptrRun != nil {
 		if err := add("client-names-ptr", false, ptrRun); err != nil {

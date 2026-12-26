@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/robertherbaugh/kudurru/ee/edge"
 	"github.com/robertherbaugh/kudurru/ee/edge/keepalived"
 )
 
@@ -149,6 +150,39 @@ func TestEdgeRenderClientIDs(t *testing.T) {
 		if _, err := runErr(args...); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// TestEdgeDevicesOption: --devices and edge.devices reach the topology options, the
+// flag wins over the file, and off is the default.
+func TestEdgeDevicesOption(t *testing.T) {
+	file := writeTemp(t, "edge:\n  devices: allow\n")
+	for _, tc := range []struct {
+		config string
+		args   []string
+		want   edge.DeviceMode
+	}{
+		{"", nil, edge.DevicesOff},
+		{"", []string{"--devices", "only"}, edge.DevicesOnly},
+		{file, nil, edge.DevicesAllow},
+		{file, []string{"--devices=off"}, edge.DevicesOff},
+	} {
+		var f edgeFlags
+		cmd := &cobra.Command{Use: "render"}
+		f.register(cmd, false)
+		if err := cmd.ParseFlags(tc.args); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.load(cmd, tc.config); err != nil {
+			t.Fatal(err)
+		}
+		o, err := f.options()
+		if err != nil || o.Devices != tc.want {
+			t.Errorf("config %q, flags %v: %q, %v; want %q", tc.config, tc.args, o.Devices, err, tc.want)
+		}
+	}
+	if _, err := runErr("edge", "render", "--backends", "127.0.0.1:5353", "--devices", "maybe"); err == nil {
+		t.Error("an unknown mode was accepted")
 	}
 }
 

@@ -480,6 +480,12 @@ func (s *Server) patchSettingsExpected(ctx context.Context, scope config.Scope, 
 		out.Body.Persisted = &persisted
 		return out, nil
 	}
+	if !canonical && changesEndpoints(paths) && s.opts.Store != nil {
+		// The canonical command checks this in its own transaction.
+		if err := s.checkStoredNetworks(ctx, next); err != nil {
+			return nil, err
+		}
+	}
 	// A raw dnstap sink sends what querylog.privacy hides (D372): a change
 	// of querylog.sinks or of querylog.exclude.* that leaves one in place
 	// needs querylog.raw on top of settings.write, and is audited as

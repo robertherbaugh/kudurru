@@ -14,12 +14,15 @@ import (
 	"testing"
 	"time"
 
+	devicev1 "github.com/robertherbaugh/kudurru/api/devicekinds/v1alpha1"
 	kinds "github.com/robertherbaugh/kudurru/api/integrationkinds/v1alpha1"
 	"github.com/robertherbaugh/kudurru/api/runtimekinds"
 	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/ee/integration/host"
+	"github.com/robertherbaugh/kudurru/internal/devicecred"
 	"github.com/robertherbaugh/kudurru/internal/inventory"
 	"github.com/robertherbaugh/kudurru/internal/inventory/persistence"
+	"github.com/robertherbaugh/kudurru/internal/policy/devicetest"
 	"github.com/robertherbaugh/kudurru/internal/runtimeowners"
 	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/replication"
@@ -468,6 +471,39 @@ func TestDecodeImageRejectsBoundsBeforeTypedCarrierValidation(t *testing.T) {
 				t.Fatal("typed decode ran before aggregate bounds", err)
 			}
 		})
+	}
+}
+
+// spec.owner of a managed device is a text and not the owner of a source.
+func TestDecodeImageWithDevices(t *testing.T) {
+	s, opts := openImageStore(t, filepath.Join(t.TempDir(), sqlite.FileName), replication.Standalone, true)
+	initializeImageStore(t, s)
+	want := commitImageSource(t, s, true, "integration-uid")
+	device, _ := devicetest.New(t, "danas-laptop", "default/default", devicecred.FormHeader)
+	device.Spec.Owner = "dana"
+	token := &devicev1.DeviceToken{ObjectMeta: metav1.ObjectMeta{Name: devicecred.NewID()}, Spec: devicev1.DeviceTokenSpec{SHA256: devicecred.Hash("a token"), Group: "default/default", Owner: "dana", MaxUses: 1}}
+	if err := s.Command(t.Context(), s.Authority().Term, func(ctx context.Context, tx *sqlite.CommandTx) error {
+		for _, o := range []store.Object{device, token} {
+			if _, err := tx.Apply(ctx, o, store.ApplyOptions{Manager: store.ManagerAPI}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeImage(readSourceGeneration(t, s), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sources) != 1 || got.Sources[0].Head.Name != want.Head.Name || len(got.Allocations) != 1 {
+		t.Fatalf("%d sources, %d allocations", len(got.Sources), len(got.Allocations))
+	}
+	// The owner of an allocation is still read before the typed decoding.
+	bad := readSourceGeneration(t, s)
+	replaceImageCarrier(t, bad, kinds.KindIntegrationNameAllocation, func(o map[string]any) { o["spec"].(map[string]any)["owner"] = "dana" })
+	if _, err := DecodeImage(bad, opts); !errors.Is(err, replication.ErrInvalid) {
+		t.Fatal("an allocation with a text as its owner:", err)
 	}
 }
 

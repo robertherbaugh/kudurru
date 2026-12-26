@@ -26,7 +26,8 @@ const (
 	PrivacyFull Mode = iota
 	// PrivacyAnonymizeClient truncates client addresses to /24 (IPv4) and
 	// /48 (IPv6), or replaces them with a daily HMAC pseudonym, and drops
-	// client names and ECS.
+	// client names and ECS. The pseudonym of an enrolled device is made from
+	// its name: its address changes with the network it is in.
 	PrivacyAnonymizeClient
 	// PrivacyHideDomains replaces every name with "hidden".
 	PrivacyHideDomains
@@ -252,7 +253,10 @@ func (p *Privacy) anonymizeClient(ev *Event) {
 	ev.Flags.ECS = false
 	if p.pseudonym {
 		name := ""
-		if ev.Client.IsValid() {
+		switch {
+		case IsDeviceName(ev.ClientName):
+			name = p.devicePseudonym(ev.ClientName)
+		case ev.Client.IsValid():
 			name = p.pseudonymFor(ev.Client.Unmap())
 		}
 		ev.Client = netip.Addr{}
@@ -300,9 +304,22 @@ func (p *Privacy) Pseudonym(a netip.Addr) string {
 	return p.pseudonymFor(a.Unmap())
 }
 
-// pseudonymFor returns "anon-" and 12 hex digits of HMAC-SHA256(daily key,
-// address); the key rotates at UTC midnight.
+// pseudonymFor is the pseudonym of an address.
 func (p *Privacy) pseudonymFor(a netip.Addr) string {
+	b := a.As16()
+	return p.pseudonymOf(b[:])
+}
+
+// devicePseudonym is the pseudonym of an enrolled device, from its client
+// name. An address is always 16 bytes, so the longer prefix keeps the two
+// kinds of input apart.
+func (p *Privacy) devicePseudonym(name string) string {
+	return p.pseudonymOf([]byte("kudurru query log client " + name))
+}
+
+// pseudonymOf returns "anon-" and 12 hex digits of HMAC-SHA256(daily key,
+// identity); the key rotates at UTC midnight.
+func (p *Privacy) pseudonymOf(identity []byte) string {
 	state := p.keys
 	state.mu.Lock()
 	day := state.clock.Now().UTC().Unix() / 86400
@@ -313,8 +330,7 @@ func (p *Privacy) pseudonymFor(a netip.Addr) string {
 	}
 	mac := hmac.New(sha256.New, state.dailyKey)
 	state.mu.Unlock()
-	b := a.As16()
-	mac.Write(b[:])
+	mac.Write(identity)
 	return PseudonymPrefix + hex.EncodeToString(mac.Sum(nil)[:6])
 }
 

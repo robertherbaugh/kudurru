@@ -23,6 +23,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/auth/tokens"
 	cachedata "github.com/robertherbaugh/kudurru/internal/cache"
 	"github.com/robertherbaugh/kudurru/internal/config"
+	"github.com/robertherbaugh/kudurru/internal/devicegate"
 	"github.com/robertherbaugh/kudurru/internal/dnsserver"
 	"github.com/robertherbaugh/kudurru/internal/listdata/catalogue"
 	"github.com/robertherbaugh/kudurru/internal/listfetcher"
@@ -199,7 +200,7 @@ func newChain(t *testing.T, p *serving.Publisher) *pipeline.Chain {
 	}
 	c := cache.New(cachedata.New(cachedata.Options{}), cache.Settings{}, u)
 	r := &postprocess.Stage{}
-	ctl := control.New(control.Options{})
+	ctl := control.New(control.Options{Devices: devicegate.New(devicegate.Options{})})
 	chain, err := pipeline.New(i, ctl, r, a, b, c, u)
 	if err != nil {
 		t.Fatal(err)

@@ -30,6 +30,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/api"
 	"github.com/robertherbaugh/kudurru/internal/central/centraltest"
 	"github.com/robertherbaugh/kudurru/internal/cluster/internalapi"
+	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/testutil/kudurrutest"
 )
 
@@ -784,7 +785,7 @@ func TestV01BinaryRefusesEnrolledDirectory(t *testing.T) {
 	}
 	for _, spec := range []kudurrutest.NodeSpec{a, b} {
 		t.Run(spec.Name, func(t *testing.T) {
-			if got := schemaOf(t, spec.DataDir, "state.db"); got != strconv.Itoa(9) {
+			if got := schemaOf(t, spec.DataDir, "state.db"); got != strconv.Itoa(store.SchemaVersion) {
 				t.Fatalf("state.db of %s is schema %s", spec.Name, got)
 			}
 			before := files(spec)
@@ -797,7 +798,7 @@ func TestV01BinaryRefusesEnrolledDirectory(t *testing.T) {
 				t.Fatalf("%s kept running on the enrolled directory: %v\n%s", kudurrutest.PreviousRelease, err, n.Log())
 			}
 			log := n.Log()
-			if code == 0 || !strings.Contains(log, "was written by a newer kudurru") || !strings.Contains(log, "schema version 9") {
+			if code == 0 || !strings.Contains(log, "was written by a newer kudurru") || !strings.Contains(log, fmt.Sprintf("schema version %d", store.SchemaVersion)) {
 				t.Errorf("%s on the enrolled directory: exit %d\n%s", kudurrutest.PreviousRelease, code, log)
 			}
 			if after := files(spec); !maps.Equal(after, before) {

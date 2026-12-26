@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	devicekinds "github.com/robertherbaugh/kudurru/api/devicekinds/v1alpha1"
 	integration "github.com/robertherbaugh/kudurru/api/integrationkinds/v1alpha1"
 	internals "github.com/robertherbaugh/kudurru/api/internalkinds/v1alpha1"
 	"github.com/robertherbaugh/kudurru/api/runtimekinds"
@@ -450,9 +451,13 @@ func TestReplicationRejectsWrongClusterStaleAndFutureSchemas(t *testing.T) {
 	}
 }
 
+// sinceCursor are the private kinds of the release that added
+// IntegrationEventCursor (D379) and of those after it.
+var sinceCursor = append([]string{integration.KindIntegrationEventCursor}, devicekinds.Kinds...)
+
 // runtimeOptions registers the server's kinds as root does. With preCursor
 // it registers them as a release before IntegrationEventCursor did: every
-// Integration carrier but that one (D379).
+// kind but those of sinceCursor.
 func runtimeOptions(preCursor bool) func(*Options) {
 	return func(o *Options) {
 		scheme, err := runtimekinds.NewScheme()
@@ -473,7 +478,7 @@ func runtimeOptions(preCursor bool) func(*Options) {
 		o.Scheme = scheme
 		o.InternalKinds = nil
 		for _, kind := range runtimekinds.Private() {
-			if !preCursor || kind != integration.KindIntegrationEventCursor {
+			if !preCursor || !slices.Contains(sinceCursor, kind) {
 				o.InternalKinds = append(o.InternalKinds, store.Kind(kind))
 			}
 		}
@@ -506,7 +511,7 @@ func TestReplicationRefusesImageWithoutIntegrationEventCursor(t *testing.T) {
 		t.Helper()
 		i := imageOf(t, p)
 		objects := len(i.Payload.Objects)
-		i.KindManifest = slices.DeleteFunc(i.KindManifest, func(k replication.Kind) bool { return k.Kind == integration.KindIntegrationEventCursor })
+		i.KindManifest = slices.DeleteFunc(i.KindManifest, func(k replication.Kind) bool { return slices.Contains(sinceCursor, k.Kind) })
 		i.Payload.Objects = slices.DeleteFunc(i.Payload.Objects, func(raw json.RawMessage) bool {
 			return strings.Contains(string(raw), `"kind":"`+integration.KindIntegrationEventCursor+`"`)
 		})

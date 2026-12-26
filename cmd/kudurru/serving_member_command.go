@@ -10,6 +10,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/api"
 	"github.com/robertherbaugh/kudurru/internal/audit"
 	"github.com/robertherbaugh/kudurru/internal/auth"
+	"github.com/robertherbaugh/kudurru/internal/auth/providercoordinator"
 	clusterreplica "github.com/robertherbaugh/kudurru/internal/cluster/replica"
 	"github.com/robertherbaugh/kudurru/internal/config"
 	"github.com/robertherbaugh/kudurru/internal/serving"
@@ -31,9 +32,9 @@ type memberBlockingChange struct {
 // domains are blocking.toggle, the canonical public object writes/deletes, the
 // zone convenience commands, local login, sign-out with own-session revocation,
 // the cluster settings patch, the caller's own password change and personal
-// API tokens, and a forwarded RFC 2136 UPDATE; status, IAM administration and
-// other writes refuse. Public
-// forwarding is mounted separately.
+// API tokens, a request of a managed device, and a forwarded RFC 2136 UPDATE;
+// status, IAM administration and other writes refuse. Public forwarding is
+// mounted separately.
 func (s *servingRuntime) executeMemberCommand(ctx context.Context, request *sqlite.MemberRequest, command clusterreplica.Command, emit func(context.Context, clusterreplica.Outcome) error) error {
 	if s == nil || ctx == nil || request == nil || emit == nil {
 		return clusterreplica.ErrProtocol
@@ -44,6 +45,8 @@ func (s *servingRuntime) executeMemberCommand(ctx context.Context, request *sqli
 	switch {
 	case command.Version == 1 && command.Operation == memberLocalLogin:
 		// A login carries the password in its payload instead of a prior proof.
+	case command.Version == 1 && command.Operation == memberDeviceAgent:
+		// A machine proves itself with the digests in the payload.
 	case command.Version == 1 && command.Operation == memberDNSUpdate:
 		// A forwarded UPDATE commits in the zone runtime's own fenced
 		// transaction, with the command ID as its retry identity (D381).
@@ -76,6 +79,14 @@ func (s *servingRuntime) executeMemberCommand(ctx context.Context, request *sqli
 	}
 	var outcome clusterreplica.Outcome
 	domain := s.memberCommandDomain(command.Operation)
+	if command.Operation == memberDeviceAgent && s.devices != nil {
+		if _, err := s.devices.group.enter(ctx, nil); err != nil {
+			return err
+		}
+		chain := s.providers.NewChain()
+		defer func() { s.devices.group.leave(chain.Receipt()) }()
+		ctx = providercoordinator.WithChain(ctx, chain)
+	}
 	committed, err := s.providers.WithMemberCommandOutput(ctx, target, request, func(ctx context.Context, tx *sqlite.CommandTx, deps servingauth.Dependencies) error {
 		if err := check(ctx); err != nil {
 			return err
@@ -137,6 +148,8 @@ func (s *servingRuntime) memberCommandDomain(operation string) rootMemberDomain 
 		return &rootMemberPasswordDomain{runtime: s}
 	case memberTokens:
 		return &rootMemberTokenDomain{runtime: s}
+	case memberDeviceAgent:
+		return &rootMemberDeviceDomain{runtime: s, devices: s.devices}
 	}
 	return &rootMemberBlockingDomain{runtime: s}
 }
