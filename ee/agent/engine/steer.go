@@ -113,7 +113,7 @@ func (a *Agent) steer(ctx context.Context) time.Duration {
 			a.log.Error("DNS could not be steered to the agent", "error", err)
 			a.blame(ctx)
 		}
-		a.change(func() { a.steerErr = err })
+		a.change(func() { a.steerErr, a.listenFail = err, false })
 		return steerRetry
 	}
 	a.change(func() {

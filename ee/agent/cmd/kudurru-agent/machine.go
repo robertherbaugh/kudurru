@@ -121,7 +121,7 @@ func (m *machine) serve(ctx context.Context, up func(healthy func(context.Contex
 			if err := server.Serve(answering, l, isAdmin, m.user); err != nil {
 				logger.Error("a control endpoint has failed", "admin", isAdmin, "error", err)
 				broken <- fmt.Errorf("a control endpoint has failed: %w", err)
-				agent.Stop() // the system starts a service again that ends with an error
+				agent.Fail() // the system starts a service again that ends with an error
 			}
 		})
 	}

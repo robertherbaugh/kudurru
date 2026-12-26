@@ -184,6 +184,7 @@ type core struct {
 	mend       bool // a file with the enrollment or the settings was damaged; its copy helped
 	flush      bool // the system's cache holds answers of the network
 	releaseEnd bool // release when the agent stops
+	failed     bool // the end is a failure
 
 	trusted      string
 	portal       bool
@@ -302,6 +303,14 @@ func (a *Agent) Run(ctx context.Context) error {
 
 // Stop ends Run.
 func (a *Agent) Stop() { a.quitOnce.Do(func() { close(a.quit) }) }
+
+// Fail ends Run because the service cannot go on. The next start counts it as a crash.
+func (a *Agent) Fail() {
+	a.mu.Lock()
+	a.failed = true
+	a.mu.Unlock()
+	a.Stop()
+}
 
 // start reads the files and finds out how the last run ended.
 func (a *Agent) start(ctx context.Context) {
@@ -482,7 +491,7 @@ func (a *Agent) end() error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.mem.Running, a.mem.Asked = false, a.releaseEnd
+	a.mem.Running, a.mem.Asked = a.failed && !a.releaseEnd, a.releaseEnd
 	a.closeGap(time.Now())
 	a.save()
 	return err

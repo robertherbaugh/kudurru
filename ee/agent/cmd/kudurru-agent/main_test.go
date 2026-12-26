@@ -491,6 +491,9 @@ func TestBrokenEndpoint(t *testing.T) {
 		if c.runErr == nil {
 			t.Fatal("the process ended as if somebody had asked for it")
 		}
+		if m, found, err := store.New(c.dir).State(); err != nil || !found || !m.Running {
+			t.Errorf("the next start will take this for a clean end: %+v, %v", m, err)
+		}
 	})
 }
 

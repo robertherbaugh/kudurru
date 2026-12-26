@@ -162,7 +162,15 @@ func TestBypassed(t *testing.T) {
 // some queries still arrive: the system has not noticed the new setting everywhere yet.
 type refusing struct {
 	platform.OS
-	on atomic.Bool
+	on   atomic.Bool
+	busy atomic.Bool // another program has every address of the stub as well
+}
+
+func (r *refusing) Listen(ctx context.Context, at netip.AddrPort) (net.PacketConn, net.Listener, error) {
+	if r.busy.Load() {
+		return nil, nil, errors.New("another program uses the address")
+	}
+	return r.OS.Listen(ctx, at)
 }
 
 func (r *refusing) Steer(ctx context.Context, t platform.Target) error {
@@ -193,6 +201,20 @@ func TestRefusedSteering(t *testing.T) {
 		r.on.Store(false)
 		w.machine.SetFindings()
 		w.until(2*time.Minute, ipc.StateProtected)
+	})
+	// The port was taken as well, and is free again. It is no reason any more.
+	inWorld(t, func(_ *testing.T, w *world) {
+		r := &refusing{}
+		w.wrap = func(o platform.OS) platform.OS { r.OS = o; return r }
+		r.on.Store(true)
+		r.busy.Store(true)
+		w.start()
+		w.request(w.server.Link(w.server.Token(tokenOnce)))
+		w.wait(time.Minute, "the port as the reason", func(s ipc.Status) bool { return s.Reason == deviceproto.ReasonPort53Busy })
+		r.busy.Store(false)
+		w.wait(10*time.Minute, "another reason", func(s ipc.Status) bool {
+			return s.State == ipc.StateBypassed && s.Reason == deviceproto.ReasonDNSBypassed
+		})
 	})
 }
 
@@ -343,6 +365,36 @@ func TestRestartAfterCrashLoop(t *testing.T) {
 		w.crash() // the count begins again
 		w.start()
 		w.until(10*time.Second, ipc.StateProtected)
+	})
+}
+
+// TestFailLoop: a service that ends itself because it cannot go on. Nobody asked for that, so
+// it is no clean end: it counts as a crash and does not end the rest after a crash loop.
+func TestFailLoop(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		fail := func() {
+			w.agent.Fail()
+			w.restart()
+			time.Sleep(time.Second)
+		}
+		w.start()
+		w.enroll()
+		for range 5 {
+			fail()
+		}
+		w.until(10*time.Second, ipc.StateBypassed)
+		fail()
+		w.until(10*time.Second, ipc.StateBypassed)
+		w.untouched()
+		w.until(6*time.Minute, ipc.StateProtected)
+		reported := func(k deviceproto.TamperKind) bool {
+			kinds, _ := w.tampered()
+			return slices.Contains(kinds, k)
+		}
+		w.inUse(6*time.Minute, "a report", func() bool { return reported(deviceproto.TamperAgentKilled) })
+		if reported(deviceproto.TamperServiceStopped) {
+			t.Error("the server hears that somebody stopped the service")
+		}
 	})
 }
 
