@@ -408,6 +408,10 @@ func (a *Agent) lastRun(found bool, now time.Time) {
 		last = now
 	}
 	sameBoot := m.BootID != "" && m.BootID == a.facts.BootID
+	if found && !m.Running {
+		// A clean end is a new beginning: somebody may have repaired what was wrong.
+		m.SteerHold, m.Crashes = time.Time{}, nil
+	}
 	switch {
 	case !found || last.IsZero():
 	case m.Running:

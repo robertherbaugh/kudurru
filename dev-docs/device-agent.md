@@ -1996,7 +1996,7 @@ nowhere.
 | Event | Open group | Closed group |
 |---|---|---|
 | Process killed | Restart after 1 s; no DNS for that second, on Linux with systemd-resolved the network's DNS | Restart after 1 s, no DNS meanwhile |
-| 5 crashes within 3 minutes | Start with `Release`, steer again after 5 minutes. Another crash does not end that rest | Keep trying |
+| 5 crashes within 3 minutes | Start with `Release`, steer again after 5 minutes. Another crash does not end that rest, a clean restart of the service does | Keep trying |
 | Reboot with a broken agent | Network DNS; on Windows after **Restart**, not after "Shut down" with fast startup (12); on macOS only after `kudurru-agent restore` | No DNS until `kudurru-agent restore` as administrator; Linux with systemd-resolved: network DNS |
 | Service stopped by an administrator | DNS as before the installation | No names until the service starts, or `kudurru-agent restore`: a stop must not be a way around the group |
 | Uninstall | DNS as before the installation | The same |
@@ -2165,9 +2165,10 @@ the DNS server of each active network service and restores the previous values
 from the journal. Installed with `kudurru-agent install --preview`, which says:
 "Preview: for testing, not for managed computers." The program goes to
 `/Library/Kudurru Agent`, not to `/usr/local`, which belongs to the user on many
-Macs. Known gaps: a VPN's own DNS wins, no strict mode, no icon. macOS may let a
-user's program listen on port 53 of all addresses; whether it can answer while
-the agent is down has to be tried on the runner.
+Macs. Known gaps: a VPN's own DNS wins, no strict mode, no icon. On the runner
+(macOS 15) the program of a normal user could not listen on `127.0.0.1:53`, but
+on port 53 of all addresses it could. Such a program may answer in the second
+between a crash of the agent and its next start.
 
 ### 14.2 Product, deferred
 

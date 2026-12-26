@@ -286,6 +286,27 @@ func TestCrashLoop(t *testing.T) {
 	})
 }
 
+// TestRestartAfterCrashLoop: an administrator who has repaired the cause starts the service
+// again and does not wait for the end of the 5 minutes.
+func TestRestartAfterCrashLoop(t *testing.T) {
+	inWorld(t, func(_ *testing.T, w *world) {
+		w.start()
+		w.enroll()
+		for range 5 {
+			w.crash()
+			w.start()
+			time.Sleep(time.Second)
+		}
+		w.until(10*time.Second, ipc.StateBypassed)
+		w.restart()
+		w.until(10*time.Second, ipc.StateProtected)
+		w.expect("a.example", "server")
+		w.crash() // the count begins again
+		w.start()
+		w.until(10*time.Second, ipc.StateProtected)
+	})
+}
+
 // TestHangLoop: an agent that hangs is ended by the watchdog after 30 seconds each time.
 // That is a crash loop, too. One more crash does not end the time without steering, and
 // one after it counts from the start.

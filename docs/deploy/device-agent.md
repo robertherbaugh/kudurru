@@ -220,7 +220,7 @@ contain a name that somebody looked up.
 |---|---|---|
 | The server cannot be reached | The network's DNS, within about 1.5 seconds; back by itself | No names; back by itself |
 | The agent crashes | It starts again after 1 second | The same; no names meanwhile |
-| 5 crashes in 3 minutes | DNS is put back; the next try is after 5 minutes | It goes on trying |
+| 5 crashes in 3 minutes | DNS is put back; the next try is after 5 minutes, or when you restart the service | It goes on trying |
 | The service is stopped | DNS as before the installation | No names, until it starts again or `sudo kudurru-agent restore` |
 | The package is removed, or `kudurru-agent uninstall` | DNS as before the installation | The same |
 | A restart with an agent that does not start | The network's DNS | No names until `sudo kudurru-agent restore`; the network's DNS with systemd-resolved |
