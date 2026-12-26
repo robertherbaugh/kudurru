@@ -283,11 +283,13 @@ func (t *table) undo() error {
 		}
 	}
 	// A rule without an entry is one whose journal was lost with the state folder.
+	inForce := noted[policy] // the group policy has a place
 	for _, p := range []place{local, policy} {
 		if noted[p] {
 			continue
 		}
 		now, err := t.reg.read(p)
+		inForce = inForce || p == policy && now.exists
 		if _, found := now.own(); found {
 			noted[p], err = true, t.reg.remove(p, ruleID)
 		}
@@ -296,9 +298,10 @@ func (t *table) undo() error {
 		}
 	}
 	switch {
-	case noted[policy]: // then both are read
+	case len(noted) == 0:
+	case inForce: // the client does not read the local rules again without the others
 		problems = append(problems, t.reg.tell(policy))
-	case noted[local]:
+	default:
 		problems = append(problems, t.reg.tell(local))
 	}
 	if err := errors.Join(append(problems, unknown...)...); err != nil {
@@ -337,16 +340,43 @@ func (t *table) disturbed() bool {
 // errNoClient is the answer of a DNS client that does not run.
 var errNoClient = errors.New("the DNS client of Windows does not run")
 
-// inform makes the DNS client read the rules again: first the group policy, then its own,
-// and then it drops what it knows. One step that fails does not stop the others. A client
-// that does not run, as in the safe mode of Windows, reads all of it when it starts.
-func inform(refresh, read, flush func() error) error {
-	before := refresh()
-	err := read()
-	if errors.Is(err, errNoClient) {
-		return nil
+// client is the DNS client of Windows. It keeps the rules in its memory.
+type client struct {
+	// read sends it the message to read its settings again. While the place of the group
+	// policy exists, even an empty one, it does nothing with that.
+	read func() error
+	// announce says that the group policy has changed, which makes it read both places a
+	// moment later. Only the system account may do that.
+	announce func() error
+	// away takes the place of the group policy out of its sight, and back returns it.
+	// Without that place, read is enough. This is for an administrator without the service.
+	away  func() (back func() error, err error)
+	pause func() // until it has read the rules
+	flush func() error
+}
+
+// tell makes the client read the rules again and drop what it knows. One step that fails does
+// not stop the others. A client that does not run, as in the safe mode of Windows, reads all
+// of it when it starts.
+func (c client) tell(at place) error {
+	var hidden error
+	back := func() error { return nil }
+	announced := at == policy && c.announce() == nil
+	if at == policy && !announced {
+		var b func() error
+		if b, hidden = c.away(); hidden == nil {
+			back = b
+		}
 	}
-	return errors.Join(before, err, flush())
+	err := c.read()
+	if at == policy && err == nil {
+		c.pause()
+	}
+	returned := back()
+	if errors.Is(err, errNoClient) {
+		return returned
+	}
+	return errors.Join(hidden, err, returned, c.flush())
 }
 
 // owner is the rule of another program that takes every name, or nil.

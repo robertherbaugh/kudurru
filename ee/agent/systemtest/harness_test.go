@@ -76,6 +76,16 @@ type world struct {
 	t      *testing.T
 	agent  string // the program that the test runs
 	server *agenttest.Server
+	online bool // the DNS of the network works without the agent
+}
+
+func newWorld(t *testing.T, agent string) *world {
+	t.Helper()
+	_, err := resolve(t.Context(), public())
+	if err != nil {
+		t.Logf("not tested: whether the DNS of the network comes back, because it does not work now: %v", err)
+	}
+	return &world{t: t, agent: agent, server: newServer(t), online: err == nil}
 }
 
 // newServer starts a server on this machine.
@@ -115,7 +125,8 @@ type result struct {
 // run starts a program with administrator rights, the ones of the test.
 func (w *world) run(stdin, name string, args ...string) result {
 	w.t.Helper()
-	ctx, cancel := context.WithTimeout(w.t.Context(), 5*time.Minute)
+	// The context of a test has ended when it cleans up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.t.Context()), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: programs of this test
 	cmd.Stdin = strings.NewReader(stdin)
@@ -222,12 +233,28 @@ func (w *world) protected() {
 	}
 }
 
-// open checks that names do not go to the server of the test.
+// public returns a name that nobody has asked for before and that the internet knows. A name
+// that does not exist would prove little: Windows says the same without any DNS server.
+func public() string { return strings.TrimSuffix(unique("open"), "example.com") + "github.io" }
+
+// open checks that names go to the DNS of the network again, and not to the server of the
+// test.
 func (w *world) open() {
 	w.t.Helper()
-	name := unique("open")
-	if got, _ := resolve(w.t.Context(), name); slices.Contains(got, agenttest.Answer) || w.server.Saw(name) {
+	name := public()
+	var got []string
+	var err error
+	for range 10 {
+		if got, err = resolve(w.t.Context(), name); err == nil || !w.online {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	if slices.Contains(got, agenttest.Answer) || w.server.Saw(name) {
 		w.t.Fatalf("%s still went to the server: %v", name, got)
+	}
+	if w.online && err != nil {
+		w.t.Fatalf("this machine has lost its DNS: %v", err)
 	}
 }
 

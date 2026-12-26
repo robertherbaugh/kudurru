@@ -100,7 +100,7 @@ func TestMac(t *testing.T) {
 	if _, err := os.Stat(plist); err == nil {
 		t.Fatal("the agent is installed already; this test is for a fresh machine")
 	}
-	w := &world{t: t, agent: program(t), server: newServer(t)}
+	w := newWorld(t, program(t))
 	before := picture(t)
 	t.Logf("before:\n%s", before)
 	t.Cleanup(func() {

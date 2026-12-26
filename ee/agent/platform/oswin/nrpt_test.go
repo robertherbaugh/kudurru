@@ -82,10 +82,21 @@ func (m *memory) removeEmpty(at place) error {
 	return nil
 }
 
-func (m *memory) tell(place) error {
+func (m *memory) tell(at place) error {
 	if m.deaf != nil {
 		return m.deaf
 	}
+	// Seen on Windows Server 2025: with a place of the group policy, even an empty one, only
+	// a message about the group policy counts.
+	if _, exists := m.places[policy]; !exists || at == policy {
+		m.load()
+	}
+	m.step()
+	return nil
+}
+
+// load is the DNS client that reads the rules.
+func (m *memory) load() {
 	m.client = map[string]string{}
 	at := local
 	if _, exists := m.places[policy]; exists {
@@ -94,8 +105,6 @@ func (m *memory) tell(place) error {
 	for id, r := range m.places[at] {
 		m.client[id] = r.Servers
 	}
-	m.step()
-	return nil
 }
 
 func (m *memory) reboot() {
@@ -103,7 +112,7 @@ func (m *memory) reboot() {
 		maps.DeleteFunc(keys, func(_ string, r rule) bool { return r.Life == lifeBoot })
 		m.places[at] = keys
 	}
-	_ = m.tell(local)
+	m.load()
 }
 
 func (m *memory) clone() map[place]map[string]rule {
@@ -378,25 +387,57 @@ func TestReleaseWithoutTheJournal(t *testing.T) {
 	}
 }
 
-// TestInform: every step is tried, and a DNS client that does not run needs none.
-func TestInform(t *testing.T) {
-	bad := errors.New("bad")
+// TestPolicyCameUnnoticed: the group policy got a place after the agent had written its rule,
+// and the agent ends before it has seen that. The DNS client forgets the rule all the same.
+func TestPolicyCameUnnoticed(t *testing.T) {
+	for name, there := range map[string]map[string]rule{"empty": {}, "with a rule": {vpnRule.ID: vpnRule}} {
+		m := newMemory()
+		x := &table{reg: m, journal: journalIn(t.TempDir())}
+		if err := x.steer(stubAddr, false); err != nil {
+			t.Fatal(err)
+		}
+		m.places[policy] = there
+		if err := x.release(); err != nil || m.client[ruleID] != "" {
+			t.Errorf("%s: the client knows %v, %v", name, m.client, err)
+		}
+	}
+}
+
+// TestClient: what the DNS client hears, and in which order. Every step is tried, the place of
+// the group policy always comes back, and a client that does not run needs nothing else.
+func TestClient(t *testing.T) {
+	bad, worse := errors.New("bad"), errors.New("worse")
 	for name, c := range map[string]struct {
-		refresh, read, flush error
-		want                 error
-		steps                int
+		at                                place
+		read, announce, away, back, flush error
+		want                              error
+		steps                             string
 	}{
-		"good":                      {steps: 3},
-		"no group policy":           {refresh: bad, want: bad, steps: 3},
-		"the client reads nothing":  {read: bad, want: bad, steps: 3},
-		"the cache stays":           {flush: bad, want: bad, steps: 3},
-		"the client does not run":   {read: errNoClient, flush: bad, steps: 2},
-		"safe mode, nothing at all": {refresh: bad, read: errNoClient, flush: bad, steps: 2},
+		"local":                                                 {steps: "read flush"},
+		"local, it reads nothing":                               {read: bad, want: bad, steps: "read flush"},
+		"local, the cache stays":                                {flush: bad, want: bad, steps: "read flush"},
+		"local, it does not run":                                {read: errNoClient, flush: bad, steps: "read"},
+		"policy, as the system":                                 {at: policy, steps: "announce read pause flush"},
+		"policy, as an administrator":                           {at: policy, announce: bad, steps: "announce away read pause back flush"},
+		"policy, the place stays":                               {at: policy, announce: bad, away: worse, want: worse, steps: "announce away read pause flush"},
+		"policy, the place does not return":                     {at: policy, announce: bad, back: worse, want: worse, steps: "announce away read pause back flush"},
+		"policy, it reads nothing":                              {at: policy, announce: bad, read: worse, want: worse, steps: "announce away read back flush"},
+		"policy, it does not run":                               {at: policy, announce: bad, read: errNoClient, flush: bad, steps: "announce away read back"},
+		"policy, it does not run and the place does not return": {at: policy, announce: bad, read: errNoClient, back: worse, want: worse, steps: "announce away read back"},
 	} {
-		n := 0
-		step := func(err error) func() error { return func() error { n++; return err } }
-		if err := inform(step(c.refresh), step(c.read), step(c.flush)); !errors.Is(err, c.want) || (err == nil) != (c.want == nil) || n != c.steps {
-			t.Errorf("%s: %v after %d steps", name, err, n)
+		var steps []string
+		step := func(name string, err error) func() error {
+			return func() error { steps = append(steps, name); return err }
+		}
+		x := client{read: step("read", c.read), announce: step("announce", c.announce), flush: step("flush", c.flush), pause: func() { steps = append(steps, "pause") }}
+		x.away = func() (func() error, error) {
+			if err := step("away", c.away)(); err != nil {
+				return nil, err
+			}
+			return step("back", c.back), nil
+		}
+		if err := x.tell(c.at); !errors.Is(err, c.want) || (err == nil) != (c.want == nil) || strings.Join(steps, " ") != c.steps {
+			t.Errorf("%s: %v after %q", name, err, steps)
 		}
 	}
 }

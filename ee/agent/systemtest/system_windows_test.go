@@ -1,6 +1,7 @@
 package systemtest
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -247,6 +248,9 @@ func addRule(t *testing.T, place, name, servers string) (remove func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if there, err := parent.ReadSubKeyNames(-1); err == nil && slices.Equal(there, []string{ruleKey}) {
+		had = false // only the agent's rule keeps it
+	}
 	k, _, err := registry.CreateKey(parent, otherKey, registry.ALL_ACCESS)
 	if err != nil {
 		t.Fatal(err)
@@ -373,7 +377,7 @@ func TestWindows(t *testing.T) {
 	if _, _, exists := serviceState(t); exists {
 		t.Fatal("the agent is installed already; this test is for a fresh machine")
 	}
-	w := &world{t: t, agent: program(t), server: newServer(t)}
+	w := newWorld(t, program(t))
 	makePerson(w)
 	state := filepath.Join(folder(t, windows.FOLDERID_ProgramData), "Kudurru Agent")
 	programs := filepath.Join(folder(t, windows.FOLDERID_ProgramFiles), "Kudurru Agent")
@@ -492,8 +496,10 @@ func TestWindows(t *testing.T) {
 		if servers, _ := ruleIn(t, groupRules); servers != "" {
 			t.Error("a rule in the place of the group policy, which has none")
 		}
-		if out := w.must("", "netsh.exe", "wfp", "show", "filters", "file=-"); !strings.Contains(out, "Kudurru Agent") {
-			t.Error("Windows does not list the filters of the agent")
+		// Not with w.run: the list has 40000 lines, and nobody finds anything else in a log with it.
+		out, err := exec.CommandContext(t.Context(), "netsh.exe", "wfp", "show", "filters", "file=-").CombinedOutput()
+		if err != nil || !bytes.Contains(out, []byte("Kudurru Agent")) {
+			t.Errorf("Windows does not list the filters of the agent: %v", err)
 		}
 	})
 	part("a VPN that blocks DNS", func(*testing.T) {
@@ -514,6 +520,59 @@ func TestWindows(t *testing.T) {
 		}
 		w.until(time.Minute, ipc.StateProtected)
 		w.protected()
+		// The DNS client listens to other messages now. It has to forget the rule and to learn
+		// it again.
+		w.must("", "sc.exe", "stop", service)
+		waitService(t, svc.Stopped, 0)
+		w.open()
+		w.must("", "sc.exe", "start", service)
+		waitService(t, svc.Running, 0)
+		w.until(time.Minute, ipc.StateProtected)
+		w.protected()
+	})
+	// lasting waits until the rule outlasts a restart of Windows, or does not any more.
+	lasting := func(t *testing.T, place string, want bool) {
+		t.Helper()
+		for end := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+			if servers, volatile := ruleIn(t, place); servers != "" && volatile != want {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("the rule outlasts a restart of Windows: not %v within 2 minutes", want)
+			}
+			_, _ = resolve(t.Context(), unique("lasting"))
+		}
+	}
+	part("restore without the service", func(t *testing.T) {
+		// Windows lets only the system account tell the DNS client about the group policy, so an
+		// administrator needs another way.
+		remove := addRule(t, groupRules, ".corp.example", "192.0.2.53")
+		defer remove()
+		w.policy(func(p *deviceproto.Policy) { p.FailMode = deviceproto.FailClosed })
+		lasting(t, groupRules, true)
+		w.must("", "sc.exe", "stop", service)
+		waitService(t, svc.Stopped, 0)
+		if servers, _ := ruleIn(t, groupRules); servers == "" {
+			t.Error("stopping the service opened a closed group")
+		}
+		w.must("", installed, "restore")
+		for _, place := range []string{localRules, groupRules} {
+			if servers, _ := ruleIn(t, place); servers != "" {
+				t.Errorf("the rule is still in %s", place)
+			}
+		}
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, groupRules+`\`+otherKey, registry.QUERY_VALUE); err != nil {
+			t.Errorf("the rule of somebody else is gone: %v", err)
+		} else {
+			_ = k.Close()
+		}
+		w.open()
+		w.must("", "sc.exe", "start", service)
+		waitService(t, svc.Running, 0)
+		w.until(time.Minute, ipc.StateProtected)
+		w.protected()
+		w.policy(func(p *deviceproto.Policy) { p.FailMode = deviceproto.FailOpen })
+		lasting(t, groupRules, false)
 	})
 	part("a foreign rule for all names", func(t *testing.T) {
 		remove := addRule(t, groupRules, ".", "192.0.2.53")
@@ -611,15 +670,7 @@ func TestWindows(t *testing.T) {
 			w.allowed("query", foreign, "example.com")
 		}
 		w.policy(func(p *deviceproto.Policy) { p.FailMode, p.Strict = deviceproto.FailClosed, true })
-		for end := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
-			if servers, volatile := ruleIn(t, localRules); servers != "" && !volatile {
-				break
-			}
-			if time.Now().After(end) {
-				t.Fatal("the rule of a closed group does not outlast a restart of Windows")
-			}
-			_, _ = resolve(t.Context(), unique("closed"))
-		}
+		lasting(t, localRules, true)
 		w.protected()
 		if foreign == "" {
 			t.Log("not tested: the filters of strict mode, because this machine has no second address")
@@ -730,7 +781,7 @@ func TestWindowsInstaller(t *testing.T) {
 	programs := filepath.Join(folder(t, windows.FOLDERID_ProgramFiles), "Kudurru Agent")
 	installed := filepath.Join(programs, "kudurru-agent.exe")
 	state := filepath.Join(folder(t, windows.FOLDERID_ProgramData), "Kudurru Agent")
-	w := &world{t: t, agent: installed, server: newServer(t)}
+	w := newWorld(t, installed)
 	makePerson(w)
 	place := func(name, env string) string {
 		p := os.Getenv(env)

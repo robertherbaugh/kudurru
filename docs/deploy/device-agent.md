@@ -234,6 +234,9 @@ sudo kudurru-agent restore
 In a group with **Ask for a code** it asks for the [removal code](devices.md#removal-code). The
 enrollment stays. `sudo systemctl start kudurru-agent` protects the computer again.
 
+On Windows, run `kudurru-agent restore` as administrator. If your company sets name resolution
+rules with Group Policy, restart Windows afterwards: only then does it use those rules again.
+
 ## Find a problem
 
 ```sh

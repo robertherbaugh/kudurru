@@ -34,7 +34,7 @@ func userHive(t *testing.T) *hive {
 	t.Helper()
 	const base = `Software\Kudurru Agent Test`
 	clean := func() {
-		for _, k := range []string{`\local\` + ruleID, `\local\` + vpnRule.ID, `\policy\` + ruleID, `\local`, `\policy`, ``} {
+		for _, k := range []string{`\local\` + ruleID, `\local\` + vpnRule.ID, `\policy\` + ruleID, `\policy\` + vpnRule.ID, `\local`, `\policy`, ``} {
 			_ = registry.DeleteKey(registry.CURRENT_USER, base+k)
 		}
 	}
@@ -97,6 +97,41 @@ func TestHiveKeepsOthers(t *testing.T) {
 	if err != nil || len(now.list) != 1 || !slices.Equal(now.list[0].Names, []string{".corp.example"}) {
 		t.Errorf("%+v, %v", now, err)
 	}
+}
+
+// TestHiveHides: the place of the group policy goes away and comes back with all that is in
+// it, also when the process that hid it was killed in between.
+func TestHiveHides(t *testing.T) {
+	h := userHive(t)
+	if back, err := h.hide(); err != nil || back() != nil {
+		t.Fatalf("without a place: %v", err)
+	}
+	if err := h.write(policy, vpnRule); err != nil {
+		t.Fatal(err)
+	}
+	same := func(when string) {
+		t.Helper()
+		if now, err := h.read(policy); err != nil || len(now.list) != 1 || now.list[0].Servers != vpnRule.Servers {
+			t.Errorf("%s: %+v, %v", when, now, err)
+		}
+	}
+	there := func() bool {
+		k, err := registry.OpenKey(h.root, h.paths[policy], registry.QUERY_VALUE)
+		_ = k.Close()
+		return err == nil
+	}
+	back, err := h.hide()
+	if err != nil || there() {
+		t.Fatalf("the place is not hidden: %v", err)
+	}
+	if err := back(); err != nil || !there() {
+		t.Fatalf("the place did not come back: %v", err)
+	}
+	same("afterwards")
+	if _, err := h.hide(); err != nil {
+		t.Fatal(err)
+	}
+	same("after the end of the process")
 }
 
 func newSystem(t *testing.T) *system {

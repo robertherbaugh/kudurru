@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -14,14 +16,15 @@ import (
 
 // Every library comes from the system folder (11.10, rule 4 of dev-docs/device-agent.md).
 var (
-	advapi32            = windows.NewLazySystemDLL("advapi32.dll")
-	procRegCreateKeyEx  = advapi32.NewProc("RegCreateKeyExW")
-	ntdll               = windows.NewLazySystemDLL("ntdll.dll")
-	procNtQueryKey      = ntdll.NewProc("NtQueryKey")
-	userenv             = windows.NewLazySystemDLL("userenv.dll")
-	procRefreshPolicyEx = userenv.NewProc("RefreshPolicyEx")
-	dnsapi              = windows.NewLazySystemDLL("dnsapi.dll")
-	procFlushResolver   = dnsapi.NewProc("DnsFlushResolverCache")
+	advapi32           = windows.NewLazySystemDLL("advapi32.dll")
+	procRegCreateKeyEx = advapi32.NewProc("RegCreateKeyExW")
+	procRegRenameKey   = advapi32.NewProc("RegRenameKey")
+	ntdll              = windows.NewLazySystemDLL("ntdll.dll")
+	procNtQueryKey     = ntdll.NewProc("NtQueryKey")
+	userenv            = windows.NewLazySystemDLL("userenv.dll")
+	procAnnouncePolicy = userenv.NewProc("GenerateGPNotification")
+	dnsapi             = windows.NewLazySystemDLL("dnsapi.dll")
+	procFlushResolver  = dnsapi.NewProc("DnsFlushResolverCache")
 )
 
 const (
@@ -30,6 +33,8 @@ const (
 	keyPolicies   = `SOFTWARE\Policies`
 	keyLocalRules = keyDNSClient + `\DnsPolicyConfig`
 	keyGroupRules = keyPolicies + `\Microsoft\Windows NT\DNSClient\DnsPolicyConfig`
+	// hidden ends the name of the place of the group policy while hide hides it.
+	hidden = " (Kudurru Agent)"
 
 	ruleComment = "Written by the Kudurru Agent and removed when it stops."
 )
@@ -42,7 +47,9 @@ type hive struct {
 }
 
 func machineHive() *hive {
-	return &hive{root: registry.LOCAL_MACHINE, paths: map[place]string{local: keyLocalRules, policy: keyGroupRules}, call: tellClient}
+	h := &hive{root: registry.LOCAL_MACHINE, paths: map[place]string{local: keyLocalRules, policy: keyGroupRules}}
+	h.call = client{read: readRules, announce: announcePolicy, away: h.hide, pause: func() { time.Sleep(readTime) }, flush: flush}.tell
+	return h
 }
 
 func missing(err error) bool {
@@ -50,7 +57,13 @@ func missing(err error) bool {
 }
 
 func (h *hive) read(at place) (rules, error) {
-	parent, err := registry.OpenKey(h.root, h.paths[at], registry.ENUMERATE_SUB_KEYS|registry.QUERY_VALUE|registry.WOW64_64KEY)
+	open := func() (registry.Key, error) {
+		return registry.OpenKey(h.root, h.paths[at], registry.ENUMERATE_SUB_KEYS|registry.QUERY_VALUE|registry.WOW64_64KEY)
+	}
+	parent, err := open()
+	if missing(err) && at == policy && h.rename(h.paths[at]+hidden, h.paths[at]) == nil {
+		parent, err = open() // a process that hid it was killed before it brought it back
+	}
 	if missing(err) {
 		return rules{}, nil
 	}
@@ -197,21 +210,64 @@ func (h *hive) removeEmpty(at place) error {
 
 func (h *hive) tell(at place) error { return h.call(at) }
 
-// tellClient makes the DNS client read the rules again and drop what it knows.
-func tellClient(at place) error {
-	return inform(func() error {
-		if at != policy {
-			return nil
-		}
-		const machine, force = 1, 1
-		if err := procRefreshPolicyEx.Find(); err != nil {
-			return err
-		}
-		if ok, _, err := procRefreshPolicyEx.Call(machine, force); ok == 0 {
-			return fmt.Errorf("the group policy cannot be read again: %w", err)
+// readTime is how long the DNS client gets to read the rules. It needs about 0.2 seconds.
+const readTime = time.Second
+
+// announcePolicy tells every program that waits for it that the group policy of the machine
+// has changed. Windows refuses that to everybody but the system account.
+func announcePolicy() error {
+	name, err := windows.UTF16PtrFromString(ruleTitle)
+	if err != nil {
+		return err
+	}
+	if err := procAnnouncePolicy.Find(); err != nil {
+		return err
+	}
+	const machine = 1
+	if code, _, _ := procAnnouncePolicy.Call(machine, uintptr(unsafe.Pointer(name)), 0); code != 0 { //nolint:gosec // G103: the arguments of the call
+		return windows.Errno(code)
+	}
+	return nil
+}
+
+// hide gives the place of the group policy another name until back.
+func (h *hive) hide() (back func() error, err error) {
+	at := h.paths[policy]
+	err = h.rename(at, at+hidden)
+	if missing(err) {
+		return func() error { return nil }, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the DNS client of Windows cannot be told that the group policy has changed: %w", err)
+	}
+	return func() error {
+		if err := h.rename(at+hidden, at); err != nil {
+			return fmt.Errorf("the rules of the group policy could not go back from %q to %q: %w", at+hidden, at, err)
 		}
 		return nil
-	}, readRules, flush)
+	}, nil
+}
+
+// rename gives a key another name in the same key.
+func (h *hive) rename(from, to string) error {
+	at := strings.LastIndexByte(from, '\\')
+	parent, err := registry.OpenKey(h.root, from[:at], registry.ALL_ACCESS|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	old, err := windows.UTF16PtrFromString(from[at+1:])
+	if err != nil {
+		return err
+	}
+	name, err := windows.UTF16PtrFromString(to[at+1:])
+	if err != nil {
+		return err
+	}
+	if code, _, _ := procRegRenameKey.Call(uintptr(parent), uintptr(unsafe.Pointer(old)), uintptr(unsafe.Pointer(name))); code != 0 { //nolint:gosec // G103: the arguments of the call
+		return windows.Errno(code)
+	}
+	return nil
 }
 
 // readRules sends the DNS client the message to read its settings again.

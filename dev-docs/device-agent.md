@@ -2090,6 +2090,16 @@ rules hold on every system, and each has a test (16.1, 16.2).
   Windows ignores the local table; the rule is then written there as well. A
   foreign rule for all names is never overwritten: finding
   `nrpt_foreign_catchall`, state `bypassed`.
+- The DNS client keeps the rules in its memory. It reads them again after the
+  message `PARAMCHANGE`, but not while the key of the Group Policy exists, even an
+  empty one: then only the notification that the Group Policy has changed counts
+  (`GenerateGPNotification`), and Windows takes that from the system account only.
+  Without it, a removed rule stays in use until the next restart and every name
+  goes to a program that does not run. The service sends it. `restore` and
+  `uninstall`, which an administrator runs, rename that key for one second and
+  send `PARAMCHANGE` meanwhile; the client then uses the rules of others from the
+  Group Policy again after its next change or a restart. `gpupdate /force` had no
+  effect. All this was seen on Windows Server 2025, and the system test proves it.
 - Windows Filtering Platform: permits for loopback port 53, so that a VPN's
   "block outside DNS" does not cut the stub off, and the blocks of strict mode.
   The exemption for the agent needs both its file and the LocalSystem account:
