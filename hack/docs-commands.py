@@ -7,8 +7,8 @@
 The generated references (docs-site/content/reference, `make docs-gen`) say
 what exists, and this program compares the pages with them:
 
-- each `kudurru` command, in a code block or in the text: the subcommand,
-  its flags, and the number of arguments;
+- each `kudurru` and `kudurru-agent` command, in a code block or in the text:
+  the subcommand, its flags, and the number of arguments;
 - `make` targets, and `--set` keys and YAML blocks of the Helm chart;
 - YAML blocks of kudurru.yaml (settings, and the fields of their list and map
   items) and of kudurru objects (CRD fields). A block with an unknown
@@ -53,13 +53,14 @@ class Command:
         self.path, self.flags, self.short, self.usage = path, {}, {}, ""
 
 
-def load_cli():
-    """The command tree from cli.md: {("cluster", "join"): Command}."""
-    text = (REF / "cli.md").read_text(encoding="utf-8")
+def load_cli(program, page):
+    """The command tree from the reference page of a program (cli.md,
+    agent-cli.md): {("cluster", "join"): Command}."""
+    text = (REF / page).read_text(encoding="utf-8")
     root = Command(())
     commands, current, block, aliases = {(): root}, root, None, {}
     for line in text.splitlines():
-        m = re.match(r"^#{2,6} (kudurru .+|Global flags)$", line)
+        m = re.match(rf"^#{{2,6}} ({program} .+|Global flags)$", line)
         if m and block is None:
             path = () if m.group(1) == "Global flags" else tuple(m.group(1).split()[1:])
             current = commands.setdefault(path, Command(path))
@@ -71,12 +72,11 @@ def load_cli():
             for a in re.findall(r"`([^`]+)`", line):
                 aliases[current.path[:-1] + (a,)] = current.path
             continue
-        if block == "text" and not current.usage and current.path and line.startswith("kudurru " + " ".join(current.path)):
+        if block == "text" and not current.usage and current.path and line.startswith(f"{program} " + " ".join(current.path)):
             current.usage = line
         f = re.match(r"^ {2,8}(?:-(\w), )?--([\w-]+)(\[=[^\]]*\])?(?: (\S+))?", line)
         if f and block is not None:
-            takes = f.group(3) is None
-            current.flags[f.group(2)] = takes
+            current.flags[f.group(2)] = f.group(4) is not None  # the flag takes a value
             if f.group(1):
                 current.short[f.group(1)] = f.group(2)
     root.flags.setdefault("help", False)
@@ -237,7 +237,7 @@ def git(*args):
 class Checker:
     def __init__(self):
         self.errors, self.count, self.others = [], 0, 0
-        self.commands, self.aliases = load_cli()
+        self.cli = {"kudurru": load_cli("kudurru", "cli.md"), "kudurru-agent": load_cli("kudurru-agent", "agent-cli.md")}
         self.settings, self.members = load_settings()
         self.values, self.values_text = load_values()
         self.crds = load_crds()
@@ -261,10 +261,11 @@ class Checker:
 
     # --- commands ---
 
-    def kudurru(self, words, inline):
-        """The first problem in the words after `kudurru`, or None."""
+    def program(self, name, words, inline):
+        """The first problem in the words after the program `name`, or None."""
+        commands, aliases = self.cli[name]
         path, rest = (), list(words)
-        flags, short = dict(self.commands[()].flags), dict(self.commands[()].short)
+        flags, short = dict(commands[()].flags), dict(commands[()].short)
         positional, i, ended = [], 0, False
         while i < len(rest):
             w = rest[i]
@@ -273,47 +274,47 @@ class Checker:
                 ended = True
                 continue
             if not ended and w.startswith("--"):
-                name, eq, _ = w[2:].partition("=")
-                if name not in flags:
-                    return f"`kudurru {' '.join(path)}` has no flag --{name}"
-                if flags[name] and not eq:
+                flag, eq, _ = w[2:].partition("=")
+                if flag not in flags:
+                    return f"`{name} {' '.join(path)}` has no flag --{flag}"
+                if flags[flag] and not eq:
                     if i >= len(rest) and not inline:
-                        return f"flag --{name} needs a value"
+                        return f"flag --{flag} needs a value"
                     i += 1
                 continue
             if not ended and re.match(r"^-\w", w):
-                name = short.get(w[1])
-                if name is None:
-                    return f"`kudurru {' '.join(path)}` has no flag -{w[1]}"
-                if flags[name] and len(w) == 2:
+                flag = short.get(w[1])
+                if flag is None:
+                    return f"`{name} {' '.join(path)}` has no flag -{w[1]}"
+                if flags[flag] and len(w) == 2:
                     i += 1
                 continue
             nxt = path + (w,)
-            nxt = self.aliases.get(nxt, nxt)
-            if not positional and nxt in self.commands:
+            nxt = aliases.get(nxt, nxt)
+            if not positional and nxt in commands:
                 path = nxt
-                flags.update(self.commands[path].flags)
-                short.update(self.commands[path].short)
+                flags.update(commands[path].flags)
+                short.update(commands[path].short)
                 continue
             positional.append(w)
         if path == ("help",):
             return None
-        command = self.commands[path]
-        has_children = any(len(p) == len(path) + 1 and p[: len(path)] == path for p in self.commands)
+        command = commands[path]
+        has_children = any(len(p) == len(path) + 1 and p[: len(path)] == path for p in commands)
         if positional and (not path or (has_children and not re.search(r"[<\[]|\||[A-Z]{2,}", command.usage.replace("[flags]", "")))):
             if positional[0] in ("...", "…"):
                 return None
-            return f"no command `kudurru {' '.join(path + (positional[0],))}`"
+            return f"no command `{name} {' '.join(path + (positional[0],))}`"
         if inline or not command.usage:
             return None
-        spec = command.usage.split(" ".join(("kudurru",) + path), 1)[1]
+        spec = command.usage.split(" ".join((name,) + path), 1)[1]
         spec = re.sub(r"\[flags\]", "", spec)
         spec = re.sub(r"\[[^\]]*--[^\]]*\]|--[\w-]+ \S+", "", spec).strip()
         if not spec and positional:
-            return f"`kudurru {' '.join(path)}` takes no argument: {positional[0]!r}"
+            return f"`{name} {' '.join(path)}` takes no argument: {positional[0]!r}"
         need = re.sub(r"\[[^\]]*\]", "", spec)
         if re.match(r"^<[^>|]+>", need) and "|" not in need and not positional:
-            return f"`kudurru {' '.join(path)}` needs an argument: {spec}"
+            return f"`{name} {' '.join(path)}` needs an argument: {spec}"
         return None
 
     def shell_words(self, line):
@@ -368,16 +369,21 @@ class Checker:
                     if i and words[0] == "kubectl" and before != "--":
                         continue
                     self.count += 1
-                    problem = self.kudurru(after, inline)
+                    problem = self.program("kudurru", after, inline)
                     if problem:
                         self.err(page, line, problem)
                     break
                 if words[0] in ("docker", "podman") and re.search(r"/kudurru:[\w.$<>{}-]+$", w) and "run" in words:
                     self.count += 1
-                    problem = self.kudurru(words[i + 1:], inline)
+                    problem = self.program("kudurru", words[i + 1:], inline)
                     if problem:
                         self.err(page, line, problem)
                     break
+            if re.search(r"(^|/)kudurru-agent$", words[0]):
+                self.count += 1
+                problem = self.program("kudurru-agent", words[1:], inline)
+                if problem:
+                    self.err(page, line, problem)
             if words[0] == "make":
                 self.count += 1
                 for w in words[1:]:
@@ -559,7 +565,7 @@ class Checker:
             elif lang in ("yaml", "yml"):
                 self.yaml_block(page, line, body)
         prose = FENCE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
-        for m in re.finditer(r"`((?:docker exec \S+ )?kudurru [a-z-][^`]*|make [a-z][^`]*)`", prose):
+        for m in re.finditer(r"`((?:docker exec \S+ )?kudurru [a-z-][^`]*|(?:sudo )?kudurru-agent [a-z-][^`]*|make [a-z][^`]*)`", prose):
             command = re.sub(r"<([^<>]*)>", lambda g: g.group(1).replace(" ", "-").replace("|", "-") or "x", m.group(1).replace("\n", " "))
             self.command_line(page, prose.count("\n", 0, m.start()) + 1, command.replace("\\|", "-"), inline=True)
         self.names(page, text)

@@ -53,6 +53,7 @@ const SECTION_GROUPS: Record<string, string> = {
   tsigKeys: 'Zone transfers',
   externalDNS: 'Integrations',
   log: 'Logging',
+  devices: 'Devices',
 };
 
 /** The order sections appear in: config.Groups of internal/config/schema.go; others follow alphabetically. */
@@ -71,6 +72,7 @@ export const GROUP_ORDER = [
   'Zone transfers',
   'Integrations',
   'Logging',
+  'Devices',
 ];
 
 /** "maxDBBytes" → "max DB bytes", "customIP" → "custom IP". */

@@ -294,6 +294,9 @@ type keyedSource struct {
 	hour   func(h *hourAcc, emit func(k, a, b int64))
 	// domainFacts uses the exact retained-fact domain/hour index.
 	domainFacts bool
+	// byDevice adds up the client rows of one enrolled device (deviceKeys)
+	// before anything is filtered, ordered or cut off.
+	byDevice bool
 }
 
 type keyedRow struct{ bk, k, a, b int64 }
@@ -349,7 +352,11 @@ func (r *Reader) keyed(ctx context.Context, tx *rtx, s *snapshot, src keyedSourc
 	if len(parts) == 0 {
 		return nil, 0, approximate(segs, s.now), nil
 	}
-	q := `SELECT bk, k, sum(a) AS a, sum(b) AS b FROM (` + strings.Join(parts, " UNION ALL ") + `) AS u GROUP BY bk, k` //nolint:gosec // identifiers and expressions are package constants; values are bound parameters
+	key, join := "k", ""
+	if src.byDevice {
+		key, join = "coalesce(dev.dk, u.k)", ` LEFT JOIN `+deviceKeys+` AS dev ON dev.id=u.k`
+	}
+	q := `SELECT bk, ` + key + ` AS k, sum(a) AS a, sum(b) AS b FROM (` + strings.Join(parts, " UNION ALL ") + `) AS u` + join + ` GROUP BY bk, ` + key //nolint:gosec // identifiers and expressions are package constants; values are bound parameters
 	if having != "" {
 		q += ` HAVING ` + having
 	}
@@ -417,6 +424,8 @@ func (p *pendingJSON) String() string {
 
 // Dimension sources.
 
+// clientSource counts dictionary rows: an address and name each.
+// clientsByDevice is the one that counts clients.
 func (r *Reader) clientSource(s *snapshot) keyedSource {
 	return keyedSource{
 		tiers: []tier{
@@ -431,6 +440,14 @@ func (r *Reader) clientSource(s *snapshot) keyedSource {
 			}
 		},
 	}
+}
+
+// clientsByDevice is clientSource with one key per enrolled device, the
+// canonical row id of deviceKeys.
+func (r *Reader) clientsByDevice(s *snapshot) keyedSource {
+	src := r.clientSource(s)
+	src.byDevice = true
+	return src
 }
 
 func (r *Reader) factTier() tier {

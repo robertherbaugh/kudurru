@@ -406,6 +406,8 @@ erDiagram
 | `IntegrationSourceHead` / `IntegrationSourceChunk` | cluster | internal | bounded original inbound source evidence and its complete version pointer |
 | `IntegrationNameAllocation` | cluster | internal | retained collision reservation bound to Integration and target zone UIDs |
 | `IntegrationEventCursor` | cluster | internal | how far one hook instance's event production has read the change feed (D379) |
+| `Device` | cluster | internal | one [managed device](devices.md): name, state, group, the digest of its credential (D432) |
+| `DeviceToken` | cluster | internal | the digest of one enrollment link, its uses and expiry (D432) |
 
 Inbound runtime carriers use private Secrets in Kubernetes and private objects in
 SQLite. Full backups and replication include them, with explicit zero-count kind
@@ -1063,6 +1065,10 @@ missing, orphaned or malformed rows refuse. The complete image requires
 `member-enrollment-v1`, independently of its schema version, so old peers cannot
 silently strip enrollment history. Private member keys remain node-local.
 
+Schema 10 adds the private kinds `Device` and `DeviceToken` and changes no table (D432).
+Its migration step is empty; the number rises so that a member that does not know the kinds
+refuses the image instead of serving without them.
+
 `enrollment/persistence` captures the original carried writer, complete owner
 digest and memory-only operator check under an original deadline of at most
 30 seconds. A capture is used once, including copies of its opaque handle.
@@ -1416,6 +1422,12 @@ node's own role) and `primary`. An operation that the table does not name is
 is classified, and an inventory test fails for any registered mutation without
 a line in the table. The OpenAPI document carries the class as
 `x-kudurru-follower`.
+
+The agent API of [managed devices](devices.md#who-writes) is outside of that table: a
+laptop has no choice of node, so a follower forwards `enroll`, `rotate` and `leave` itself, as
+the member command `devices.agent`, and waits for its own pull before it answers. The
+administration of devices is `primary`; `checkDeviceSetup`, `lookupDeviceActivation` and
+`putLicense` are `local`.
 
 A `primary` operation gets a route middleware that runs after authentication
 and the permission check and before the body is read. It asks the runtime for

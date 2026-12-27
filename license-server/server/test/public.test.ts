@@ -5,8 +5,8 @@
 // Retry-After, the silent per-email limit, 503 without mail or a signer,
 // the confirmation mail sent before the 202 (a failed mail deletes the
 // row), the atomic token consume (double confirm, expired link), the
-// outcome recorded (pending_review by default: the approvers are mailed;
-// issued with automatic approval), and the key mail's license.key (ASCII,
+// outcome recorded (issued with automatic approval, the default;
+// pending_review with approval required: the approvers are mailed), and the key mail's license.key (ASCII,
 // trailing newline, no BOM). Also the SMTP mailer against a tiny fake SMTP
 // server.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
@@ -21,26 +21,25 @@ import { mailOrUnavailable, parseSmtpUrl, smtpMailer } from '../mail/smtp';
 import { keyMail } from '../mail/templates';
 import { call, callJson, makeTestApp, type TestApp } from './call';
 import { describeDb, hasDb, useTestDb as fileDatabase } from './db';
-import { GOLDEN_VECTORS, testConfig } from './fixtures';
+import { GOLDEN_VECTORS, setSettings, testConfig } from './fixtures';
 
 const handlers = mergeHandlers(publicHandlers);
 // One fresh database for this file (useTestDb, renamed: it is not a React hook).
 const t = fileDatabase();
 let signing: SigningState;
 let app: TestApp;
-/** PERSONAL_AUTO_APPROVE=true: a confirmation issues the key. */
-let auto: TestApp;
-const AUTO = testConfig({ personal: { autoApprove: true } });
+/** Automatic approval: a confirmation issues the key. */
+const AUTO = { personalAutoApprove: true };
+/** Approval required: what every test starts with. */
+const REQUIRED = { personalAutoApprove: false };
 
 beforeAll(async () => {
   if (!hasDb) return;
   signing = await loadSigning(testConfig(), silentLogger);
   app = makeTestApp({ handlers, db: t.db, signing });
-  auto = makeTestApp({ handlers, db: t.db, signing, config: AUTO });
 });
 afterAll(async () => {
   await app?.close();
-  await auto?.close();
 });
 
 let n = 0;
@@ -61,6 +60,7 @@ function tokenFrom(text: string): string {
 describeDb('POST /api/v1/public/key-requests', () => {
   beforeEach(async () => {
     await t.db`delete from public_key_requests`;
+    await setSettings(t.db, REQUIRED);
     app.mailer.clear();
   });
 
@@ -208,9 +208,10 @@ describeDb('POST /api/v1/public/key-requests/verify', () => {
 
   beforeEach(async () => {
     await t.db`delete from public_key_requests`;
+    await setSettings(t.db, REQUIRED);
   });
 
-  test('confirm with approval required (the default): pending_review recorded with its request; the approvers are mailed; no key yet', async () => {
+  test('confirm with approval required: pending_review recorded with its request; the approvers are mailed; no key yet', async () => {
     const email = addr('waits');
     const token = await submit(email);
     app.mailer.clear();
@@ -229,8 +230,9 @@ describeDb('POST /api/v1/public/key-requests/verify', () => {
   test('automatic approval: outcome issued, the key mailed (ASCII license.key, trailing newline, no BOM), the outcome recorded; never the key in the answer', async () => {
     const email = addr('verify');
     const token = await submit(email);
-    auto.mailer.clear();
-    const res = await call(auto, 'publicKeyRequestVerify', { body: { token } });
+    app.mailer.clear();
+    await setSettings(t.db, AUTO);
+    const res = await call(app, 'publicKeyRequestVerify', { body: { token } });
     const text = await res.text();
     expect(res.status).toBe(200);
     expect(JSON.parse(text)).toEqual({ outcome: 'issued' });
@@ -238,7 +240,7 @@ describeDb('POST /api/v1/public/key-requests/verify', () => {
     const row = (await rows(email))[0]!;
     expect(row.verified_at).not.toBeNull();
     expect(row.outcome).toBe('issued');
-    const mail = auto.mailer.to(email)[0]!;
+    const mail = app.mailer.to(email)[0]!;
     const attachment = mail.attachments![0]!;
     const content = attachment.content as string;
     expect(content.charCodeAt(0)).not.toBe(0xfeff);
@@ -263,7 +265,8 @@ describeDb('POST /api/v1/public/key-requests/verify', () => {
   test('two confirms at once: exactly one runs the personal flow', async () => {
     const email = addr('race');
     const token = await submit(email);
-    const results = await Promise.all([0, 1, 2].map(() => call(auto, 'publicKeyRequestVerify', { body: { token } })));
+    await setSettings(t.db, AUTO);
+    const results = await Promise.all([0, 1, 2].map(() => call(app, 'publicKeyRequestVerify', { body: { token } })));
     expect(results.map((r) => r.status).sort()).toEqual([200, 400, 400]);
     expect(await t.db`select 1 from licenses l join customer_members m on m.customer_id = l.customer_id where m.email = ${email}`).toHaveLength(1);
   });
@@ -280,14 +283,15 @@ describeDb('POST /api/v1/public/key-requests/verify', () => {
   test('automatic approval: a confirm that cannot sign keeps the link usable (the consume rolls back)', async () => {
     const email = addr('later');
     const token = await submit(email);
-    const noKey = makeTestApp({ handlers, db: t.db, signing: signingUnavailable('no signing key is configured'), config: AUTO });
+    await setSettings(t.db, AUTO);
+    const noKey = makeTestApp({ handlers, db: t.db, signing: signingUnavailable('no signing key is configured') });
     try {
       expect((await call(noKey, 'publicKeyRequestVerify', { body: { token } })).status).toBe(503);
     } finally {
       await noKey.close();
     }
     expect((await rows(email))[0]!.verified_at).toBeNull();
-    expect((await callJson(auto, 'publicKeyRequestVerify', { body: { token } })).body).toEqual({ outcome: 'issued' });
+    expect((await callJson(app, 'publicKeyRequestVerify', { body: { token } })).body).toEqual({ outcome: 'issued' });
   });
 });
 
@@ -374,7 +378,7 @@ describe('SMTP mailer', () => {
       const msg = keyMail({
         to: 'hank@example.org',
         kind: 'issued',
-        license: { id: 'lic_AAAAAAAAAAAA', licensee: 'Homelab Hank', plan: 'personal', nodes: 3, features: null, expiresOn: '2027-10-12' },
+        license: { id: 'lic_AAAAAAAAAAAA', licensee: 'Homelab Hank', plan: 'personal', nodes: 3, devices: null, features: null, expiresOn: '2027-10-12' },
         token,
         publicUrl: 'http://localhost:8790',
       });

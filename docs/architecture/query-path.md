@@ -23,6 +23,9 @@ kudurru accepts plain DNS (UDP and TCP), DNS over TLS, DNS over HTTPS, DNS
 over HTTP/3 and DNS over QUIC. All of them use the same stages. A query has
 5 seconds to complete.
 
+A [managed device](devices.md) uses DNS over HTTPS with a credential. The port
+for devices, 8443, accepts only queries with a credential.
+
 Two checks occur before the first stage:
 
 - **Client address.** A dnsdist edge sends the address of the client in a
@@ -36,8 +39,8 @@ Two checks occur before the first stage:
 | Order | Stage | What it does | Possible status |
 |---|---|---|---|
 | 1 | Entry checks | Applies the UDP rate limit. Refuses incorrect messages and the type `ANY`. Answers the health name. | `blocked_rate_limit`, `dropped`, `refused_acl`, `special_domain` |
-| 2 | Identity | Finds the client groups and the policy. It does not answer. | none |
-| 3 | Global controls | Refuses clients outside the permitted networks, and query types that you block. | `refused_acl`, `dropped` |
+| 2 | Identity | Checks the credential of a managed device. Finds the client groups and the policy. It does not answer. | none |
+| 3 | Global controls | Refuses clients outside the permitted networks, devices with an incorrect credential, and query types that you block. | `refused_acl`, `dropped` |
 | 4 | Local zones | Answers from your zones and from DHCP leases. | `authoritative`, `local_record`, `refused_acl`, `servfail_unsynced` |
 | 5 | Blocking | Compares the name with the lists of the policy. Applies safe search and RPZ feeds. | `blocked_...`, `local_record` |
 | 6 | Rewrites | Applies the rewrites of the policy and DNS64. | `local_record` |
@@ -76,7 +79,8 @@ forge the address of a UDP packet.
 Above the limit, kudurru answers half of the queries with an empty, truncated
 reply. A real client then asks again over TCP, which has no limit. kudurru
 drops the other half. Loopback clients have no limit. You can also exempt
-networks and client groups.
+networks and client groups. A managed device has its own limit instead.
+
 [Client and query limits](../deploy/dns-controls.md) tells you how to change
 the global controls.
 

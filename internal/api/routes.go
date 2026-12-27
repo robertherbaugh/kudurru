@@ -101,6 +101,8 @@ func scopeDoc(p perm) string {
 		return "zone"
 	case p.scopable:
 		return "cluster or per object"
+	case p.anyScope:
+		return "any scope"
 	}
 	return "cluster"
 }
@@ -134,6 +136,7 @@ func (s *Server) registerRoutes() {
 	s.registerBlockPage()
 	s.registerUnblock()
 	s.registerNodes()
+	s.registerDevices()
 	s.registerLicense()
 	s.registerDoctor()
 	s.registerAudit()

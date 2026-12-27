@@ -17,6 +17,14 @@ func TestManagerCaptureAcquisitionIdlePollingRenewalAndRestore(t *testing.T) {
 	stop := startRuntime(t, fx.m)
 	first := awaitStatus(t, fx, func(s Status) bool { return s.Available })
 	c := fx.m.Capture()
+	// A new status is visible a moment before its broadcast. The gate is free after both.
+	broadcast := func() {
+		t.Helper()
+		if err := fx.m.WithCurrent(t.Context(), fx.m.Capture(), func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	broadcast()
 	a, b := fx.m.Changes(), fx.m.Changes()
 	for range 20 {
 		fx.m.Wake()
@@ -37,6 +45,7 @@ func TestManagerCaptureAcquisitionIdlePollingRenewalAndRestore(t *testing.T) {
 	if c.Current() || c.Snapshot().Lookup(SourceIdentity(fx.list, 0)).AvailableAt(first.ExpiresAt) {
 		t.Fatal("renewal changed held feed lifetime")
 	}
+	broadcast()
 	for _, ch := range []<-chan struct{}{a, b} {
 		select {
 		case <-ch:

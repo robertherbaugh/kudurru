@@ -21,7 +21,7 @@ import { requestHandlers } from './requests';
 import { systemHandlers } from './system';
 import { userHandlers } from './users';
 
-/** The licensing domain (catalog, me*, customers*, members*, licenses*, requests*, business requests, Order Forms, blocked emails, the public form, the approval link) and the admin pages (users*, audit, system). */
+/** The licensing domain (catalog, me*, customers*, members*, licenses*, requests*, business requests, Order Forms, blocked emails, the public form, the approval link) and the admin pages (users*, audit, system, settings). */
 export const domainHandlers: PartialHandlerMap = mergeHandlers(
   catalogHandlers,
   meHandlers,

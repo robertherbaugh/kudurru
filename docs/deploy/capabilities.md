@@ -29,6 +29,9 @@ A key such as `read_only` is the answer that you get. See [Refusal keys](#refusa
 | Change cluster settings through the API | Yes | `read_only` | To primary | Only upstreams that you [moved to the dashboard](../guide/dashboard/upstreams.md#upstreams-on-kubernetes). Others: [`managed_by`](../guide/command-line.md), use the Helm values |
 | Change node settings through the API | Yes, if the file or environment does not set them | As standalone | `primary_required` | `read_only`: use the Helm values |
 | Move upstreams between Helm and the dashboard | `unavailable` | `unavailable` | `unavailable` | Yes |
+| Links, approval and changes of [managed devices](devices.md) | Yes | `read_only`: [copy device files](devices.md#static-nodes) | `primary_required` | Yes |
+| A laptop enrolls, gets a new credential or leaves | Yes | No | To primary | Yes |
+| Store a license key in the dashboard or through the API | Yes, for this node only | `not_implemented`: use the variable or the file | Yes, for this node only | `not_implemented`: use `license.existingSecret` |
 | [Integrations](integrations.md) | Yes | View only | Commands: `primary_required` | Cloudflare and UniFi inventory (preview) |
 | `kudurru cluster` commands for members | Yes | `unavailable` or `read_only` | Promotion only | `unavailable` |
 
@@ -85,9 +88,10 @@ The status is 503, unless the table shows a different one. The same request give
 | <a id="read_only"></a>`read_only` | The node is static, or (status 501) it cannot store node settings. | Edit the files on each node, or change the Helm values. |
 | <a id="host_locked"></a>`host_locked` (409) | The file of the node has this setting. | Change it in the file, or remove it there. |
 | <a id="env_locked"></a>`env_locked` (409) | An environment variable has this setting. | Change or remove the variable. |
+| <a id="license_source_locked"></a>`license_source_locked` (409) | The node reads its license key from an option, a variable or a different file. | Change the key there. The message names the source. |
 | <a id="primary_required"></a>`primary_required` | The node is a follower and does not send this change on. Nothing changed. | Send the request to the primary. The message names it. |
 | <a id="unavailable"></a>`unavailable` | The function is off, is not in this deployment, or cannot run now. | Read the message and the hint. If it says that nothing was applied, read the current state and send the request again. |
-| <a id="not_implemented"></a>`not_implemented` (501) | The integration does not have this command, or the node runs without this part. | Use a command from the list of actions of the integration. |
+| <a id="not_implemented"></a>`not_implemented` (501) | The integration does not have this command, the node cannot store a license key, or the node runs without this part. | Use a command from the list of actions of the integration. For a license key, use the source in the hint. |
 
 ### The result is not known
 

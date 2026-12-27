@@ -11,7 +11,7 @@ For a guided first installation with screenshots, use [First steps](../guide/fir
 mkdir -p kudurru/secrets && cd kudurru
 openssl rand -base64 32 > secrets/encryption_key
 openssl rand -base64 18 > secrets/admin_password
-docker run -d --name kudurru --restart unless-stopped \
+docker run -d --name kudurru --hostname dns1 --restart unless-stopped \
   -p 53:53/udp -p 53:53/tcp -p 8080:8080 \
   -v kudurru-data:/var/lib/kudurru \
   -v "$PWD/secrets:/run/secrets:ro" \
@@ -20,7 +20,8 @@ docker run -d --name kudurru --restart unless-stopped \
   ghcr.io/robertherbaugh/kudurru:0.2.0 serve
 ```
 
-The image has no default command. Without `serve`, the container prints the help and starts again in a loop.
+- `--hostname` gives the node its name. Without it, the name is the ID of the container and changes with each new container.
+- The image has no default command. Without `serve`, the container prints the help and starts again in a loop.
 
 Check the result:
 
@@ -46,6 +47,10 @@ docker compose up -d
 ```
 
 To use a license key, set `KUDURRU_LICENSE_KEY` in the environment of `docker compose`.
+To give the node a name, set `KUDURRU_NODE__NAME: dns1` in `environment` of the service `kudurru`.
+
+[Managed devices](devices.md#docker-compose-and-linux-packages) also need TCP port 8443.
+Its line in the Compose files starts with `#`, because the container cannot start when a different program uses the port.
 
 ## Configuration
 
@@ -85,9 +90,9 @@ If you use `--cap-drop ALL`, add `--cap-add NET_BIND_SERVICE`. Otherwise the con
 
 ## Persistence and backups
 
-The volume `kudurru-data` holds all data: the objects, users, tokens, audit log, query log and block lists.
+The volume `kudurru-data` holds all data: the objects, users, tokens, managed devices, audit log, query log and block lists.
 Compose adds the project name, and the volume is then `kudurru_kudurru-data`.
-Keep the encryption key with the backup, but not in the same place.
+Keep the encryption key with the backup, but not in the same place. Laptops with the agent need [both](devices-maintenance.md#back-up-and-restore) to recognize a restored server.
 
 - [Back up and restore](../guide/maintenance.md)
 - [Put the query log on separate storage](sqlite-storage.md)

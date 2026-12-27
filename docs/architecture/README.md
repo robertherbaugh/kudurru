@@ -28,6 +28,7 @@ To do a task, use the [guides](../guide/README.md). For the terms, read [how kud
 | Which server answers a forwarded query? | [Upstreams and the cache](upstreams-and-cache.md) |
 | How does kudurru answer for its own names? | [Zones and transfers](zones.md) |
 | How do devices get an address? | [DHCPv4 and leases](dhcp.md) |
+| How does a laptop keep its policy away from home? | [Managed devices](devices.md) |
 | How does a change become active? | [Configuration and the store](configuration-and-store.md) |
 | What happens when a part fails? | [Deployment shapes](deployment.md) |
 | Who can do what? | [Access](access.md) |
@@ -47,6 +48,7 @@ These pages describe only what the program does now. This table shows the limits
 | Zones | Primary, forward, secondary and stub zones, NOTIFY, dynamic updates. On Kubernetes also external zones | DNSSEC signatures for your own zones, and catalog zones |
 | Zone transfer to other servers | Full transfer | Incremental transfer. An IXFR request gets the full zone |
 | DHCP | DHCPv4 on Linux | DHCPv6 |
+| The agent for managed devices | Linux with systemd. Windows and macOS as a preview | An agent for phones |
 | Integrations on Kubernetes | Cloudflare publication, UniFi clients and groups | Webhooks, UniFi records and writes to UniFi |
 | Accounts on Kubernetes | Password sign-in, OIDC, API tokens, RoleBinding objects | Authenticator codes and account changes through the API |
 

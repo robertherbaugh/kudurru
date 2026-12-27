@@ -89,6 +89,12 @@ kudurru applies a change in `objects.d/` without a restart. Three things are dif
 
 A refused change answers [`read_only`](capabilities.md#read_only).
 
+## Laptops with the agent
+
+[Managed devices](devices.md) use port 8443 of each host, not the VIP and not dnsdist.
+The containers use the network of the host, so you do not publish the port.
+Give the settings and the device files to all three hosts, as [Static nodes](devices.md#static-nodes) shows.
+
 ## See the data of all nodes
 
 Each node keeps its own audit log and query log.

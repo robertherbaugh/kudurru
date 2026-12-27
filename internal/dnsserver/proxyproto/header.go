@@ -88,6 +88,12 @@ const (
 	// TLVTypeClientID carries a normalized original client policy selector.
 	// It is accepted only after peer+shared-secret authentication.
 	TLVTypeClientID uint8 = 0xE1
+	// TLVTypeDevice carries a device credential in its header form, the 60 bytes
+	// that the device sent (dev-docs/device-agent.md 5.13;
+	// ee/edge.ProxyTLVDevice). Like TLVTypeClientID it is accepted only together
+	// with TLVTypeSecret. A second one, or one that is no header credential, makes
+	// the whole header malformed. It wins over TLVTypeClientID.
+	TLVTypeDevice uint8 = 0xE2
 )
 
 // Parse errors. Every error Parse returns wraps exactly one of them.

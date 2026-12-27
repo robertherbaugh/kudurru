@@ -10,13 +10,14 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/robertherbaugh/kudurru/internal/deviceproto"
 	"github.com/robertherbaugh/kudurru/internal/nodehealth"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
 )
 
 // HealthName is answered locally with TXT "<node-id> <serial-epoch>" and is
-// used by dnsdist health checks, keepalived and the liveness self-query. It
-// is never logged.
+// used by dnsdist health checks, keepalived and the liveness self-query. A
+// verified device gets the third word "device". It is never logged.
 const HealthName = "health.kudurru.internal."
 
 // Stage implements pipeline.Stage.
@@ -34,6 +35,14 @@ type Stage struct {
 	// policy and inventory owners. Nil grants no group exemption. The callback
 	// must retain that identification for the normal identify stage.
 	GroupExempt func(*pipeline.Request) (bool, error)
+	// Device reports whether the credential of a request with Client.Device is
+	// valid (identify.Stage.DeviceVerified). For false the stage answers none of its
+	// built-in names itself and passes the request on, so that the control stage
+	// refuses it and a scanner with an invented credential learns no server version;
+	// for true the health text gets the word deviceproto.HealthDevice
+	// (dev-docs/device-agent.md 5.7 and 6.3). nil counts every credential as not
+	// valid.
+	Device func(*pipeline.Request) (verified bool, err error)
 	// Lameduck reports whether the node is draining (D51): the health name
 	// then answers SERVFAIL, so dnsdist's must-resolve health check takes
 	// the node out of every backend pool while it still serves the queries
@@ -44,8 +53,12 @@ type Stage struct {
 // Name implements pipeline.Stage.
 func (s *Stage) Name() string { return "ingress" }
 
+// requestExempt also exempts every query with a device credential: it came over
+// HTTPS to this node or to a dnsdist edge, which forwards it over UDP, so its
+// address is not spoofed, and the control stage has limits of its own for it
+// (internal/devicegate). Two devices behind one address do not share a limit.
 func (l *RateLimiter) requestExempt(req *pipeline.Request) bool {
-	if req.Client.Proto != pipeline.ProtoUDP || l.Exempt(req.Client.Addr.Addr()) {
+	if req.Client.Device != nil || req.Client.Proto != pipeline.ProtoUDP || l.Exempt(req.Client.Addr.Addr()) {
 		return true
 	}
 	m := req.Msg
@@ -53,8 +66,8 @@ func (l *RateLimiter) requestExempt(req *pipeline.Request) bool {
 }
 
 // Check returns the limiter's verdict for req: UDP queries only, never for
-// exempt clients (loopback, ratelimit.exempt) or the health name. The
-// client is req.Client.Addr, the PROXYv2-attributed address when dnsdist
+// exempt clients (loopback, ratelimit.exempt), the health name or a query
+// with a device credential. The client is req.Client.Addr, the PROXYv2-attributed address when dnsdist
 // forwarded the query.
 func (l *RateLimiter) Check(req *pipeline.Request) Verdict {
 	if l.requestExempt(req) {
@@ -93,6 +106,20 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 			// A nil message asks the udp listener to send nothing
 			// (dnsserver.Handler).
 			return &pipeline.Response{Status: pipeline.StatusBlockedRateLimit}, nil
+		}
+	}
+	device := false
+	if req.Client.Device != nil {
+		if s.Device != nil {
+			var err error
+			if device, err = s.Device(req); err != nil {
+				return nil, err
+			}
+		}
+		if !device {
+			// Before any answer of this stage: the control stage refuses it with
+			// the reason, whatever was asked.
+			return next(req)
 		}
 	}
 	m := req.Msg
@@ -145,7 +172,12 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 		if s.Epoch != nil {
 			epoch = s.Epoch()
 		}
-		return s.txt(req, q, fmt.Sprintf("%s %d", s.NodeID, epoch)), nil
+		text := fmt.Sprintf("%s %d", s.NodeID, epoch)
+		if device {
+			// The agent's proof that this node looked at its credential (5.7).
+			text += " " + deviceproto.HealthDevice
+		}
+		return s.txt(req, q, text), nil
 	}
 	return next(req)
 }

@@ -58,8 +58,10 @@ func (r YAMLRenderer) render(in *edge.Topology, initialDown map[string]bool) ([]
 	if t.ManagedCacheBypass {
 		lua += "\n" + luaManagedCacheBypass + "\n"
 	}
-	if v := luaClientID(t); v != "" {
-		lua += "\n" + v
+	for _, v := range []string{luaClientID(t), luaDevices(t)} {
+		if v != "" {
+			lua += "\n" + v
+		}
 	}
 	return []File{{Name: r.Main(), Data: buf.Bytes()}, {Name: "dnsdist.lua", Data: []byte(lua)}}, nil
 }
@@ -131,8 +133,11 @@ type yCert struct {
 
 type yDoH struct {
 	Paths []string `yaml:"paths"`
-	// ExactPathMatching false lets /<path>/<id> reach the client-ID rule.
+	// ExactPathMatching false lets /<path>/<id> reach the client-ID and device rules.
 	ExactPathMatching *bool `yaml:"exact_path_matching,omitempty"`
+	// KeepIncomingHeaders lets the device rule read the Authorization header. A DoH3
+	// frontend does not know the option and always keeps them.
+	KeepIncomingHeaders bool `yaml:"keep_incoming_headers,omitempty"`
 }
 
 type yPacketCache struct {
@@ -192,6 +197,7 @@ type ySelector struct {
 	Netmasks  []string    `yaml:"netmasks,omitempty"`
 	Selectors []ySelector `yaml:"selectors,omitempty"`
 	Selector  *ySelector  `yaml:"selector,omitempty"`
+	Tag       string      `yaml:"tag,omitempty"`
 }
 
 type yAction struct {
@@ -227,7 +233,11 @@ func yamlDnstap(cfg *yConfig, t *edge.Topology) {
 	cfg.RemoteLogging = &yRemoteLogging{DnstapLoggers: []yDnstapLogger{{Name: edge.DnstapLogger, Transport: transport, Address: address}}}
 	action := yAction{Type: "DnstapLog", Identity: d.Identity, LoggerName: edge.DnstapLogger}
 	cfg.CacheHitRules = []yRule{{Name: ruleDnstapCacheHit, UUID: ruleUUID(ruleDnstapCacheHit), Selector: ySelector{Type: "All"}, Action: action}}
-	cfg.SelfAnsweredRules = []yRule{{Name: ruleDnstapSelfAnswered, UUID: ruleUUID(ruleDnstapSelfAnswered), Selector: ySelector{Type: "All"}, Action: action}}
+	answered := ySelector{Type: "All"}
+	if t.Devices.Enabled() {
+		answered = ySelector{Type: "Not", Selector: &ySelector{Type: "Tag", Tag: tagDevice}}
+	}
+	cfg.SelfAnsweredRules = []yRule{{Name: ruleDnstapSelfAnswered, UUID: ruleUUID(ruleDnstapSelfAnswered), Selector: answered, Action: action}}
 }
 
 type yDynamicGroup struct {
@@ -289,9 +299,10 @@ func buildYAML(t *edge.Topology) yConfig {
 		}
 		if b.Protocol == edge.DoH || b.Protocol == edge.DoH3 {
 			yb.DoH = &yDoH{Paths: b.DoHPaths}
-			if b.Protocol == edge.DoH && t.ClientIDs.Paths {
+			if b.Protocol == edge.DoH && (t.ClientIDs.Paths || t.Devices.Enabled()) {
 				yb.DoH.ExactPathMatching = new(false)
 			}
+			yb.DoH.KeepIncomingHeaders = b.Protocol == edge.DoH && t.Devices.Enabled()
 		}
 		cfg.Binds = append(cfg.Binds, yb)
 	}
@@ -354,7 +365,14 @@ func yamlRules(t *edge.Topology) []yRule {
 			{Type: "Not", Selector: &ySelector{Type: "NetmaskGroup", Netmasks: t.Rules.TransferSources}},
 		}}
 	}
-	rules := []yRule{{Name: ruleRefuseTransfers, UUID: ruleUUID(ruleRefuseTransfers), Selector: refuse, Action: yAction{Type: "RCode", RCode: "Refused"}}}
+	var rules []yRule
+	if t.Devices.Enabled() {
+		rules = append(rules, yRule{
+			Name: ruleDevice, UUID: ruleUUID(ruleDevice), Selector: ySelector{Type: "All"},
+			Action: yAction{Type: "Lua", FunctionName: luaDeviceFunction},
+		})
+	}
+	rules = append(rules, yRule{Name: ruleRefuseTransfers, UUID: ruleUUID(ruleRefuseTransfers), Selector: refuse, Action: yAction{Type: "RCode", RCode: "Refused"}})
 	if t.ProxyProtocolSecret != "" {
 		pt := edge.ProxyTLVSecret
 		rules = append(rules, yRule{

@@ -7,7 +7,7 @@ and who owns a setting.
 
 | Kind | Examples | Where it is | Who has it |
 |---|---|---|---|
-| Objects | Zones, records, block lists, client groups, policies, users, tokens | The store | All nodes that use the store |
+| Objects | Zones, records, block lists, client groups, policies, users, tokens, managed devices | The store | All nodes that use the store |
 | Settings | Upstreams, cache, blocking defaults, listeners | The configuration file, the environment and the store | Cluster settings: all nodes. Node settings: one node |
 | Runtime data | Query log, cache, downloaded lists | Files on the node | One node |
 
@@ -17,7 +17,7 @@ and who owns a setting.
 |---|---|---|
 | Used by | Docker, Linux packages, static twins, clusters with a primary | The Helm chart in its default mode, and Kustomize |
 | Objects | In the file `state.db` | Custom resources |
-| Users and tokens | In the file `state.db` | Secrets |
+| Users, tokens and [managed devices](devices.md) | In the file `state.db` | Secrets |
 | Leader | The node that can write | The holder of a Kubernetes Lease |
 
 Both stores use the same schema. Thus Docker and Kubernetes accept the same YAML, and refuse the same errors.

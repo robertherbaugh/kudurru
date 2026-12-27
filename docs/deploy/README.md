@@ -18,6 +18,8 @@ A free personal key covers up to 3 nodes for eligible use ([license key](../guid
 
 DNS answers never depend on the license, the dashboard or a central database.
 
+With each deployment, laptops can use your server on other networks too. See [Turn on managed devices](devices.md).
+
 ## Before you go live
 
 1. Compare [what works where](capabilities.md) for your deployment.

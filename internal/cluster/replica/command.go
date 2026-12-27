@@ -23,6 +23,16 @@ const SubjectTSIGKey auth.PrincipalKind = "TSIGKey"
 // CredentialTSIG is the credential kind of a SubjectTSIGKey subject.
 const CredentialTSIG = "tsig"
 
+// SubjectDevice is the subject kind of a managed device whose request to the agent API a
+// follower forwards (dev-docs/device-agent.md 8.5). Its ID is that of the device
+// credential, the enrollment token or the new device. Like SubjectTSIGKey it carries no
+// API credential, is valid only in a version-1 command and grants nothing by itself: the
+// primary checks the digest in the payload against its own store.
+const SubjectDevice auth.PrincipalKind = "Device"
+
+// CredentialDevice is the credential kind of a SubjectDevice subject.
+const CredentialDevice = "device"
+
 // SubjectRef carries identity/credential references, never peer-selected rights.
 // The primary owner must verify current credential validity and reload grants.
 // Version 2 derives CredentialID from Credential.Reference: API token ID or an
@@ -77,6 +87,10 @@ type Outcome struct {
 	Body   json.RawMessage `json:"body"`
 	// Sensitive is an owner assertion, intentionally absent from the wire.
 	Sensitive bool `json:"-"`
+	// Unchanged is an owner assertion that the domain wrote nothing at all. The result is
+	// then not retained, so the transaction completes without a change of the state. It is
+	// for a domain whose commands give the same answer when they are repeated.
+	Unchanged bool `json:"-"`
 }
 
 // DedupRecord persists the immutable fingerprint, expiry and owner-sealed result.
@@ -187,17 +201,20 @@ func (c Command) validate(now time.Time, maxLifetime time.Duration) error {
 	// A TSIG key subject names the key that signed a forwarded RFC 2136
 	// UPDATE (D381). It has no API credential, so it exists only in version 1;
 	// the receiving domain checks the key against its own current keyring.
+	// A device subject is the same for a request of a managed device.
 	tsig := c.Subject.Kind == SubjectTSIGKey || c.Subject.CredentialKind == CredentialTSIG
+	device := c.Subject.Kind == SubjectDevice || c.Subject.CredentialKind == CredentialDevice
 	switch {
-	case tsig && (c.Version != 1 || c.Subject.Kind != SubjectTSIGKey || c.Subject.CredentialKind != CredentialTSIG):
+	case tsig && (c.Version != 1 || c.Subject.Kind != SubjectTSIGKey || c.Subject.CredentialKind != CredentialTSIG),
+		device && (c.Version != 1 || c.Subject.Kind != SubjectDevice || c.Subject.CredentialKind != CredentialDevice):
 		return ErrProtocol
-	case tsig:
+	case tsig, device:
 	case c.Subject.Kind == auth.KindUser, c.Subject.Kind == auth.KindServiceAccount, c.Subject.Kind == auth.KindKubernetesServiceAccount:
 	default:
 		return ErrForbidden
 	}
 	switch c.Subject.CredentialKind {
-	case "session", "api-token", "oidc", "kubernetes", CredentialTSIG:
+	case "session", "api-token", "oidc", "kubernetes", CredentialTSIG, CredentialDevice:
 	default:
 		return ErrProtocol
 	}
@@ -328,6 +345,9 @@ func (s *CommandService) Execute(ctx context.Context, c Command) (Outcome, error
 		}
 		if err := out.validate(limit); err != nil {
 			return err
+		}
+		if out.Unchanged {
+			return nil
 		}
 		encoded, err := codec.Seal(authorized, out)
 		if err != nil {

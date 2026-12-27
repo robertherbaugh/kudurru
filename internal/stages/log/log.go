@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,8 +95,13 @@ func (o *Observer) Observe(req *pipeline.Request, resp *pipeline.Response, err e
 		}
 	}
 
-	// The health name is probed every second by dnsdist and keepalived and
-	// is never logged.
+	// A query with a device credential that was refused is counted above and
+	// not logged: an open port would fill the log with strangers
+	// (dev-docs/device-agent.md 9.2).
+	device := req.Client.Device
+	if device != nil && !device.Verified() {
+		return
+	}
 	// Synthetic requests (the API's built-in dig) are not client traffic.
 	collector := o.Collector
 	if o.Capture != nil {
@@ -107,6 +113,8 @@ func (o *Observer) Observe(req *pipeline.Request, resp *pipeline.Response, err e
 	} else if req.Serving != nil {
 		return
 	}
+	// The health name is probed every second by dnsdist and keepalived and
+	// is never logged.
 	if collector == nil || req.Client.Synthetic || nodehealth.IsName(q.Name) {
 		return
 	}
@@ -129,6 +137,16 @@ func (o *Observer) Observe(req *pipeline.Request, resp *pipeline.Response, err e
 		Answers:    answers,
 	}
 	ev.ClientName = req.Client.ClientID
+	// A device is logged by its name. Without devices.recordAddress nothing of
+	// the event says where it was: neither its address nor a client subnet it
+	// sent, in the raw messages included.
+	address := device.AddressRecorded()
+	if device != nil {
+		ev.ClientName = device.Identity.LogName
+		if !address {
+			ev.Client, ev.ClientPort = netip.IPv4Unspecified(), 0
+		}
+	}
 	if len(req.Client.GroupIDs) > 0 {
 		ev.ClientGroup = req.Client.GroupIDs[0]
 	}
@@ -147,7 +165,7 @@ func (o *Observer) Observe(req *pipeline.Request, resp *pipeline.Response, err e
 		if opt := req.Msg.IsEdns0(); opt != nil {
 			ev.Flags.DO = opt.Do()
 			for _, o := range opt.Option {
-				if sn, ok := o.(*dns.EDNS0_SUBNET); ok {
+				if sn, ok := o.(*dns.EDNS0_SUBNET); ok && address {
 					if a, ok := netip.AddrFromSlice(sn.Address); ok {
 						if p, err := a.Unmap().Prefix(int(sn.SourceNetmask)); err == nil {
 							ev.ECS = p
@@ -196,7 +214,7 @@ func (o *Observer) Observe(req *pipeline.Request, resp *pipeline.Response, err e
 	// An excluded event is still enqueued: see querylog.Event.Excluded.
 	ev.Excluded = o.excluded(req, collector)
 	if retainer, ok := collector.(querylog.WireRetainer); ok && !ev.Excluded && retainer.RetainsWire() {
-		ev.Wire = captureWire(req, resp)
+		ev.Wire = captureWire(req, resp, address)
 	}
 	collector.Enqueue(ev)
 }
@@ -204,16 +222,33 @@ func (o *Observer) Observe(req *pipeline.Request, resp *pipeline.Response, err e
 // captureWire packs the query and the response for a raw sink (D372). It
 // runs only while the route feeds one, so the default path packs nothing.
 // The response is the one the pipeline produced; the transport may still
-// truncate or pad what it sends.
-func captureWire(req *pipeline.Request, resp *pipeline.Response) *querylog.Wire {
-	w := &querylog.Wire{ClientPort: req.Client.Addr.Port()}
+// truncate or pad what it sends. Without address the port and the client
+// subnet options are left out.
+func captureWire(req *pipeline.Request, resp *pipeline.Response, address bool) *querylog.Wire {
+	w := &querylog.Wire{}
+	pack := func(m *dns.Msg) []byte { return packWire(withoutSubnet(m)) }
+	if address {
+		w.ClientPort, pack = req.Client.Addr.Port(), packWire
+	}
 	if req.Msg != nil {
-		w.Query = packWire(req.Msg)
+		w.Query = pack(req.Msg)
 	}
 	if resp != nil && resp.Msg != nil {
-		w.Response = packWire(resp.Msg)
+		w.Response = pack(resp.Msg)
 	}
 	return w
+}
+
+// withoutSubnet returns m, or a copy of it without its client subnet options.
+func withoutSubnet(m *dns.Msg) *dns.Msg {
+	subnet := func(o dns.EDNS0) bool { return o.Option() == dns.EDNS0SUBNET }
+	if opt := m.IsEdns0(); opt == nil || !slices.ContainsFunc(opt.Option, subnet) {
+		return m
+	}
+	m = m.Copy()
+	opt := m.IsEdns0()
+	opt.Option = slices.DeleteFunc(opt.Option, subnet)
+	return m
 }
 
 // packWire packs m without changing it. Packing an extended rcode writes

@@ -111,6 +111,13 @@ func nilValue(value any) bool {
 // Passwords are accepted only by explicit login command endpoints.
 func Credential(ctx context.Context) (servingauth.Credential, error) {
 	p, ok := ctx.Value(proofKey{}).(proof)
+	if !ok {
+		// The cookie was good and only its CSRF header was not: say so, as the routes
+		// behind auth.RequireAuthenticated do.
+		if e := auth.CSRFFailure(ctx); e != nil {
+			return servingauth.Credential{}, e
+		}
+	}
 	lease, _ := requestLease(ctx)
 	if !ok || p.holder == nil || p.holder != ctx.Value(leaseKey{}) || lease == nil || lease.Bundle() == nil || ctx.Err() != nil {
 		return servingauth.Credential{}, servingauth.ErrCredentials
@@ -186,6 +193,34 @@ func (a *Adapter) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		verify.ServeHTTP(w, r)
+	})
+}
+
+// CaptureMiddleware gives a request the publication that this node serves now, and nothing
+// else: no credential is looked at and no principal is set. It is for the agent API of
+// managed devices (dev-docs/device-agent.md 5.9), which authenticates a machine by its own
+// credential and whose commands prove theirs again in the transaction. Such a request has
+// no proof, so Credential and Authorize refuse it.
+//
+// Unlike Middleware it does not wait until the publication has caught up with the last
+// commit: the machine is served as its DNS queries are, by the last good publication, and a
+// row of enrollments, each of them a commit, does not hold up the config of the others.
+//
+// Without any publication next runs all the same and finds no lease in the context: the
+// agent API answers a stranger with an empty 404 whatever state the node is in, and only a
+// machine that shows a credential learns that the node is not ready.
+func (a *Adapter) CaptureMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), a.options.MaxDuration)
+		defer cancel()
+		lease, err := a.options.Publisher.Capture()
+		if err != nil {
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+		cell := newRequestCell(lease)
+		defer cell.release()
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, leaseKey{}, cell)))
 	})
 }
 
@@ -355,11 +390,17 @@ func (a *Adapter) selectCredential(r *http.Request) (servingauth.Credential, err
 		return servingauth.Credential{}, auth.ErrNoCredentials
 	}
 	if len(cookies) != 1 || cookies[0].Value == "" || len(cookies[0].Value) > session.MaxCookieBytes {
-		return servingauth.Credential{}, servingauth.ErrCredentials
+		return servingauth.Credential{}, auth.ErrNoCredentials // see authenticate
 	}
 	return servingauth.Credential{Kind: servingauth.Cookie, Value: cookies[0].Value}, nil
 }
 
+// authenticate looks at the one credential of a request. A wrong bearer credential is
+// refused at once. A session cookie that gives no session, because it is over, revoked or
+// damaged or comes without its CSRF header, counts as none: a browser sends its cookie with
+// every request, also with those of the sign-in page, and nobody could sign in again before
+// the cookie itself expires. Routes that need a principal still refuse such a request. The
+// cookie stays where it is, because a follower may only not know a new session yet.
 func (a *Adapter) authenticate(_ http.ResponseWriter, r *http.Request) (auth.Principal, *http.Request, error) {
 	credential, err := a.selectCredential(r)
 	if err != nil {
@@ -374,10 +415,10 @@ func (a *Adapter) authenticate(_ http.ResponseWriter, r *http.Request) (auth.Pri
 	if credential.Kind == servingauth.Cookie {
 		sess, err := view.CookieSession(credential.Value, now)
 		if err != nil {
-			return auth.Principal{}, nil, err
+			return auth.Principal{}, nil, auth.ErrNoCredentials
 		}
 		if err := auth.CheckCSRF(r, sess.CSRF, a.options.CrossOriginProtection); err != nil {
-			return auth.Principal{}, nil, err
+			return auth.Principal{}, r.WithContext(auth.WithCSRFFailure(r.Context(), auth.AsError(err))), auth.ErrNoCredentials
 		}
 		principal = sess.Principal
 		r = r.WithContext(auth.WithSession(r.Context(), sess))

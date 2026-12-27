@@ -56,14 +56,19 @@ func Profile(cut license.Cut) (string, time.Time, error) {
 	if (s.State != license.StateActive && s.State != license.StateGrace) || !s.Allows(license.FeatureOIDC) || s.ID == "" || len(s.ID) > 256 || s.Licensee == "" || len(s.Licensee) > 4096 || s.Nodes < 1 || s.ExpiresAt == nil || s.GraceEndsAt == nil || !s.Plan.Valid() || len(s.Features) > len(license.Features()) {
 		return "", time.Time{}, ErrContinuity
 	}
-	features := slices.Clone(s.Features)
+	// A feature that is newer than the v1 representation is left out of it: a node of
+	// an earlier release computes this profile without it, and a rolling upgrade would
+	// otherwise fence the identity providers of the followers. Devices have no bearing
+	// on them, and neither does their number.
+	features := slices.DeleteFunc(slices.Clone(s.Features), func(f license.Feature) bool { return f == license.FeatureDevices })
 	slices.Sort(features)
 	for i, f := range features {
 		if !slices.Contains(license.Features(), f) || (i > 0 && features[i-1] == f) {
 			return "", time.Time{}, ErrContinuity
 		}
 	}
-	// Keep this fixed struct/domain stable: it is the v1 policy representation.
+	// Keep this fixed struct/domain stable: it is the v1 policy representation. A new
+	// license feature or number is excluded above, or the domain gets a new version.
 	data, err := json.Marshal(struct {
 		Domain, Issuer, ID, Subject string
 		Plan                        license.Plan

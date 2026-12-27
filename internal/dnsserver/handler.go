@@ -203,6 +203,11 @@ func clientFrom(addr net.Addr, proto pipeline.Proto) pipeline.Client {
 		c.Addr = pa.Client
 		c.ProxiedFrom = proxyproto.AddrPort(pa.Proxy).Addr()
 		c.ClientID = pa.ClientID
+		if pa.Device != nil {
+			// One header can stand before many queries of a stream; each gets a
+			// Device of its own, which is verified and charged once.
+			c.Device = &pipeline.Device{Cred: *pa.Device}
+		}
 		return c
 	}
 	c.Addr = proxyproto.AddrPort(addr)

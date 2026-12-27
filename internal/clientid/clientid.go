@@ -2,7 +2,11 @@
 // An identifier is never authentication or authorization.
 package clientid
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/robertherbaugh/kudurru/internal/devicecred"
+)
 
 // Normalize accepts one ASCII DNS label and returns its lowercase form.
 func Normalize(s string) (string, bool) {
@@ -31,7 +35,10 @@ func Domain(s string) bool {
 	return true
 }
 
-// FromSNI requires exactly one ID label before a configured suffix.
+// FromSNI requires exactly one ID label before a configured suffix. A label with the
+// shape of a device credential is no ID: a server name is sent in clear text, so the
+// credential in it is ignored, and it must not reach a log as a client name
+// (dev-docs/device-agent.md 5.14).
 func FromSNI(sni, domain string) string {
 	if domain == "" {
 		return ""
@@ -42,11 +49,15 @@ func FromSNI(sni, domain string) string {
 		return ""
 	}
 	id, _ := Normalize(strings.TrimSuffix(name, suffix))
+	if _, shaped, _ := devicecred.FromLabel(id); shaped {
+		return ""
+	}
 	return id
 }
 
 // FromPath matches the base endpoint or an enabled single ID path component.
-// The caller rejects escaped paths before calling it.
+// The caller rejects escaped paths before calling it, and finds out whether the
+// component is a device credential (devicecred.FromLabel) before it uses it as an ID.
 func FromPath(path, base string, enabled bool) (string, bool) {
 	if path == base {
 		return "", true

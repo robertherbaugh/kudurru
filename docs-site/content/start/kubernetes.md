@@ -28,6 +28,7 @@ CAUTION: Do not delete the CustomResourceDefinitions of kudurru. This deletes al
 | Run one node without Kubernetes objects | [Standalone mode](/deploy/helm/#modestandalone) |
 | Write records from external-dns | [Webhooks](/deploy/integrations-webhook/#receive-records-from-external-dns) |
 | Let a workload use the API with its ServiceAccount | [Kubernetes ServiceAccounts](/deploy/kubernetes-service-account-auth/) |
+| Keep laptops on this DNS on every network | [Managed devices](/deploy/devices/#kubernetes) |
 | Assign addresses with DHCP | [Set up DHCP on Kubernetes](/guide/dhcp/kubernetes/) |
 | Upgrade from version 0.1 | [Upgrade](/deploy/upgrade/), then [Kubernetes IAM upgrade](/deploy/iam-upgrade/) |
 

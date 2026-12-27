@@ -21,6 +21,7 @@ flowchart LR
 | Node | One running kudurru server. |
 | Client | A device that sends queries to kudurru. |
 | Client group | A set of clients. It finds them by address, address range, MAC address, name or client ID. |
+| Managed device | A laptop or a desktop with the kudurru agent. It uses kudurru on each network. See [Laptops](devices/README.md). |
 | Block list | A list of names that kudurru blocks. |
 | Allow list | A list of names that kudurru never blocks. |
 | Policy | The rules for one or more client groups: lists, services, the block response and a time window. |
@@ -36,7 +37,7 @@ It also has the policy `default` and the block list `starter`.
 
 For each query, kudurru does these steps in this order:
 
-1. **Client.** kudurru finds the client group. An exact address has priority over a MAC address, and that has priority over an address range.
+1. **Client.** kudurru finds the client group. An exact address has priority over a MAC address, and that has priority over an address range. A managed device always belongs to the group in its device record.
 2. **Limits.** kudurru refuses the query if a [client or query limit](../deploy/dns-controls.md) does not permit it.
 3. **Your zones.** If one of your zones has the name, kudurru answers from the zone. Block lists do not apply. A forward zone only selects the upstream group, and the next steps continue.
 4. **Allow lists.** If an allow list contains the name, kudurru skips the block lists.
@@ -86,11 +87,14 @@ A role decides what a person or a program can do.
 
 | Role | Can read | Can change |
 |---|---|---|
-| Viewer | Statistics, zones, records, lists, policies, groups, clients, settings and DHCP scopes | Its own API tokens |
-| Auditor | The same as a viewer, and the query log, requests, DHCP leases and the audit log | Its own API tokens |
-| Operator | The same as an auditor, but not the audit log. It cannot download the query log. | Records, lists, policies, groups, requests, the blocking switch and the cache |
-| Zone admin | Statistics, and the zones in its scope | The zones and records in its scope |
+| Viewer | Statistics, zones, records, lists, policies, groups, clients, settings and DHCP scopes | Its own API tokens and laptops |
+| Auditor | The same as a viewer, and the query log, requests, DHCP leases, managed devices and the audit log | Its own API tokens and laptops |
+| Operator | The same as an auditor, but not the audit log. It cannot download the query log. | Records, lists, policies, groups, managed devices, requests, the blocking switch and the cache |
+| Zone admin | Statistics, and the zones in its scope | The zones and records in its scope, and its own laptops |
 | Admin | Everything | Everything |
+
+A person can see and remove their own [laptops with the agent](devices/README.md).
+To add one, they need a link from an administrator, or an administrator turns on the [sign-in for laptops](../deploy/devices-fleet.md#enroll-with-a-sign-in).
 
 Without a license key, only the first administrator has access. The other roles need a [license key](dashboard/license.md).
 [Role bindings](../deploy/rolebindings.md) give a role to a person, a group or a program.
@@ -100,7 +104,7 @@ Without a license key, only the first administrator has access. The other roles 
 | Data | Docker and Linux | Kubernetes |
 |---|---|---|
 | Zones, records, lists, groups and policies | `state.db` in the data directory | Custom resources |
-| Users, tokens and sessions | `state.db` | Secrets in the release namespace |
+| Users, tokens, managed devices and sessions | `state.db` | Secrets in the release namespace |
 | Cluster settings | `state.db` | A ConfigMap |
 | Audit log | `state.db` | AuditLog objects |
 | Query log | `querylog.db` in the data directory | `querylog.db` on each pod |

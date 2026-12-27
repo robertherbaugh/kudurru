@@ -75,6 +75,7 @@ Kubernetes replaces the pods one after the other, and DNS continues.
 
 NOTE: Do not use `--reuse-values` for a new version. Helm then does not add the new default values of the chart, and the upgrade can fail.
 If you do not have your values, get them with `helm get values kudurru -n kudurru-system`.
+With Helm 3.14 or later, `--reset-then-reuse-values` also keeps your values and adds the new default values.
 
 ## Kustomize
 
@@ -94,6 +95,8 @@ Do these additional steps before the first start of 0.2.
 2. Complete the general steps above.
 3. If the node does not start and shows a list of objects, see [Upgrade refused](runbooks.md#upgrade-refused-stored-objects-are-not-valid-in-this-release).
 4. If a block list must follow the setting `blocking.refreshInterval`, remove `refreshInterval: 24h` from the list. Version 0.1 wrote this value into each list.
+
+The first start changes `state.db` to schema 10. Version 0.1 then refuses the file with `state.db was written by a newer kudurru`.
 
 If you have a zone and a child zone, such as `example.test` and `sub.example.test`, the first start can answer `SERVFAIL` for about one minute.
 
@@ -131,6 +134,8 @@ Back up the database first, and upgrade all nodes in one maintenance window ([Ce
 ### Functions that stay off
 
 [Managed root trust anchors](managed-root-anchors.md), [SQLite clusters](sqlite-cluster.md) and [separate storage](sqlite-storage.md) are optional. Turn them on after the upgrade.
+
+[Managed devices](devices.md) are optional too. Add the first device after all nodes have the new version, because an older node does not recognize it.
 
 ## Check the result
 

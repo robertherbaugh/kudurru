@@ -18,6 +18,7 @@ Use it to find which list or rule blocked a name.
 
 *Figure 1. The filters are above the table.*
 
+A laptop with the [kudurru agent](../devices/README.md) has the name `device:` and its device name on each network, for example `device:danas-laptop`.
 You can also filter by type, upstream, list, zone, policy and time.
 The address of the page contains the filters, so you can send it to another administrator.
 Click **Clear filters** to start again.

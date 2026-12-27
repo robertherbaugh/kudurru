@@ -34,6 +34,9 @@
 //     object that moves between files changes owner without being
 //     deleted.
 //
+// Besides the public kinds, a node with the SQLite store accepts managed devices
+// (Options.Devices, device.go).
+//
 // Watch re-runs the load on fsnotify events (debounced) and on a poll
 // interval that also repairs store drift. ApplyFile is the one-shot helper
 // behind `kudurru apply -f` (manager "api", nothing deleted).

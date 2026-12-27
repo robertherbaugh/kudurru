@@ -8,6 +8,12 @@ if [[ $# != 2 || ( $suite != knot && $suite != dnsdist ) ]]; then
   echo 'Usage: hack/lab-dockerd.sh {knot|dnsdist} results-directory (disposable Linux host with sudo)' >&2
   exit 2
 fi
+# --bridge=none makes the second daemon delete docker0, the bridge of the Docker that
+# this machine may use already. The runners of CI are thrown away afterwards.
+if [[ ${GITHUB_ACTIONS:-} != true ]] && ip link show docker0 >/dev/null 2>&1; then
+  echo 'Refusing to start: this would delete the bridge docker0 of the Docker on this machine. Use a machine that you throw away afterwards, without a running Docker.' >&2
+  exit 1
+fi
 mkdir -p "$2"
 results=$(realpath "$2")
 if [[ -n $(find "$results" -mindepth 1 -maxdepth 1 -print -quit) ]]; then

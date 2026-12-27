@@ -3,9 +3,9 @@
 //
 // Submit: honeypot filled → 202 and nothing happens (a log line); no mail
 // or no signer → 503 unavailable (a request that cannot end in a key is not
-// taken, even though approval signs later); per IPv4 address or IPv6 /64 at most
-// PUBLIC_LIMIT_PER_IP_PER_HOUR rows in the last hour → 429 rate_limited with
-// Retry-After seconds; per email at most PUBLIC_LIMIT_PER_EMAIL_PER_DAY rows
+// taken, even when an admin's approval would sign it later); per IPv4
+// address or IPv6 /64 at most PUBLIC_LIMIT_PER_IP_PER_HOUR rows in the last
+// hour → 429 rate_limited with Retry-After seconds; per email at most PUBLIC_LIMIT_PER_EMAIL_PER_DAY rows
 // in the last day → a silent 202 (a log line); otherwise a row with the
 // SHA-256 of a 32-byte token (24 hours) and the confirmation link mailed
 // before the 202. The row is committed first (so parallel submissions count
@@ -17,9 +17,9 @@
 // Verify: the token is consumed atomically (verified_at set where it was
 // null and the link has not expired; none → 400 invalid_token), the
 // personal flow runs with source web and the attestation given on the form,
-// and the outcome is recorded on the row: pending_review by default (the
-// approvers are mailed; personal.ts), issued, renewed or resent otherwise.
-// The key itself only ever goes by mail.
+// and the outcome is recorded on the row: issued, renewed or resent by
+// default, pending_review when an admin decides (the approvers are mailed;
+// personal.ts). The key itself only ever goes by mail.
 
 import { isIP } from 'node:net';
 import type { Attestation, PersonalOutcome } from '../../shared/api';
@@ -31,6 +31,7 @@ import { mailOrUnavailable } from '../mail/smtp';
 import { confirmationMail } from '../mail/templates';
 import { audit, auditCtx } from './audit';
 import { requestPersonalKey } from './personal';
+import { readSettings } from './settings';
 import { inTransaction, publicActor, type Actor, type ServiceDeps } from './types';
 
 /** The advisory lock namespace of the per-network limit (pg_advisory_xact_lock(7406, hashtext(network))). */
@@ -84,7 +85,7 @@ export async function submitPublicRequest(deps: PublicRequestDeps, input: Public
   }
   if (!deps.mailer.configured || !deps.signing.signer) fail('unavailable', UNAVAILABLE);
 
-  const created = await inTransaction(deps, publicActor(input.email, { ip, userAgent: deps.userAgent }), async (ctx): Promise<{ id: string; token: string } | null> => {
+  const created = await inTransaction(deps, publicActor(input.email, { ip, userAgent: deps.userAgent }), async (ctx): Promise<{ id: string; token: string; approvalRequired: boolean } | null> => {
     if (ip) {
       // One network at a time, so parallel submissions cannot pass the limit together.
       const net = await ctx.tx<{ net: string }[]>`select network(set_masklen(${ip}::inet, case when family(${ip}::inet) = 6 then 64 else 32 end))::text as net`;
@@ -120,14 +121,14 @@ export async function submitPublicRequest(deps: PublicRequestDeps, input: Public
     // The address is not confirmed yet: the append-only log does not keep
     // it (or the client address); the row has both until the cleanup job.
     await audit(ctx.tx, { actor: PUBLIC_FORM_ACTOR, action: 'public_request.received', targetType: 'public_request', targetId: id, ip: null, userAgent: null, requestId: ctx.requestId ?? null });
-    return { id, token };
+    return { id, token, approvalRequired: !(await readSettings(ctx.tx)).personalAutoApprove };
   });
   if (!created) return;
   const url = `${deps.config.publicUrl}/verify?token=${created.token}`;
   try {
     await mailOrUnavailable(
       deps.mailer,
-      confirmationMail({ to: input.email, url, publicUrl: deps.config.publicUrl, approvalRequired: !deps.config.personal.autoApprove }),
+      confirmationMail({ to: input.email, url, publicUrl: deps.config.publicUrl, approvalRequired: created.approvalRequired }),
       deps.log,
       'The confirmation link',
     );

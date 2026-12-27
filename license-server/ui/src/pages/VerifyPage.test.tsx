@@ -1,6 +1,7 @@
 // The /verify page: reachable without a session (it never asks for one),
-// confirms only on a click, and words each outcome and each failure; the
-// usual outcome is a request waiting for a license admin's approval.
+// confirms only on a click, and words each outcome and each failure. The
+// usual outcome is a key by mail; a request that needs a review waits for a
+// license admin's approval, and the page promises no more than that.
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { PersonalOutcome } from '@shared/api';
 import { apiError } from '../dev/api';
@@ -28,8 +29,8 @@ test.each(outcomes)('outcome %s is explained after the click', async (outcome) =
 
 test('a request waiting for approval says the key arrives by email once it is approved', async () => {
   renderApp({ route: '/verify?token=tok_123', me: null, handlers: { publicKeyRequestVerify: () => ({ outcome: 'pending_review' }) } });
-  // Before the click the page already says that approval comes first.
-  expect(await screen.findByText(/the key arrives by email at the address you gave once it is approved/)).toBeInTheDocument();
+  // Before the click the page already says that some requests need a review.
+  expect(await screen.findByText(/the key arrives by email at the address you gave. If the request needs a review first, we tell you by email./)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Confirm my request' }));
   expect(await screen.findByText('Your request is waiting for approval')).toBeInTheDocument();
   expect(screen.getByText('Your key arrives by email once it is approved.')).toBeInTheDocument();
@@ -40,6 +41,7 @@ test('a used or expired link is explained, with the way to ask again', async () 
   renderApp({ route: '/verify?token=tok_old', me: null, handlers: { publicKeyRequestVerify: () => apiError(400, 'invalid_token', 'Invalid token') } });
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm my request' }));
   expect(await screen.findByText('This confirmation link no longer works')).toBeInTheDocument();
+  expect(screen.getByText(/If you already confirmed, look in your email for the key, or for a note that your request is waiting for approval/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Request a key/ })).toHaveAttribute('href', 'https://kudurru.io/license');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm my request' })).toHaveAttribute('aria-disabled', 'true'));
 });

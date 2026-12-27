@@ -101,6 +101,11 @@ type Client struct {
 	// client address its caller names). The log stage does not record it,
 	// so it can never forge a client's query-log rows.
 	Synthetic bool
+	// Device is the credential of a managed device that came with the query; nil
+	// for every other query. This pointer brings Request to exactly 448 bytes, the
+	// end of its size class: put the next field of Client or Request behind a
+	// pointer that is already there (TestRequestKeepsItsSizeClass).
+	Device *Device
 }
 
 // Request is the per-query context handed through the stages.
@@ -455,10 +460,18 @@ func (c *Chain) finishTrace(t *tracing.Trace, req *Request, resp *Response, err 
 		if c.privacy != nil {
 			names, clients = c.privacy()
 		}
-		if names {
+		device := req.Client.Device
+		if names && (device == nil || device.Verified()) {
+			// A query with a refused credential is somebody else's traffic: it is
+			// not logged, so its name is not exported either.
 			t.SetStr(tracing.Root, "dns.question.name", q.Name)
 		}
-		if clients && req.Client.Addr.IsValid() {
+		if device.Verified() {
+			// That a managed device asked, never which one
+			// (dev-docs/device-agent.md 9.2).
+			t.SetStr(tracing.Root, "kudurru.device", "true")
+		}
+		if clients && req.Client.Addr.IsValid() && device.AddressRecorded() {
 			t.SetStr(tracing.Root, "client.address", req.Client.Addr.Addr().String())
 		}
 		t.SetStr(tracing.Root, "dns.question.type", dns.TypeToString[q.Qtype])

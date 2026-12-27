@@ -49,6 +49,7 @@ rules:
   - apiGroups:
       - kudurru.io
     resources:
+      - devices
       - tokens
     verbs:
       - own
@@ -97,6 +98,15 @@ rules:
       - list
       - watch
       - export
+  - apiGroups:
+      - kudurru.io
+    resources:
+      - devices
+    verbs:
+      - get
+      - list
+      - watch
+      - own
   - apiGroups:
       - kudurru.io
     resources:
@@ -156,6 +166,21 @@ rules:
       - update
       - patch
       - delete
+  - apiGroups:
+      - kudurru.io
+    resources:
+      - devices
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
+      - approve
+      - enroll
+      - own
   - apiGroups:
       - kudurru.io
     resources:

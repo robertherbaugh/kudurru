@@ -104,6 +104,9 @@ func (s *Server) prepareMigrationDocument(ctx context.Context, tx *sqlite.Comman
 	if err == nil && old == nil && k.kind == "Policy" {
 		err = s.commandPolicyLimit(ctx, tx, key)
 	}
+	if err == nil {
+		err = s.commandTrustedNetworks(ctx, tx, prepared)
+	}
 	return prepared, attrs, err
 }
 

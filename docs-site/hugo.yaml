@@ -69,6 +69,13 @@ cascade:
   - {weight: 2, stepLabel: "Sign in", target: {path: /guide/first-steps/sign-in}}
   - {weight: 3, stepLabel: "Connect a client", target: {path: /guide/first-steps/connect}}
   - {weight: 4, stepLabel: "Read queries", target: {path: /guide/first-steps/queries}}
+  - {walkthrough: true, target: {path: /guide/devices}}
+  - {weight: 1, stepLabel: "Before you start", target: {path: /guide/devices/before-you-start}}
+  - {weight: 2, stepLabel: "Add a laptop", target: {path: /guide/devices/add-laptop}}
+  - {weight: 3, stepLabel: "Away from home", target: {path: /guide/devices/away-from-home}}
+  - {weight: 4, stepLabel: "Colors", target: {path: /guide/devices/status-colors}}
+  - {weight: 5, stepLabel: "Pause and sign in", target: {path: /guide/devices/pause-and-sign-in}}
+  - {weight: 6, stepLabel: "Remove", target: {path: /guide/devices/remove-device}}
   - {walkthrough: true, target: {path: /guide/dhcp}}
   - {weight: 1, stepLabel: "Prepare the host", target: {path: /guide/dhcp/prepare}}
   - {weight: 2, stepLabel: "Subnet", target: {path: /guide/dhcp/create-scope}}
@@ -108,11 +115,12 @@ module:
     - {source: ../docs/guide/README.md, target: content/guide/_index.md}
     - {source: ../docs/guide/dashboard/README.md, target: content/guide/dashboard/_index.md}
     - {source: ../docs/guide/first-steps/README.md, target: content/guide/first-steps/_index.md}
+    - {source: ../docs/guide/devices/README.md, target: content/guide/devices/_index.md}
     - {source: ../docs/guide/dhcp/README.md, target: content/guide/dhcp/_index.md}
     - {source: ../docs/guide/dhcp/kubernetes/README.md, target: content/guide/dhcp/kubernetes/_index.md}
     - source: ../docs/guide
       target: content/guide
-      files: ['! README.md', '! dashboard/README.md', '! first-steps/README.md', '! dhcp/README.md', '! dhcp/kubernetes/README.md', '! images/**']
+      files: ['! README.md', '! dashboard/README.md', '! first-steps/README.md', '! devices/README.md', '! dhcp/README.md', '! dhcp/kubernetes/README.md', '! images/**']
 
     - {source: ../docs/guide/images, target: static/guide/images}
 

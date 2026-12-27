@@ -112,7 +112,7 @@ func serveCapturedNative(h *Handler, e *env, proto pipeline.Proto, w dns.Respons
 		return
 	}
 	client := clientFrom(frame, proto)
-	if client.ClientID == "" && proto == pipeline.ProtoDoT && len(clientIDDomain) > 0 {
+	if client.ClientID == "" && client.Device == nil && proto == pipeline.ProtoDoT && len(clientIDDomain) > 0 {
 		if stateWriter, ok := w.(dns.ConnectionStater); ok {
 			if state := stateWriter.ConnectionState(); state != nil {
 				client.ClientID = clientid.FromSNI(state.ServerName, clientIDDomain[0])

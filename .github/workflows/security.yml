@@ -1,7 +1,8 @@
 # Security scans (Makefile, "Security scans"):
 #   sast                  Semgrep CE static analysis of the Go, TypeScript,
 #                         Dockerfiles, manifests and workflows
-#   vulncheck             govulncheck: known vulnerabilities the Go code reaches
+#   vulncheck             govulncheck: known vulnerabilities the Go code
+#                         reaches, for the agent also on Windows and macOS
 #   trivy-fs              Trivy on the checkout: go.mod and bun.lock
 #                         dependencies, secrets, misconfigurations
 #   trivy-images          the kudurru, -debug, kudurru-keepalived and

@@ -88,6 +88,22 @@ In a file or a Kubernetes resource, set `spec.rateLimitExempt: true`.
 The exemption changes only this limit. Policies and access rules still apply.
 If a client is in several groups, one exempt group is sufficient.
 
+## Laptops with the agent
+
+A laptop with the kudurru agent belongs to the group in its device record. Matchers do
+not apply to it, and it is in no other group. To put it in a different group:
+
+1. Open **Filtering** > **Devices**.
+2. Select the device.
+3. Click **Move** and select the group.
+
+The section **Managed devices** of a group controls the agent. For example, it sets the longest pause, and
+what happens when your server is out of reach. See [all settings](../../deploy/devices-fleet.md#settings-of-a-client-group).
+
+![The Managed devices section of a client group in edit mode.](../images/device-group-settings.png)
+
+*Figure 3. The settings apply to each managed device of this group.*
+
 ## Use the command line
 
 ```sh

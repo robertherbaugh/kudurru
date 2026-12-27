@@ -21,6 +21,7 @@ If you do not know how groups, policies and lists work together, read
 | **Groups** | [Put clients into groups](groups.md) |
 | **Clients** | [Find a client and its rules](clients.md) |
 | **Inventory** | [See known devices and their addresses](../../deploy/client-identity.md#client-inventory) |
+| **Devices** | [Add a laptop](../devices/README.md) or [manage laptops with the agent](devices.md) |
 | **Policies** | [Give each group its rules](policies.md) and [block services](../../deploy/blocked-services.md) |
 | **Requests** | [Answer access requests](requests.md) |
 
@@ -47,7 +48,7 @@ If you do not know how groups, policies and lists work together, read
 | **Settings** | [Change a setting](settings.md) |
 | **Tools** | [Test DNS, flush the cache and run checks](tools.md), or [import data from another server](import.md) |
 | **Diagnosis** | [Find and repair a reported problem](diagnosis.md) |
-| **License** | [Check the license key](license.md) |
+| **License** | [Check and install the license key](license.md) |
 | **Access** | [Manage your account and tokens](access.md), or [users, roles and sign-in](identity.md) |
 | **Audit Log** | [Find who made a change](audit.md) |
 

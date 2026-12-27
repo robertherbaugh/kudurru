@@ -7,7 +7,8 @@
 // POST /licenses with orderFormId (api/licenses.ts).
 
 import type { OrderFormStatus, ResponseOf } from '../../shared/api';
-import { BUSINESS_EDITIONS, FEATURES, MAX_NODES, ORDER_FORM_MAX_CONTACTS, ORDER_FORM_MAX_FEE_CENTS, type BusinessEdition, type Feature } from '../../shared/catalog';
+import { BUSINESS_EDITIONS, FEATURES, MAX_DEVICES, MAX_NODES, ORDER_FORM_MAX_CONTACTS, ORDER_FORM_MAX_FEE_CENTS, type BusinessEdition, type Feature } from '../../shared/catalog';
+import { withTermDefaults } from '../../shared/orderForms';
 import { q, readJson, v, validate } from '../http/body';
 import { HttpError, json } from '../http/errors';
 import type { PartialHandlerMap } from '../http/types';
@@ -38,6 +39,7 @@ const FEATURE_KEYS: readonly Feature[] = FEATURES.map((f) => f.key);
 const text = (max: number) => v.string({ max, trim: true, multiline: true });
 const fee = v.int({ min: 0, max: ORDER_FORM_MAX_FEE_CENTS });
 
+/** The whole terms, but for the two fields of managed devices, which a page loaded before they existed does not send (withTermDefaults). */
 const TermsShape = v.object({
   effectiveDate: v.nullable(v.expiresOn()),
   licensorContact: text(1000),
@@ -49,6 +51,7 @@ const TermsShape = v.object({
   modules: v.enum(['all', 'named', 'none'] as const),
   namedModules: v.array(v.enum(FEATURE_KEYS), { unique: true }),
   nodes: v.int({ min: 1, max: MAX_NODES }),
+  devices: v.optional(v.int({ min: 0, max: MAX_DEVICES })),
   environments: text(500),
   permittedScope: text(1000),
   nonproductionNodes: v.int({ min: 0, max: MAX_NODES }),
@@ -61,6 +64,8 @@ const TermsShape = v.object({
   subscriptionEnd: v.expiresOn(),
   platformFeeCents: fee,
   perNodeFeeCents: fee,
+  // null: not entered yet. 0 is an answer (included), and never assumed.
+  perDeviceFeeCents: v.optional(v.nullable(fee)),
   annualFeeCents: fee,
   paymentTerms: text(1000),
   keyPolicy: text(1000),
@@ -105,7 +110,7 @@ export const orderFormHandlers: PartialHandlerMap = {
       throw new HttpError(400, 'invalid', 'Choose an existing customer or a new one, not both.', { fields: ['customerId', 'newCustomer'] });
     }
     const form = await inTransaction(ctx, actorFromCtx(ctx), async (s) => {
-      const id = await createOrderForm(s, body);
+      const id = await createOrderForm(s, { ...body, terms: withTermDefaults(body.terms) });
       return getOrderForm(s.tx, id);
     });
     return json<ResponseOf<'orderFormCreate'>>(form);
@@ -118,7 +123,7 @@ export const orderFormHandlers: PartialHandlerMap = {
     const form = await inTransaction(ctx, actorFromCtx(ctx), async (s) => {
       const merged = { ...(await lockTermsForUpdate(s, ctx.params.id)), ...patch };
       const { terms } = validate(WholeTerms, { terms: merged });
-      await updateOrderForm(s, ctx.params.id, terms);
+      await updateOrderForm(s, ctx.params.id, withTermDefaults(terms));
       return getOrderForm(s.tx, ctx.params.id);
     });
     return json<ResponseOf<'orderFormUpdate'>>(form);

@@ -74,8 +74,11 @@ func (r LuaRenderer) render(in *edge.Topology, initialDown map[string]bool) ([]F
 			w("addTLSLocal(%s, %s, %s, {minTLSVersion=\"tls1.2\"})", luaString(bd.Address), luaString(bd.CertFile), luaString(bd.KeyFile))
 		case edge.DoH:
 			opts := "minTLSVersion=\"tls1.2\""
-			if t.ClientIDs.Paths {
-				opts += ", exactPathMatching=false" // /<path>/<id> reaches the client-ID rule
+			if t.ClientIDs.Paths || t.Devices.Enabled() {
+				opts += ", exactPathMatching=false" // /<path>/<id> reaches the rules
+			}
+			if t.Devices.Enabled() {
+				opts += ", keepIncomingHeaders=true" // DoH3 keeps them always
 			}
 			w("addDOHLocal(%s, %s, %s, %s, {%s})", luaString(bd.Address), luaString(bd.CertFile), luaString(bd.KeyFile), luaStrings(bd.DoHPaths), opts)
 		case edge.DoQ:
@@ -103,9 +106,11 @@ func (r LuaRenderer) render(in *edge.Topology, initialDown map[string]bool) ([]F
 	if t.ManagedCacheBypass {
 		w("%s", luaManagedCacheBypass)
 	}
-	if v := luaClientID(t); v != "" {
-		w("")
-		b.WriteString(v)
+	for _, v := range []string{luaClientID(t), luaDevices(t)} {
+		if v != "" {
+			w("")
+			b.WriteString(v)
+		}
 	}
 	w("")
 	w("-- backends")
@@ -126,6 +131,9 @@ func (r LuaRenderer) render(in *edge.Topology, initialDown map[string]bool) ([]F
 	}
 	w("")
 	w("-- query rules")
+	if t.Devices.Enabled() {
+		w("addAction(AllRule(), LuaAction(%s), {name=%s, uuid=%s})", luaDeviceFunction, luaString(ruleDevice), luaString(ruleUUID(ruleDevice)))
+	}
 	refuse := "OrRule({OpcodeRule(DNSOpcode.Notify), OpcodeRule(DNSOpcode.Update), QTypeRule(DNSQType.AXFR), QTypeRule(DNSQType.IXFR)})"
 	if len(t.Rules.TransferSources) > 0 {
 		w("local kudurru_transfer_sources = newNMG()")
@@ -162,7 +170,11 @@ func (r LuaRenderer) render(in *edge.Topology, initialDown map[string]bool) ([]F
 			w("local kudurru_dnstap = newFrameStreamTcpLogger(%s)", luaString(address))
 		}
 		w("addCacheHitResponseAction(AllRule(), DnstapLogResponseAction(%s, kudurru_dnstap), {name=%s, uuid=%s})", luaString(d.Identity), luaString(ruleDnstapCacheHit), luaString(ruleUUID(ruleDnstapCacheHit)))
-		w("addSelfAnsweredResponseAction(AllRule(), DnstapLogResponseAction(%s, kudurru_dnstap), {name=%s, uuid=%s})", luaString(d.Identity), luaString(ruleDnstapSelfAnswered), luaString(ruleUUID(ruleDnstapSelfAnswered)))
+		answered := "AllRule()"
+		if t.Devices.Enabled() {
+			answered = "NotRule(TagRule(" + luaString(tagDevice) + "))"
+		}
+		w("addSelfAnsweredResponseAction(%s, DnstapLogResponseAction(%s, kudurru_dnstap), {name=%s, uuid=%s})", answered, luaString(d.Identity), luaString(ruleDnstapSelfAnswered), luaString(ruleUUID(ruleDnstapSelfAnswered)))
 	}
 	if t.EBPF.Enabled {
 		w("")

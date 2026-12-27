@@ -21,7 +21,7 @@ The target runs two programs. CI runs them too.
 | Program | What it checks |
 |---|---|
 | `hack/docs-lint.py` | The writing rules that a program can check, links, anchors and images |
-| `hack/docs-commands.py` | Each `kudurru` command and flag, `make` target, Helm value, setting, object field, environment variable, API route and file path. It compares them with the generated references. |
+| `hack/docs-commands.py` | Each `kudurru` and `kudurru-agent` command and flag, `make` target, Helm value, setting, object field, environment variable, API route and file path. It compares them with the generated references. |
 
 Give a file or a directory to check less:
 
@@ -177,6 +177,9 @@ Use these terms. Do not use the synonyms in the right column.
 | node | One running kudurru server. | instance, host (for the server) |
 | client | A device that sends DNS queries. | machine, endpoint |
 | client group | A set of clients. | group of devices |
+| managed device | A laptop or a desktop that runs the kudurru agent and is in the list **Devices**. | endpoint, asset |
+| agent | The program `kudurru-agent` on a managed device. | client (for the program) |
+| link | The text that connects a laptop to a node one time. | token, invitation |
 | query | A DNS question from a client. | request (for a DNS question) |
 | request | A user asks an administrator to allow a name. | ticket |
 | block list | A list of names that kudurru blocks. | blacklist, blocklist |
@@ -194,7 +197,7 @@ Keep them as they are: **Allowlist**, **Denylist**, `blocking.defaultResponse`.
 
 ## Walkthroughs
 
-The First steps and DHCP sections are walkthroughs. Page weights in
+The First steps, laptop and DHCP sections are walkthroughs. Page weights in
 `docs-site/hugo.yaml` set the order of their steps. The site adds the step
 indicator and the Back and Next links.
 
@@ -207,3 +210,4 @@ KUDURRU_GUIDE_GROUPS=dhcp,dhcp-running node scripts/guide-screenshots.mjs
 
 Use `dhcp-kubernetes,dhcp-kubernetes-running` for the Kubernetes DHCP captures.
 Use `page-tour` for Domains, Denylist, License and the migration wizard.
+Use `devices` for the pages about laptops with the agent.

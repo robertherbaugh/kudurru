@@ -18,13 +18,17 @@ def load(name):
 commands, lint = load("docs-commands"), load("docs-lint")
 
 
-def yaml_errors(body):
+def page_errors(body):
     with tempfile.TemporaryDirectory() as d:
         page = Path(d) / "page.md"
-        page.write_text(f"# Page\n\n```yaml\n{body}\n```\n", encoding="utf-8")
+        page.write_text(f"# Page\n\n{body}\n", encoding="utf-8")
         checker = commands.Checker()
         checker.page(page)
         return checker.errors
+
+
+def yaml_errors(body):
+    return page_errors(f"```yaml\n{body}\n```")
 
 
 class YAMLBlocks(unittest.TestCase):
@@ -64,6 +68,32 @@ class YAMLBlocks(unittest.TestCase):
             "tracing:\n  headers: {X-Scope-OrgID: home}",
         ):
             self.assertEqual([], yaml_errors(body), body)
+
+
+class AgentCommands(unittest.TestCase):
+    """`kudurru-agent` has its own reference, agent-cli.md."""
+
+    def test_mistakes(self):
+        for command, name in {
+            "sudo kudurru-agent enrol -": "enrol",
+            "kudurru-agent status --bundle a.zip": "--bundle",
+            "sudo /opt/kudurru-agent/bin/kudurru-agent uninstall now": "now",
+            "sudo kudurru-agent restore --code": "--code",
+        }.items():
+            errors = page_errors(f"```sh\n{command}\n```")
+            self.assertEqual(1, len(errors), (command, errors))
+            self.assertIn(name, errors[0])
+        self.assertIn("--forever", page_errors("Run `kudurru-agent pause --forever`.")[0])
+
+    def test_correct_commands(self):
+        for command in (
+            "sudo kudurru-agent enroll - --replace",
+            "sudo kudurru-agent enroll @link.txt --yes --name reception",
+            "kudurru-agent pause 5 --code 7GUGX-TWQQM",
+            "sudo '/Library/Kudurru Agent/kudurru-agent' uninstall",
+            "sudo systemctl start kudurru-agent",
+        ):
+            self.assertEqual([], page_errors(f"```sh\n{command}\n```"), command)
 
 
 class Redirects(unittest.TestCase):

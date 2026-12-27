@@ -82,6 +82,36 @@ func newServingHTTPFixtureOn(t *testing.T, command *servingCommandFixture, mustC
 	f.server = srv
 	return f
 }
+
+// TestServingHTTPSignInWithAnOldCookie: a person comes back after the idle time. The browser
+// still sends the old cookie, and the sign-in page has to work with it.
+func TestServingHTTPSignInWithAnOldCookie(t *testing.T) {
+	f := newServingHTTPFixture(t, false)
+	signIn := func(cookie *http.Cookie) *http.Cookie {
+		t.Helper()
+		w := f.call(t, "POST", "/auth/login", `{"username":"root-command","password":"initial-password"}`, "", cookie, "")
+		expectServingHTTPStatus(t, w, http.StatusOK)
+		for _, c := range w.Result().Cookies() {
+			if c.Name == session.DefaultCookieName && c.Value != "" {
+				return c
+			}
+		}
+		t.Fatal("no session cookie")
+		return nil
+	}
+	old := signIn(nil)
+	expectServingHTTPStatus(t, f.call(t, "GET", "/auth/me", "", "", old, ""), http.StatusOK)
+	signIn(old) // without the CSRF header, as the sign-in page of another tab does
+	f.clock.Set(func() time.Time { return time.Now().Add(31 * time.Minute) })
+	expectServingHTTPStatus(t, f.call(t, "GET", "/auth/me", "", "", old, ""), http.StatusUnauthorized)
+	expectServingHTTPStatus(t, f.call(t, "GET", "/auth/status", "", "", old, ""), http.StatusOK)
+	f.clock.Set(time.Now) // the login limiter does not follow the clock of this fixture
+	ended := *old         //nolint:gosec // G124: a request sends only the name and the value
+	ended.Value = strings.Repeat("x", len(old.Value))
+	expectServingHTTPStatus(t, f.call(t, "GET", "/auth/me", "", "", &ended, ""), http.StatusUnauthorized)
+	expectServingHTTPStatus(t, f.call(t, "GET", "/auth/me", "", "", signIn(&ended), ""), http.StatusOK)
+}
+
 func awaitServingHTTPView(t *testing.T, s *servingRuntime, predicate func(*servingauth.View) bool) {
 	t.Helper()
 	awaitServingRuntime(t, s, func() bool {

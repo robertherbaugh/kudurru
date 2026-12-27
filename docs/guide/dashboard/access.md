@@ -64,8 +64,14 @@ Your API tokens continue to work without a code.
 3. Make sure that the dialog shows the correct session.
 4. Click **Revoke selected session**.
 
-A session also ends after 30 minutes without activity, and always after 12 hours.
-The settings [`auth.session.idleTimeout`](../../../docs-site/content/reference/configuration.md#auth.session.idleTimeout) and `auth.session.lifetime` change these times.
+A session also ends by itself:
+
+| Installation | End of the session |
+|---|---|
+| Docker and Linux | 30 minutes after the sign-in, also while you use the dashboard |
+| Kubernetes | After 30 minutes without activity, and always after 12 hours |
+
+The settings [`auth.session.idleTimeout`](../../../docs-site/content/reference/configuration.md#auth.session.idleTimeout) (30 minutes) and `auth.session.lifetime` (12 hours) change these times.
 
 <a id="api-tokens"></a>
 

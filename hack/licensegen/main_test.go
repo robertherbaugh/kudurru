@@ -36,3 +36,27 @@ func TestParseFeaturesRefusesATypo(t *testing.T) {
 		t.Errorf("-allow-unknown-features = %v, %v", got, err)
 	}
 }
+
+func TestDeviceNumberContradictions(t *testing.T) {
+	business := func(n int, f ...license.Feature) license.Claims {
+		return license.Claims{Plan: license.PlanBusiness, Devices: n, Features: f}
+	}
+	for name, tc := range map[string]struct {
+		claims license.Claims
+		ok     bool
+	}{
+		"business without a number":              {business(0), true},
+		"business with a number":                 {business(40), true},
+		"business, number and feature":           {business(40, license.FeatureDevices), true},
+		"business, feature without a number":     {business(0, license.FeatureDevices), false},
+		"business, number without the feature":   {business(40, license.FeatureOIDC), false},
+		"negative":                               {business(-1), false},
+		"personal":                               {license.Claims{Plan: license.PlanPersonal}, true},
+		"personal, list that leaves devices out": {license.Claims{Plan: license.PlanPersonal, Features: []license.Feature{license.FeatureOIDC}}, true},
+		"personal with a number":                 {license.Claims{Plan: license.PlanPersonal, Devices: 250}, false},
+	} {
+		if err := checkDevices(tc.claims); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

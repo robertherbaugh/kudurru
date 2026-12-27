@@ -26,6 +26,9 @@ Only the groups of that level count. For example, a client that one group lists
 by IP address does not also get the group of its network. When two groups match
 at the same level, the client is in both.
 
+A [managed device](devices.md) does not use this order. Its credential selects
+one client group, on every network.
+
 DNS does not contain a MAC address or a host name. These levels need a source,
 for example DHCP leases or a client inventory. Refer to
 [Client identity](../deploy/client-identity.md).
@@ -94,6 +97,9 @@ then the setting `blocking.defaultResponse`.
 | `customIP` | Your address | No data |
 | `blockPage` | The address of the block page | No data |
 | `refused` | REFUSED | REFUSED |
+
+A managed device gets `zeroIP` instead of `blockPage`, because it cannot always
+reach the address of the block page.
 
 The client keeps a block for 10 minutes, unless you change the TTL. For this
 reason, a device can continue to block a name for some minutes after you allow

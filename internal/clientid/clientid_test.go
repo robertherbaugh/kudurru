@@ -28,3 +28,19 @@ func TestClientIDBoundaries(t *testing.T) {
 		t.Fatal("accepted disabled client ID")
 	}
 }
+
+// A label with the shape of a device credential is no client ID, wherever it is
+// broken: it must not be logged as one (dev-docs/device-agent.md 5.14).
+func TestDeviceCredentialIsNoClientID(t *testing.T) {
+	const credential = "kdd-p3xw6rbn2kfa-qcayfa4eqwdipcejrkfyzdmor6ijdeut" //nolint:gosec // the published vector of 5.2
+	for _, label := range []string{credential, "KDD-P3XW6RBN2KFA-qcayfa4eqwdipcejrkfyzdmor6ijdeut", credential[:30], credential + "x"} {
+		if got := FromSNI(label+".dot.example.com", "dot.example.com"); got != "" {
+			t.Errorf("client ID %q", got)
+		}
+	}
+	for _, label := range []string{"kdd", "kdd-phone", "kde-p3xw6rbn2kfa-x"} {
+		if got := FromSNI(label+".dot.example.com", "dot.example.com"); got != label {
+			t.Errorf("%q became %q", label, got)
+		}
+	}
+}

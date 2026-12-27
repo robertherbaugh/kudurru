@@ -42,7 +42,7 @@ Do these checks in this order:
 | The browser shows a certificate warning. | The node uses its own certificate. | Accept it, or set your own [certificate](../../docs-site/content/reference/configuration.md#listeners.api.tls.certFile). |
 | You lost the password or the authenticator. | | [Recover on the host](maintenance.md#recover-a-lost-admin-password). |
 | The sign-in shows a rate limit. | There were too many failures. | Wait 5 minutes for one address, or 15 minutes for one user name. |
-| The dashboard signs you out. | You had no activity for 30 minutes, or 12 hours are over. | Sign in again. |
+| The dashboard signs you out. | [The session ended](dashboard/access.md#end-a-browser-session). This is normal after 30 minutes. | Sign in again. |
 | The button for single sign-on does not show. | The provider has an error, its origin is not permitted, there is no license key, or the node is a follower. | Read **Diagnosis**. Check the [provider](dashboard/identity.md#sign-in-providers) and the [license](dashboard/license.md). |
 | A person signs in but has no access. | No role binding matches, or the license key does not include roles. | [Add a role binding](../deploy/rolebindings.md) or install a [key](dashboard/license.md). |
 | A page shows **Not permitted**. | Your role does not have the permission. | Ask an administrator for a different [role](concepts.md#roles). |
@@ -83,6 +83,17 @@ Do these checks in this order:
 | Requests are paused. | Too many requests wait. | [Answer or delete requests](dashboard/requests.md). |
 | An approval has no effect. | A file or Kubernetes manages the policy of the client. | Read the message of the approval. Change the policy there. |
 
+## Laptops with the agent
+
+| Symptom | Cause | Action |
+|---|---|---|
+| **Devices** shows **Laptops cannot reach this server**. | A different program uses port 8443. | Stop that program, or set [`listeners.devices.address`](../../docs-site/content/reference/configuration.md#listeners.devices.address). |
+| **Add a device** shows **This server does not answer at** and an address. | The container does not publish port 8443, or a firewall blocks it. | [Open port 8443 on the node](devices/before-you-start.md#2-open-port-8443-on-the-node). |
+| You cannot add a laptop. | There is no license key, or the key covers fewer devices. | [Install a key](dashboard/license.md#install-a-key), or revoke a device that you do not use. |
+| A laptop is not protected. | It cannot reach your server, or the server refuses it. | Run `kudurru-agent doctor` on the laptop. [Find out why](devices/status-colors.md#find-out-why) explains the result. |
+
+[Maintain devices](../deploy/devices-maintenance.md#troubleshooting) has more symptoms.
+
 <a id="the-system"></a>
 
 ## Nodes, settings and license
@@ -92,7 +103,7 @@ Do these checks in this order:
 | A button is gray. | A file or Kubernetes owns the object, or your role does not permit the change. | Read the tooltip and the [owner badge](concepts.md#who-can-change-an-object). |
 | kudurru refuses a change of a setting. | It is `host only`, the environment sets it, or Kubernetes controls the settings. | Change it at [its source](dashboard/settings.md#where-kudurru-keeps-the-value). |
 | A change in `kudurru.yaml` has no effect. | The database keeps the cluster settings after the first start, or the node needs a restart. | Change it in [**Settings**](dashboard/settings.md), or restart the node. |
-| The error `license_required` shows. | The feature, a second policy or the number of nodes needs a key. | [Install a key](dashboard/license.md#install-a-key). DNS is not affected. |
+| The error `license_required` shows. | The feature, a second policy, a managed device or the number of nodes needs a key. | [Install a key](dashboard/license.md#install-a-key). DNS is not affected. |
 | The dnsdist or keepalived container does not start. | It has no license key. | Give the key to this container too. |
 | The error `primary_required` shows. | The node is a follower. | Use the primary. [What works where](../deploy/capabilities.md) lists these changes. |
 | A node shows **readiness unknown**, or statistics are partial. | The nodes cannot reach each other. | Check TCP port 8082 between the nodes. |

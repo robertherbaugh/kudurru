@@ -179,12 +179,13 @@ const integrationReview = `{"uid":"refusal-probe","revision":"refusal-probe"}`
 // 2xx answer. Each one is reviewed: it ends the walk's own session, changes
 // nothing that a later probe or test step reads (an empty apply, a cache
 // flush, a log level the fixture already has, a YAML export), or is
-// harmless on a test node (an unnamed token, a query-log purge). A probe of
-// any other mutation that succeeds fails the walk, so that a body that
-// becomes valid cannot change a shared fixture silently.
+// harmless on a test node (an unnamed token, a query-log purge, a check of
+// the saved device endpoints, of which there are none). A probe of any other
+// mutation that succeeds fails the walk, so that a body that becomes valid
+// cannot change a shared fixture silently.
 var probeMutations = []string{
 	"apply", "createToken", "flushCache", "purgeQuerylog", "logout", "browserLogout",
-	"patchNodeConfig", "exportSettingsSectionYAML",
+	"patchNodeConfig", "exportSettingsSectionYAML", "checkDeviceSetup",
 }
 
 // commandStateChangedMessage is the message of the command path's 503

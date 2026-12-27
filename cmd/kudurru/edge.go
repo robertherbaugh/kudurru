@@ -60,6 +60,7 @@ type edgeFlags struct {
 	dnstapTarget, dnstapIdentity    string
 	clientIDDomain                  string
 	clientIDs                       bool
+	devices                         string
 	threads                         int
 	// run only
 	healthAddr                                string
@@ -111,6 +112,7 @@ func (f *edgeFlags) register(cmd *cobra.Command, run bool) {
 	fl.StringVar(&f.dnstapIdentity, "dnstap-identity", "", "dnstap identity of the edge's messages; default the server id. List it in unforwardedIdentities of the kudurru listener")
 	fl.StringVar(&f.clientIDDomain, "client-id-domain", "", "DNS suffix of DoT/DoQ client IDs (phone.<suffix> selects phone), sent to kudurru in PROXYv2 TLV 0xE1; needs --proxy-protocol-secret-file")
 	fl.BoolVar(&f.clientIDs, "client-ids", false, "accept DoH/DoH3 client IDs as one path component (/dns-query/phone), sent to kudurru in PROXYv2 TLV 0xE1; needs --proxy-protocol-secret-file")
+	fl.StringVar(&f.devices, "devices", string(edge.DevicesOff), "DoH/DoH3 queries with a managed device's credential: off, allow (forward it to kudurru in PROXYv2 TLV 0xE2) or only (also refuse queries without one); needs --proxy-protocol-secret-file")
 	if run {
 		fl.StringVar(&f.dnsdistBin, "dnsdist-bin", "dnsdist", "dnsdist executable")
 		fl.StringVar(&f.dnsdistUser, "dnsdist-user", "", "uid[:gid] dnsdist switches to after binding its sockets and creating the eBPF maps (dnsdist --uid/--gid), for a supervisor started as root; dnsdist keeps only capabilities_to_retain")
@@ -175,6 +177,7 @@ func (f *edgeFlags) options() (edge.Options, error) {
 		Threads:   f.threads,
 		EBPF:      edge.EBPF{Enabled: f.ebpf},
 		ClientIDs: edge.ClientIDs{Domain: f.clientIDDomain, Paths: f.clientIDs},
+		Devices:   edge.DeviceMode(f.devices),
 	}
 	if f.dnstapTarget != "" {
 		o.Dnstap = &edge.Dnstap{Target: f.dnstapTarget, Identity: f.dnstapIdentity}

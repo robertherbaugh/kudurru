@@ -11,25 +11,57 @@ import (
 	"strings"
 	"unicode"
 
+	device "github.com/robertherbaugh/kudurru/api/devicekinds/v1alpha1"
 	iam "github.com/robertherbaugh/kudurru/api/internalkinds/v1alpha1"
 	"github.com/robertherbaugh/kudurru/api/runtimekinds"
 )
 
 var privateKinds = runtimekinds.Private()
 
-// Redact returns a detached audit document. Private carriers are omitted except
-// for the token's existing safe allowlist. Invalid documents are never retained.
+// allowlisted are the private kinds that describe themselves for the audit trail
+// without a digest or a secret.
+var allowlisted = []struct {
+	kind string
+	doc  func(json.RawMessage) json.RawMessage
+}{
+	{iam.KindAPIToken, describe[iam.APIToken]},
+	{device.KindDevice, describe[device.Device]},
+	{device.KindDeviceToken, describe[device.DeviceToken]},
+}
+
+// describe decodes doc as T and returns T's own audit document. doc is an object or
+// already such a document, which names its object in "id" and passes through here again
+// when a recorder stores it.
+func describe[T any, P interface {
+	*T
+	GetName() string
+	SetName(string)
+	AuditDocument() json.RawMessage
+}](doc json.RawMessage) json.RawMessage {
+	var v T
+	var described struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(doc, &v) != nil || json.Unmarshal(doc, &described) != nil {
+		return nil
+	}
+	if P(&v).GetName() == "" {
+		P(&v).SetName(described.ID)
+	}
+	return P(&v).AuditDocument()
+}
+
+// Redact returns a detached audit document. Private carriers are omitted, except
+// for the safe allowlist of API tokens, devices and enrollment tokens. Invalid documents are never retained.
 // This is structural redaction of credential fields, not free-text inspection.
 func Redact(kind string, doc json.RawMessage) json.RawMessage {
 	if len(doc) == 0 || bytes.Equal(bytes.TrimSpace(doc), []byte("null")) {
 		return nil
 	}
-	if strings.EqualFold(kind, iam.KindAPIToken) {
-		var token iam.APIToken
-		if json.Unmarshal(doc, &token) != nil {
-			return nil
+	for _, a := range allowlisted {
+		if strings.EqualFold(kind, a.kind) {
+			return a.doc(doc)
 		}
-		return token.AuditDocument()
 	}
 	if slices.ContainsFunc(privateKinds, func(private string) bool { return strings.EqualFold(kind, private) }) {
 		return nil

@@ -27,7 +27,7 @@ test('opening the link previews the request and the terms, and decides nothing',
   expect(screen.getByText('grace@example.org')).toBeInTheDocument();
   expect(screen.getByText('DNS for my homelab')).toBeInTheDocument();
   expect(screen.getByText('kudurru.io form')).toBeInTheDocument();
-  expect(screen.getByText('Approval required')).toBeInTheDocument();
+  expect(screen.getByText('Daily automatic approvals used up')).toBeInTheDocument();
   expect(screen.getByText('A new license')).toBeInTheDocument();
   expect(screen.getByText('2027-10-12 (UTC)')).toBeInTheDocument();
   expect(screen.getByText('2027-11-11 (UTC)')).toBeInTheDocument();

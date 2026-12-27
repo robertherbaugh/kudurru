@@ -12,7 +12,8 @@
 #
 #   hack/test-dnsdist-live.sh [suite...]
 #
-# Suites: f43-yaml f43-lua f28 f39 anchor f18c tracing client-id (default: all).
+# Suites: f43-yaml f43-lua block-yaml block-lua f28 f39 anchor f18c tracing
+# client-id devices (default: all).
 # Set KUDURRU_DNSDIST_LIVE_WORKDIR to keep the scratch directory; it is
 # removed otherwise. Extra go test flags go in KUDURRU_DNSDIST_LIVE_GOFLAGS
 # (default: -race -v). The privilege-drop variant of F43
@@ -49,7 +50,7 @@ mkdir -p "$work"
 read -r -a flags <<<"${KUDURRU_DNSDIST_LIVE_GOFLAGS:--race -v}"
 export GOMAXPROCS="${GOMAXPROCS:-2}"
 suites=("$@")
-[ ${#suites[@]} -gt 0 ] || suites=(f43-yaml f43-lua f28 f39 anchor f18c tracing client-id)
+[ ${#suites[@]} -gt 0 ] || suites=(f43-yaml f43-lua block-yaml block-lua f28 f39 anchor f18c tracing client-id devices)
 status=0
 for suite in "${suites[@]}"; do
   echo "=== suite $suite"
@@ -59,6 +60,8 @@ for suite in "${suites[@]}"; do
       KUDURRU_F43_LIVE=1 KUDURRU_F43_RENDERER="${suite#f43-}" KUDURRU_F43_WORKDIR="$work" \
         interop_test "$suite" ./ee/edge/dnsdist TestConsoleLiveSupervisor -- -timeout=5m "${flags[@]}"
       ) || status=1 ;;
+    block-yaml|block-lua) KUDURRU_F43_LIVE=1 KUDURRU_F43_RENDERER="${suite#block-}" KUDURRU_F43_WORKDIR="$work" \
+      interop_test "$suite" ./cmd/kudurru TestRunServeEdgeBlockLiveDnsdist -- -timeout=5m "${flags[@]}" || status=1 ;;
     f28) KUDURRU_F28_EDGE_LIVE=1 KUDURRU_F28_EDGE_WORKDIR="$work" \
       interop_test "$suite" ./ee/edge/dnsdist TestManagedCacheLivePinnedTransition -- -timeout=5m "${flags[@]}" || status=1 ;;
     f39) KUDURRU_F39_LIVE=1 KUDURRU_F39_WORKDIR="$work" \
@@ -74,6 +77,8 @@ for suite in "${suites[@]}"; do
     client-id) KUDURRU_EDGE_LIVE=1 KUDURRU_EDGE_LIVE_WORKDIR="$work" \
       interop_test "$suite" ./cmd/kudurru TestRunServeEdgeClientIDLiveDnsdist \
         TestH3PostClosesFINAlonePipeOnRoundTripError -- -timeout=6m "${flags[@]}" || status=1 ;;
+    devices) KUDURRU_EDGE_LIVE=1 KUDURRU_EDGE_LIVE_WORKDIR="$work" \
+      interop_test "$suite" ./ee/edge/dnsdist TestDevicesLiveDnsdist -- -timeout=6m "${flags[@]}" || status=1 ;;
     *) echo "unknown suite $suite" >&2; exit 2 ;;
   esac
 done

@@ -16,10 +16,11 @@ Look up the ports that kudurru uses and the secrets that it reads.
 | 8081 | TCP | Health checks: `/healthz/live`, `/healthz/ready`, `/healthz/startup`. They need no sign-in. |
 | 8082 | TCP | Between the nodes of one deployment, always with TLS |
 | 8084, 8085 | TCP | Health and metrics of the dnsdist and keepalived supervisors |
+| 8443 | TCP | [Managed devices](devices.md), when you turn them on. Also UDP with `listeners.devices.http3`. |
 | 8888 | TCP | [external-dns webhook](integrations-webhook.md), when you turn it on |
 | 9153 | TCP | [Metrics](monitoring.md) for Prometheus |
 
-Let clients reach only the DNS ports, the block page and, if they need it, the dashboard.
+Let clients reach only the DNS ports, the block page, port 8443 for managed devices and, if they need it, the dashboard.
 Keep 8081, 8082, 8084, 8085, 8888 and 9153 on your management network.
 
 For outgoing traffic, an upstream group that forwards needs its servers and the bootstrap resolvers.
@@ -45,6 +46,7 @@ openssl rand -base64 32
 ```
 
 The encryption key protects sessions and stored secrets, and the connection between the nodes. All nodes of one deployment use the same key.
+Laptops with the agent also [recognize the server by this key](devices-maintenance.md#change-the-encryption-key).
 
 CAUTION: Keep a copy of the encryption key in a safe place. Without it, kudurru cannot read the stored secrets in a backup.
 

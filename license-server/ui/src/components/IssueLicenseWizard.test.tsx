@@ -116,5 +116,6 @@ test('a personal key keeps every feature and 3 nodes; all features sends null', 
   fireEvent.click(within(wizard()).getByRole('button', { name: 'Sign and issue' }));
   await waitFor(() => expect(api.callsTo('licenseIssue')).toHaveLength(1));
   expect(api.callsTo('licenseIssue')[0]?.body).toMatchObject({ plan: 'personal', nodes: 3, features: null, expiresOn: '2027-10-12' });
+  expect(api.callsTo('licenseIssue')[0]?.body).not.toHaveProperty('devices');
   await issuedAndOpened();
 });

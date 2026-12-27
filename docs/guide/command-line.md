@@ -22,6 +22,8 @@ In Docker, run a host command in the container:
 docker exec kudurru kudurru health --ready
 ```
 
+The container can also run the client commands. [Sign in there](../deploy/devices.md#sign-in-for-the-commands) first.
+
 ## Connect to a server
 
 1. Sign in with a local account:
@@ -100,6 +102,8 @@ kudurru logout office --remove
 | Follow the blocked queries | `kudurru logs --status-class blocked --follow` |
 | Show the most frequent blocked names | `kudurru stats top --dim domains --blocked` |
 | Clear the cache | `kudurru cache flush` |
+| Make a link for a [laptop](devices/README.md) | `kudurru devices add` |
+| Show the laptops with the agent | `kudurru devices list` |
 | Change a setting | `kudurru settings set cache.maxEntries=200000` |
 | Set the default value again | `kudurru settings set cache.maxEntries-` |
 | Send a request to any API path | `kudurru api GET /stats/summary` |
@@ -169,6 +173,7 @@ A command stops with an error after 30 seconds. `--request-timeout` permits 5 mi
 |---|---|
 | Back up and restore | [Back up and restore](maintenance.md) |
 | Manage users and programs | [Users and sign-in](dashboard/identity.md#use-the-command-line) |
+| Add, approve and revoke laptops | [Managed devices](../deploy/devices.md) |
 | Manage an SQLite cluster | [SQLite cluster](../deploy/sqlite-cluster.md) |
 | Manage TSIG keys | [TSIG keys](../deploy/tsig-keys.md) |
 | Run integrations | [Integrations](../deploy/integrations.md) |

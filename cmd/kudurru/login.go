@@ -223,7 +223,7 @@ or automatic retries.`,
 			cfg.CurrentContext = name
 			if err := cfg.Save(); err != nil {
 				if username != "" || strings.Count(token, ".") == 2 {
-					return loginStageError("save login context", err)
+					return loginSaveError(cfg.Path(), err)
 				}
 				return err
 			}

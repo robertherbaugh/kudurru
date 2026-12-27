@@ -4078,6 +4078,257 @@
       "max": 8
     },
     {
+      "path": "devices.credentialMaxAge",
+      "type": "duration",
+      "scope": "cluster",
+      "default": "0s",
+      "help": "Replace the credential of every agent after this long, e.g. 2160h (90 days); at least 24h. 0s (the default) never replaces it: a credential is a long random secret, and each replacement is a write to the store. Set it when a rule of your organization asks for it.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Replace credentials after",
+      "group": "Devices",
+      "presets": [
+        "0s",
+        "720h",
+        "2160h",
+        "8760h"
+      ]
+    },
+    {
+      "path": "devices.defaultGroup",
+      "type": "string",
+      "scope": "cluster",
+      "default": "default/default",
+      "help": "Client group, as namespace/name, of a device that is enrolled without naming one, e.g. default/laptops. The group decides which policies apply and how the agent behaves.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Default client group",
+      "group": "Devices",
+      "ref": "clientGroup"
+    },
+    {
+      "path": "devices.enabled",
+      "type": "bool",
+      "scope": "cluster",
+      "default": false,
+      "help": "Manage laptops and other devices that use this server from every network: each has a credential of its own and gets the policy of its client group wherever it is. Turning it on starts the devices listener (listeners.devices). Needs a license with the devices feature to enroll devices; those already enrolled keep working without one.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Managed devices",
+      "group": "Devices"
+    },
+    {
+      "path": "devices.endpoints",
+      "type": "list",
+      "scope": "cluster",
+      "default": [],
+      "help": "Addresses at which devices reach this server, at most 8, in the order to try: usually one in the home or office network and one reachable from the Internet. Without one, no device can be enrolled. Devices learn a change with their next contact and keep the old list until one address of the new one works.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Addresses for devices",
+      "group": "Devices",
+      "items": {
+        "fields": [
+          {
+            "help": "Short name of the endpoint, unique in the list, e.g. home or away: at most 32 lower-case letters, digits and hyphens. The agent reports by this name.",
+            "label": "ID",
+            "name": "id",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "format": "url",
+            "help": "https URL of DNS over HTTPS as a device sees it, e.g. https://192.168.1.10:8443/dns-query.",
+            "label": "DNS address",
+            "name": "dns",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "format": "url",
+            "help": "https URL of the agent API, only when it is on another host or port than the DNS address, e.g. https://dns-api.example.com behind an ingress; /kudurru-agent/v1 is added to an address without a path. Empty means the host and port of the DNS address.",
+            "label": "Agent API address",
+            "name": "api",
+            "type": "string"
+          },
+          {
+            "help": "Optional IP addresses of the host name in the DNS address, at most 8, for devices in a network whose DNS does not know the name. Leave it empty for a name whose address changes.",
+            "items": {
+              "format": "ip",
+              "help": "One IP address.",
+              "type": "string"
+            },
+            "label": "Fixed addresses",
+            "name": "addresses",
+            "type": "string[]"
+          },
+          {
+            "default": "auto",
+            "enum": [
+              {
+                "help": "Pinned key when the address leads to kudurru's devices listener with the certificate kudurru makes itself, public certificate otherwise. Suits most setups.",
+                "label": "Automatic",
+                "value": "auto"
+              },
+              {
+                "help": "Devices accept only the key of this server, whatever name or date its certificate has. No public certificate is needed; nothing in front may end TLS.",
+                "label": "Pinned key",
+                "value": "pin"
+              },
+              {
+                "help": "Devices check the certificate like a browser. Choose it when a reverse proxy, an ingress or the dnsdist edge ends TLS at this address.",
+                "label": "Public certificate",
+                "value": "webpki"
+              }
+            ],
+            "help": "How devices prove that the server at this address is yours: auto (the default), pin or webpki.",
+            "label": "Trust",
+            "name": "trust",
+            "type": "string"
+          },
+          {
+            "enum": [
+              {
+                "help": "Reachable only inside the network the server is in.",
+                "label": "Home or office network",
+                "value": "lan"
+              },
+              {
+                "help": "Reachable from the Internet, for devices that are away.",
+                "label": "Everywhere",
+                "value": "public"
+              }
+            ],
+            "help": "Where the address works: lan or public. Without a public address, devices that are away use the DNS of the network they are in.",
+            "label": "Reachable from",
+            "name": "scope",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "help": "One address at which managed devices reach this server.",
+        "type": "object"
+      }
+    },
+    {
+      "path": "devices.enrollment.browser",
+      "type": "bool",
+      "scope": "cluster",
+      "default": false,
+      "help": "Let people enroll their own device without a link that holds a secret: the agent opens the dashboard, the person signs in and confirms a code. Meant for companies with single sign-on. Needs the address of the dashboard.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Enroll with sign-in",
+      "group": "Devices"
+    },
+    {
+      "path": "devices.enrollment.dashboardURL",
+      "type": "string",
+      "scope": "cluster",
+      "default": "",
+      "help": "https address of the dashboard that the agent opens for a person who enrolls with sign-in, e.g. https://dns.example.com:8080. Empty uses blockPage.dashboardURL.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Dashboard URL for enrollment",
+      "group": "Devices",
+      "format": "url"
+    },
+    {
+      "path": "devices.enrollment.group",
+      "type": "string",
+      "scope": "cluster",
+      "default": "",
+      "help": "Client group, as namespace/name, of a device enrolled with sign-in, e.g. default/staff. Empty uses devices.defaultGroup.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Client group for sign-in",
+      "group": "Devices",
+      "ref": "clientGroup"
+    },
+    {
+      "path": "devices.enrollment.requireApproval",
+      "type": "bool",
+      "scope": "cluster",
+      "default": true,
+      "help": "A device enrolled with sign-in waits until somebody with the permission devices.approve approves it; somebody who holds that permission approves the device with the code. Off lets every person with devices.own add a device, which uses a license seat.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Approve sign-in enrollments",
+      "group": "Devices"
+    },
+    {
+      "path": "devices.instance",
+      "type": "string",
+      "scope": "cluster",
+      "default": "",
+      "help": "Identity of this server or cluster that every enrolled device remembers, 8 to 64 letters, digits and hyphens. Empty uses the cluster ID of the store; turning devices on in the dashboard saves that ID here, so that devices still find a server moved to another store. Changing it cuts off every enrolled device until it gets a new link. Required with cluster.role: static.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Server identity",
+      "group": "Devices"
+    },
+    {
+      "path": "devices.rateLimit.burst",
+      "type": "int",
+      "scope": "cluster",
+      "default": 1000,
+      "help": "Queries one device may send at once before devices.rateLimit.qps applies, e.g. 1000; a laptop that wakes up asks many names together. 0 removes the limit.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Query burst per device",
+      "group": "Devices",
+      "min": 0,
+      "max": 1000000
+    },
+    {
+      "path": "devices.rateLimit.qps",
+      "type": "int",
+      "scope": "cluster",
+      "default": 100,
+      "help": "Most queries per second one device may send over time, e.g. 100; it replaces the limits by address (ratelimit) for a verified device. 0 removes the limit.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Queries per second per device",
+      "group": "Devices",
+      "min": 0,
+      "max": 1000000
+    },
+    {
+      "path": "devices.recordAddress",
+      "type": "bool",
+      "scope": "cluster",
+      "default": true,
+      "help": "Keep the network address a device last used, in its status and in the query log as far as querylog.privacy allows. Off keeps names without addresses, so the log does not tell where a person was.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Record device addresses",
+      "group": "Devices"
+    },
+    {
       "path": "vip.observation.runDir",
       "type": "string",
       "scope": "node",

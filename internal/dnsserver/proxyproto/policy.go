@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/robertherbaugh/kudurru/internal/clientid"
+	"github.com/robertherbaugh/kudurru/internal/devicecred"
 )
 
 // MinSecretLen is the shortest shared secret NewPolicy accepts. The
@@ -293,7 +294,7 @@ func (p *Policy) authenticate(peer netip.AddrPort, h *Header) (netip.AddrPort, b
 //
 // The returned payload aliases b. On a disabled Policy Datagram returns b
 // unchanged.
-func (p *Policy) Datagram(peer netip.AddrPort, b []byte, identity ...func(string)) (payload []byte, client netip.AddrPort, proxied bool, err error) {
+func (p *Policy) Datagram(peer netip.AddrPort, b []byte, identity ...func(Identity)) (payload []byte, client netip.AddrPort, proxied bool, err error) {
 	if !p.Enabled() || !HasSignature(b) {
 		return b, peer, false, nil
 	}
@@ -309,10 +310,8 @@ func (p *Policy) Datagram(peer netip.AddrPort, b []byte, identity ...func(string
 	if err != nil {
 		return nil, netip.AddrPort{}, false, err
 	}
-	if proxied {
-		if err := p.clientIdentity(peer, h, identity); err != nil {
-			return nil, netip.AddrPort{}, false, err
-		}
+	if err := p.clientIdentity(peer, h, proxied, identity); err != nil {
+		return nil, netip.AddrPort{}, false, err
 	}
 	return b[n:], client, proxied, nil
 }
@@ -329,7 +328,7 @@ func (p *Policy) Datagram(peer netip.AddrPort, b []byte, identity ...func(string
 // It reads only as far as needed to rule a header out, so a DNS or TLS
 // stream costs one Read. The caller sets the read deadline. On a disabled
 // Policy Stream reads nothing.
-func (p *Policy) Stream(peer netip.AddrPort, r io.Reader, identity ...func(string)) (consumed []byte, client netip.AddrPort, proxied bool, err error) {
+func (p *Policy) Stream(peer netip.AddrPort, r io.Reader, identity ...func(Identity)) (consumed []byte, client netip.AddrPort, proxied bool, err error) {
 	if !p.Enabled() {
 		return nil, peer, false, nil
 	}
@@ -369,36 +368,80 @@ func (p *Policy) Stream(peer netip.AddrPort, r io.Reader, identity ...func(strin
 	if err != nil {
 		return nil, netip.AddrPort{}, false, err
 	}
-	if proxied {
-		if err := p.clientIdentity(peer, h, identity); err != nil {
-			return nil, netip.AddrPort{}, false, err
-		}
+	if err := p.clientIdentity(peer, h, proxied, identity); err != nil {
+		return nil, netip.AddrPort{}, false, err
 	}
 	return nil, client, proxied, nil
 }
 
+// Identity is what an authenticated header says about the client besides its
+// address. At most one of the fields is set.
+type Identity struct {
+	// ClientID is the policy selector of TLVTypeClientID. It is no proof of
+	// anything.
+	ClientID string
+	// Device is the credential of a managed device, from TLVTypeDevice or from a
+	// device-shaped label in TLVTypeClientID (dev-docs/device-agent.md 5.13). It is
+	// presented and not verified; without an ID it is a broken path credential,
+	// which no index knows. The raw credential stays in the header.
+	Device *devicecred.Presented
+}
+
 // clientIdentity runs only after authentication. Even loopback ID propagation
 // requires the shared secret; the address-only loopback exemption is narrower.
-func (p *Policy) clientIdentity(peer netip.AddrPort, h Header, observers []func(string)) error {
-	id := ""
+//
+// A device credential is never ignored, because the query would then be an
+// anonymous one: a second or malformed TLVTypeDevice, and one in a header that names
+// no client (LOCAL, AF_UNSPEC), drop the header.
+func (p *Policy) clientIdentity(peer netip.AddrPort, h Header, proxied bool, observers []func(Identity)) error {
+	var id Identity
+	hasID, hasDevice := false, false
 	for rest := h.RawTLVs; len(rest) >= 3; {
 		n := int(binary.BigEndian.Uint16(rest[1:3]))
 		if len(rest) < n+3 {
+			if !proxied {
+				break // Parse checked the list; nothing in it is used
+			}
 			return p.drop(ReasonMalformed, peer, ErrMalformed)
 		}
-		if rest[0] == TLVTypeClientID {
-			if len(p.secret) == 0 {
-				return p.drop(ReasonUnauthenticated, peer, errNeedTLV)
-			}
-			value, ok := clientid.Normalize(string(rest[3 : 3+n]))
-			if !ok || id != "" {
+		typ, value := rest[0], rest[3:3+n]
+		rest = rest[3+n:]
+		if typ != TLVTypeDevice && typ != TLVTypeClientID {
+			continue
+		}
+		if !proxied {
+			if _, shaped, _ := devicecred.FromLabel(string(value)); shaped || typ == TLVTypeDevice {
 				return p.drop(ReasonMalformed, peer, ErrMalformed)
 			}
-			id = value
+			continue
 		}
-		rest = rest[3+n:]
+		if len(p.secret) == 0 {
+			return p.drop(ReasonUnauthenticated, peer, errNeedTLV)
+		}
+		if typ == TLVTypeDevice {
+			device, ok := devicecred.FromHeaderValue(string(value))
+			if !ok || hasDevice {
+				return p.drop(ReasonMalformed, peer, ErrMalformed)
+			}
+			hasDevice, id.Device = true, &device
+			continue
+		}
+		label, ok := clientid.Normalize(string(value))
+		if !ok || hasID {
+			return p.drop(ReasonMalformed, peer, ErrMalformed)
+		}
+		hasID = true
+		if path, shaped, _ := devicecred.FromLabel(label); !shaped {
+			id.ClientID = label
+		} else if !hasDevice {
+			path.Form = devicecred.FormPath
+			id.Device = &path
+		}
 	}
-	if id != "" {
+	if id.Device != nil {
+		id.ClientID = ""
+	}
+	if id != (Identity{}) {
 		for _, observe := range observers {
 			if observe != nil {
 				observe(id)

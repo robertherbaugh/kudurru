@@ -52,7 +52,7 @@ The writing rules are in [dev-docs/docs-style.md](../dev-docs/docs-style.md).
 | `/deploy/` | `docs/deploy`: installation, operation, and the features that need server configuration |
 | `/enterprise/` | `docs/enterprise.md` |
 | `/architecture/` | `docs/architecture`: how kudurru works, for readers; the engineering detail is in `dev-docs/architecture` and is not published. The hand-drawn diagrams are served from `docs/architecture/diagrams`. The browser draws the Mermaid blocks with the bundle in `docs-site/vendor/mermaid`, loaded only on pages that have one |
-| `/reference/` | `docs-site/content/reference`, generated: `hack/docsgen` (settings, CRDs, endpoint index) and `TestCLIReferenceDrift` in `cmd/kudurru` (CLI) |
+| `/reference/` | `docs-site/content/reference`, generated: `hack/docsgen` (settings, CRDs, endpoint index), `TestCLIReferenceDrift` in `cmd/kudurru` (CLI) and `TestAgentCLIReferenceDrift` in `ee/agent/cli` (CLI of the agent) |
 | `/reference/api/explorer/` | `api/openapi.json`, rendered by the Scalar bundle in `internal/api/scalar` |
 | `/project/*` | `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, `LICENSING.md`, `COMMERCIAL_LICENSE_AGREEMENT.md` and the folder-specific license notices |
 

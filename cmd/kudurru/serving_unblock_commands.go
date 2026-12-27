@@ -4,16 +4,12 @@ import (
 	"context"
 	"net/http"
 
-	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/api"
 	"github.com/robertherbaugh/kudurru/internal/audit"
-	"github.com/robertherbaugh/kudurru/internal/config"
 	"github.com/robertherbaugh/kudurru/internal/rbac"
-	"github.com/robertherbaugh/kudurru/internal/serving"
 	"github.com/robertherbaugh/kudurru/internal/servingauth"
 	"github.com/robertherbaugh/kudurru/internal/servinghttp"
 	"github.com/robertherbaugh/kudurru/internal/store"
-	"github.com/robertherbaugh/kudurru/internal/store/replication"
 	"github.com/robertherbaugh/kudurru/internal/store/sqlite"
 	"github.com/robertherbaugh/kudurru/internal/unblock"
 )
@@ -73,55 +69,17 @@ func (s *servingRuntime) executeUnblockCurrent(ctx context.Context, tx *sqlite.C
 	return unblock.ExecuteCurrent(store.WithActor(ctx, actor), tx, target, d, s.opts.Now().UTC())
 }
 
-// SweepUnblock is an explicit system writer command. It binds the original
-// elected episode and full dependency exclusions, without an HTTP lease or a
-// human grant. Expiring a prior approval remains available after license loss.
+// SweepUnblock is an explicit system writer command (systemCommand). Expiring a
+// prior approval remains available after license loss.
 func (s *servingRuntime) SweepUnblock(ctx context.Context) (unblock.SweepResult, error) {
 	var out unblock.SweepResult
-	status := s.primary.driver.Status()
-	if !status.Running {
-		return out, replication.ErrFenced
-	}
-	writer := s.primary.writer.active.Load()
-	ctx, release, err := s.primary.writer.bind(ctx, status.Writer)
-	if err != nil {
-		return out, err
-	}
-	defer release()
-	target := serving.TermActivation{Term: status.Writer.Term, Incarnation: status.Writer.Incarnation}
-	check := func(ctx context.Context) error {
-		if !s.primary.writer.current(writer) {
-			return replication.ErrFenced
-		}
-		return s.writerCurrent(ctx, target)
-	}
-	if err := check(ctx); err != nil {
-		return out, err
-	}
-	err = s.providers.WithCommand(ctx, target, func(ctx context.Context, tx *sqlite.CommandTx, _ servingauth.Dependencies) error {
-		if err := check(ctx); err != nil {
-			return err
-		}
-		if err := tx.RequireCommitCheck(check); err != nil {
-			return err
-		}
-		var settings public.Kudurru
-		if err := tx.Get(ctx, store.Key{Kind: "Kudurru", Name: "default"}, &settings); err != nil {
-			return err
-		}
-		document, err := servingSettingsDocument(&settings)
-		if err != nil {
-			return err
-		}
-		cfg, _, err := config.ApplyClusterDocument(s.opts.Config, document)
+	err := s.systemCommand(ctx, func(ctx context.Context, tx *sqlite.CommandTx) error {
+		cfg, err := s.commandSettings(ctx, tx)
 		if err != nil {
 			return err
 		}
 		out, err = unblock.SweepCurrent(store.WithActor(ctx, unblock.SystemActor), tx, s.opts.Now().UTC(), cfg.UnblockRequests.PendingExpiry.Std(), cfg.UnblockRequests.Retention.Std())
 		return err
 	})
-	if err == nil {
-		s.publisher.Wake()
-	}
 	return out, err
 }

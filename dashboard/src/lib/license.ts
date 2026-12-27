@@ -1,7 +1,9 @@
 // The licensed features as the dashboard describes them, and what the
 // license banner says. The server (internal/license) decides; this file only
 // words it. docs/architecture/licensing.md.
+import { ApiError } from '../api/client';
 import type { LicenseInfo } from '../api/types';
+import { LOCKS, type SeatsLock } from './devices';
 import { formatExact } from './format';
 
 /** The edition's contact for free personal keys and commercial licenses. */
@@ -15,6 +17,9 @@ export const LICENSING_URL = 'https://docs.kudurru.io/project/licensing/';
 
 /** The license text itself, on the project's website (also in the docs). */
 export const LICENSE_TEXT_URL = 'https://kudurru.io/license/text/';
+
+/** The License page with the field for the key ready to type in. */
+export const LICENSE_KEY_HREF = '/license?key=1';
 
 export interface FeatureInfo {
   /** The license.Feature value in GET /license `features`. */
@@ -31,6 +36,12 @@ export const FEATURES: FeatureInfo[] = [
   { key: 'audit', label: 'Audit trail', unlocks: 'The Audit Log page, stored events, integrity verification and export. Audit log lines are always written.' },
   { key: 'longterm', label: 'Long-term statistics', unlocks: 'Statistics for periods older than 24 hours. They are collected either way.' },
   { key: 'requests', label: 'Unblock requests', unlocks: 'The request form on the block page and the Requests page. The block page itself is free.' },
+  {
+    key: 'devices',
+    label: 'Managed devices',
+    unlocks:
+      'Enrolling laptops and desktops whose DNS stays on this server on any network. Needs a device number; a personal key covers 100 without one. Enrolled devices keep working without a key.',
+  },
   { key: 'edge', label: 'High-availability edge', unlocks: 'The dnsdist and keepalived supervisors and the floating address.' },
   { key: 'branding', label: 'Custom branding', unlocks: 'Enterprise only: organization name, PNG logos, tab icon, and accent color on the dashboard, sign-in page, and block page.' },
   { key: 'integrations', label: 'Integrations', unlocks: 'The external-dns webhook and other integrations.' },
@@ -121,6 +132,12 @@ export interface LicenseNotice {
   description: string;
 }
 
+const DEVICES_OVER_LIMIT: LicenseNotice = {
+  status: 'warning',
+  title: 'More devices than the license allows',
+  description: 'New devices cannot be enrolled until the number is back under the limit. Enrolled devices keep working.',
+};
+
 /**
  * What the banner above every page says about the license, or null when
  * there is nothing to act on. A node without a key is not nagged (it is a
@@ -150,6 +167,7 @@ export function licenseNotice(l: LicenseInfo | undefined, now = Date.now()): Lic
         description: 'This node runs with the free limits until the key is renewed. DNS is not affected.',
       };
     case 'grace': {
+      if (l.devicesOverLimit) return DEVICES_OVER_LIMIT;
       const left = daysUntil(l.graceEndsAt, now);
       return {
         status: 'warning',
@@ -158,6 +176,7 @@ export function licenseNotice(l: LicenseInfo | undefined, now = Date.now()): Lic
       };
     }
     case 'active': {
+      if (l.devicesOverLimit) return DEVICES_OVER_LIMIT;
       const left = daysUntil(l.expiresAt, now);
       if (left !== undefined && left <= EXPIRY_WARNING_DAYS) {
         return {
@@ -200,6 +219,48 @@ export function policyLimitNotice(limit: number, names: string[]): { title: stri
     return { title, description: keep };
   }
   return { title: `Without a valid license key at most ${formatExact(limit)} policies are available`, description: keep };
+}
+
+/** Managed devices on the License page: how many the license covers and how many are enrolled. */
+export function deviceLimitLabel(l: Pick<LicenseInfo, 'devices' | 'devicesInUse'>): string {
+  if (l.devices > 0) return `${formatExact(l.devicesInUse)} of ${formatExact(l.devices)}`;
+  return l.devicesInUse > 0 ? `${formatExact(l.devicesInUse)} enrolled, none licensed` : 'None';
+}
+
+/**
+ * Why no other device can be enrolled, or null. The first reason wins. Devices
+ * that are enrolled keep working in every state (dev-docs/device-agent.md 10.3).
+ */
+export function enrollmentLock(l: LicenseInfo): SeatsLock | null {
+  switch (l.state) {
+    case 'community':
+      return LOCKS.none;
+    case 'expired':
+      return LOCKS.expired;
+    case 'invalid':
+      return LOCKS.invalid;
+  }
+  if (!l.features.includes('devices') || l.devices === 0) return LOCKS.notIncluded;
+  return l.devicesInUse >= l.devices ? LOCKS.full(l.devices) : null;
+}
+
+/** Why the server did not store a pasted key (PUT /license), under the field;
+ * null for an error that has nothing to do with the key. */
+export function licenseKeyError(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  const hint = typeof err.hint === 'string' ? ` ${sentence(err.hint)}` : '';
+  if (err.status === 400) {
+    // An expired key was pasted correctly; one that cannot be read often lacks a part.
+    const cut = /signed token|signature/.test(err.message) ? ' Copy the whole key and paste it again.' : '';
+    return `The key was not accepted. ${sentence(err.message.replace(/^key: /, ''))}${cut}`;
+  }
+  if (err.key === 'license_source_locked' || err.status === 501) return `${sentence(err.message)}${hint}`;
+  return null;
+}
+
+function sentence(s: string): string {
+  const t = s.trim().replace(/\.$/, '');
+  return `${t.charAt(0).toUpperCase()}${t.slice(1)}.`;
 }
 
 /** A sentence for a feature that needs a key; `what` names the thing. */

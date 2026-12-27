@@ -3,6 +3,8 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { qk } from '../../api/context';
 import type { ExternalUser, Me } from '../../api/types';
+import { mockDevices, setDeviceState } from '../../mocks/devices';
+import { mockDB } from '../../mocks/handlers';
 import { server } from '../../test/setup';
 import { API, renderWithApp } from '../../test/utils';
 import { ExternalUsersPanel } from './ExternalUsers';
@@ -39,6 +41,16 @@ describe('external account administration', () => {
     await screen.findByRole('button', { name: 'Enable account' });
     expect(screen.getByRole('button', { name: 'Enable account' })).not.toBeInteractionDisabled();
     expect(calls).toBe(1);
+  });
+  it('says that the devices of a disabled person keep working', async () => {
+    setDeviceState(mockDB(), 'fleet');
+    for (const d of mockDevices().devices.slice(0, 2)) d.owner = row.username;
+    await open();
+    click('Disable account');
+    expect(await within(screen.getByRole('dialog')).findByTestId('owner-devices')).toHaveTextContent('2 devices of this account keep working');
+    confirm('Cancel');
+    click('Log out everywhere');
+    expect(within(screen.getByRole('dialog')).queryByTestId('owner-devices')).toBeNull();
   });
   it.each([409, 503, 0])('never retries an uncertain or stale command (%s)', async (status) => {
     await open(); let calls = 0;

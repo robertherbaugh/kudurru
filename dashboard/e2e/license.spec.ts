@@ -1,14 +1,14 @@
 // Licensing against the real server (docs/architecture/licensing.md). The
-// shared node runs with the suite's test key and every feature on; a second
-// node without a key shows the community license: the license page, the
-// pages that ask for a key instead of their content (with no failed request
-// behind them), and the seeded default as its only policy: Policies says so
-// and the API answers 402 to a second one.
+// shared node runs with the suite's test key, which includes every feature but
+// managed devices; a second node without a key shows the community license:
+// the license page, the pages that ask for a key instead of their content
+// (with no failed request behind them), and the seeded default as its only
+// policy: Policies says so and the API answers 402 to a second one.
 import { request as pwRequest } from '@playwright/test';
 import { env, expect, main, settle, SIGNED_OUT_401, test } from './fixtures';
 import { ADMIN_USER, startServer, type Server } from './support/kudurru';
 
-test('the license page shows the test key, its limits and every feature as included', async ({ page }) => {
+test('the license page shows the test key, its limits and what it includes', async ({ page }) => {
   await page.goto('/license');
   await settle(page);
   await expect(main(page).getByRole('heading', { name: 'License', level: 1 })).toBeVisible();
@@ -18,6 +18,9 @@ test('the license page shows the test key, its limits and every feature as inclu
   for (const f of ['rbac', 'oidc', 'audit', 'longterm', 'requests', 'edge', 'integrations']) {
     await expect(page.getByTestId(`feature-${f}`)).toContainText('Included');
   }
+  // This key names no device number, so it includes no managed devices (devices.spec.ts has one that does).
+  await expect(page.getByTestId('feature-devices')).toContainText('Needs a key');
+  await expect(page.getByTestId('license-devices')).toHaveText('None');
   // A healthy key shows no banner above the pages.
   await expect(page.getByTestId('license-banner')).toHaveCount(0);
 });
@@ -70,7 +73,7 @@ test.describe('a node without a key', () => {
     await expect(main(page).getByText('No key', { exact: true }).first()).toBeVisible();
     await expect(page.getByTestId('license-nodes')).toHaveText('1 of 1');
     await expect(main(page).getByText('1 (the default policy)', { exact: true })).toBeVisible();
-    for (const f of ['rbac', 'oidc', 'audit', 'longterm', 'requests', 'edge', 'integrations']) {
+    for (const f of ['rbac', 'oidc', 'audit', 'longterm', 'requests', 'devices', 'edge', 'integrations']) {
       await expect(page.getByTestId(`feature-${f}`)).toContainText('Needs a key');
     }
 

@@ -140,7 +140,7 @@ export function MatchersField({ value, onChange, isDisabled, showErrors }: Match
         </Text>
         {value.length === 0 ? (
           <Text type="supporting" display="block">
-            No matchers yet: the group matches nobody.
+            No matchers yet: no address or name leads to this group. Managed devices are in their group without one.
           </Text>
         ) : null}
         <VStack as="ol" gap={3} aria-label="Matchers" style={LIST_RESET}>

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -65,6 +66,7 @@ type reconciler struct {
 	// reconciler across passes; passes are serialised by its loadMu.
 	seen         map[store.Key]agreement
 	roleBindings RoleBindingEffects
+	devices      bool // Options.Devices
 }
 
 // agreement is a document (by hash) known to match the stored object at
@@ -199,12 +201,16 @@ func (p *pass) identify(d document) (item, bool) {
 	}
 	gv, err := schema.ParseGroupVersion(apiVersion)
 	served, namespaced, known := p.r.v.GroupVersionKind(store.Kind(kind))
+	hint := "known kinds: " + kindList(p.r.v)
+	if store.Kind(kind) == kindDevice {
+		served, known, hint = deviceGVK, p.r.devices, deviceHint
+	}
 	if err != nil || !known || gv.Group != served.Group {
 		p.diag(Diagnosis{
 			Severity: SeverityError, Reason: ReasonUnknownKind, Source: d.source, Document: d.index,
 			Object:  kind + "/" + name,
 			Message: fmt.Sprintf("%s %s is not a kudurru.io kind", apiVersion, kind),
-			Hint:    "known kinds: " + kindList(p.r.v),
+			Hint:    hint,
 		})
 		return item{}, false
 	}
@@ -234,7 +240,7 @@ func (p *pass) apply(ctx context.Context, it item) {
 		note = &x
 	}
 
-	existing, err := newObject(it.gvk)
+	existing, err := p.r.newTyped(it.gvk)
 	if err != nil {
 		skip(SeverityError, ReasonUnknownKind, "", err.Error(), "", nil)
 		return
@@ -300,36 +306,27 @@ func (p *pass) apply(ctx context.Context, it item) {
 		}
 		old = &unstructured.Unstructured{Object: m}
 	}
-	if err := p.r.v.ValidateUnstructured(ctx, u, old); err != nil {
-		reason, msg, hint, fields := ReasonInvalid, err.Error(), "", []string(nil)
-		if ve, ok := validator.AsError(err); ok {
-			hint, fields = ve.Hint(), ve.Fields()
-		} else if errors.Is(err, validator.ErrUnknownKind) {
-			reason = ReasonUnknownKind
+	obj, refusal := p.typed(it, u, func(u *unstructured.Unstructured) (store.Object, error) {
+		if err := p.r.v.ValidateUnstructured(ctx, u, old); err != nil {
+			return nil, err
 		}
-		skip(SeverityError, reason, "", msg, hint, fields)
-		return
-	}
-	obj, err := newObject(it.gvk)
-	if err == nil {
-		err = runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(u.Object, obj, true)
-	}
-	if err != nil {
-		skip(SeverityError, ReasonInvalid, "", err.Error(), "", nil)
-		return
-	}
-	obj.GetObjectKind().SetGroupVersionKind(it.gvk)
-	// The typed encoding always carries non-pointer structs a document may
-	// omit (DNSZone spec.policy), and the driver defaults them when it
-	// validates the typed write (the apiserver in Kubernetes). Default them
-	// here too, so the comparison below sees what the store will hold and an
-	// unchanged document stays unchanged in every driver.
-	if err := p.r.v.Validate(ctx, obj, existing); err != nil {
-		hint, fields := "", []string(nil)
-		if ve, ok := validator.AsError(err); ok {
-			hint, fields = ve.Hint(), ve.Fields()
+		obj, err := newObject(it.gvk)
+		if err == nil {
+			err = runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(u.Object, obj, true)
 		}
-		skip(SeverityError, ReasonInvalid, "", err.Error(), hint, fields)
+		if err != nil {
+			return nil, err
+		}
+		obj.GetObjectKind().SetGroupVersionKind(it.gvk)
+		// The typed encoding always carries non-pointer structs a document may
+		// omit (DNSZone spec.policy), and the driver defaults them when it
+		// validates the typed write (the apiserver in Kubernetes). Default them
+		// here too, so the comparison below sees what the store will hold and an
+		// unchanged document stays unchanged in every driver.
+		return obj, p.r.v.Validate(ctx, obj, existing)
+	})
+	if refusal != nil {
+		skip(SeverityError, refusal.Reason, "", refusal.Message, refusal.Hint, refusal.Fields)
 		return
 	}
 
@@ -447,7 +444,11 @@ func (p *pass) sourceBroken(src string) bool {
 
 // deleteOrphans deletes file-managed objects that no source declares.
 func (p *pass) deleteOrphans(ctx context.Context) {
-	for _, kind := range p.r.v.Kinds() {
+	kinds := p.r.v.Kinds()
+	if p.r.devices {
+		kinds = append(slices.Clone(kinds), kindDevice)
+	}
+	for _, kind := range kinds {
 		opts := store.ListOptions{Limit: listPageSize}
 		for {
 			page, err := p.r.st.List(ctx, kind, opts)

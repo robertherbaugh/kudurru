@@ -130,6 +130,12 @@ Takes (dict "root" $ "sidecar" bool).
 {{- if or (eq $m "deployment") (eq $m "daemonset") }}true{{ end -}}
 {{- end -}}
 
+{{/* edge.devices; an unquoted off is the boolean false in YAML 1.1. */}}
+{{- define "kudurru.edge.devices" -}}
+{{- $d := toString .Values.edge.devices -}}
+{{- if has $d (list "" "false") }}off{{ else }}{{ $d }}{{ end -}}
+{{- end -}}
+
 {{/* Legacy data claim selection is independent of separate component mounts. */}}
 {{- define "kudurru.dataPersistence" -}}
 {{- if include "kudurru.standalone" . -}}
@@ -244,6 +250,11 @@ D106) and hot-reloads it, so settings changes do not roll the pods.
 {{- if $s.doq.enabled }}{{ $_ := set $listeners "doq" (list (dict "address" (printf "0.0.0.0:%d" (int $s.doq.port)) "tls" $tls)) }}{{ end -}}
 {{- if $s.doh.enabled }}{{ $_ := set $listeners "doh" (list (dict "address" (printf "0.0.0.0:%d" (int $s.doh.port)) "path" "/dns-query" "tls" $tls)) }}{{ end -}}
 {{- if $s.doh3.enabled }}{{ $_ := set $listeners "doh3" (list (dict "address" (printf "0.0.0.0:%d" (int $s.doh3.port)) "path" "/dns-query" "tls" $tls)) }}{{ end -}}
+{{- end -}}
+{{- with .Values.dns.devices -}}
+{{- if .enabled -}}
+{{- $_ := set $listeners "devices" (dict "address" (printf "0.0.0.0:%d" (int .port)) "http3" .http3) -}}
+{{- end -}}
 {{- end -}}
 {{- if .Values.blockPage.enabled -}}
 {{- $bp := dict "http" (printf ":%d" (int .Values.blockPage.httpPort)) -}}
@@ -448,6 +459,68 @@ are checked by the supervisor's parsed-address validation. */}}
 {{- if and $v.ingress.enabled $v.ingress.traefik.sticky.enabled (or (eq $v.ingress.kind "IngressRoute") (eq $v.ingress.className "traefik")) -}}
 {{- if not (has $v.ingress.traefik.sticky.cookie.sameSite (list "none" "lax" "strict" "None" "Lax" "Strict")) }}{{ fail "ingress.traefik.sticky.cookie.sameSite must be none, lax or strict" }}{{ end -}}
 {{- end -}}
+{{- if not $v.agentIngress -}}
+{{- fail "the values are those of an older chart: run helm upgrade with --reset-then-reuse-values instead of --reuse-values" -}}
+{{- end -}}
+{{- if not (has $v.agentIngress.kind (list "Ingress" "IngressRoute")) -}}
+{{- fail "agentIngress.kind must be Ingress or IngressRoute" -}}
+{{- end -}}
+{{- with $v.agentIngress -}}
+{{- if .enabled -}}
+{{- if not .host }}{{ fail "agentIngress.host is required when agentIngress.enabled" }}{{ end -}}
+{{- if eq .kind "IngressRoute" -}}
+{{- if .tls }}{{ fail "IngressRoute uses agentIngress.traefik.tls, not agentIngress.tls" }}{{ end -}}
+{{- if not .traefik.entryPoints }}{{ fail "agentIngress.traefik.entryPoints must list at least one entry point" }}{{ end -}}
+{{- if regexMatch "[`[:space:]]" .host }}{{ fail "agentIngress.host must be a hostname without spaces or backticks" }}{{ end -}}
+{{- end -}}
+{{- $same := and $v.ingress.enabled (eq .host $v.ingress.host) (eq .className $v.ingress.className) (eq .kind $v.ingress.kind) -}}
+{{- if and $same (or (eq .kind "Ingress") (eq (toJson .traefik.entryPoints) (toJson $v.ingress.traefik.entryPoints))) -}}
+{{- fail "agentIngress.host is the host of ingress on the same controller, which publishes the whole dashboard there; use another host or className" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $edgeDevices := include "kudurru.edge.devices" . -}}
+{{- if not (has $edgeDevices (list "off" "allow" "only")) -}}
+{{- fail (printf "edge.devices must be off, allow or only, not %q" $edgeDevices) -}}
+{{- end -}}
+{{- if and $v.edge.enabled (ne $edgeDevices "off") -}}
+{{- if eq (include "kudurru.edge.mode" .) "sidecar" -}}
+{{- fail "edge.devices needs edge.mode deployment or daemonset: the sidecar has no PROXYv2 secret to carry a device credential; use dns.devices.enabled" -}}
+{{- end -}}
+{{- if not (or $v.service.doh.enabled $v.service.doh3.enabled) -}}
+{{- fail "edge.devices needs service.doh or service.doh3: device credentials arrive over DNS over HTTPS only" -}}
+{{- end -}}
+{{- end -}}
+{{- if $v.dns.devices.enabled -}}
+{{- $port := $v.dns.devices.port -}}
+{{- if or (not (regexMatch "^[0-9]+$" (toString $port))) (lt (int $port) 1) (gt (int $port) 65535) -}}
+{{- fail "dns.devices.port must be a port number in 1-65535" -}}
+{{- end -}}
+{{- $used := dict "8080" "the API" "8081" "the ops listener" "8082" "the internal listener" "9153" "the metrics" -}}
+{{- $_ := set $used (include "kudurru.dnsPort" .) "plain DNS" -}}
+{{- if eq (include "kudurru.edge.mode" .) "sidecar" }}{{ $_ := set $used "8084" "the edge supervisor" }}{{ end -}}
+{{- if or (not $v.edge.enabled) (eq (include "kudurru.edge.mode" .) "sidecar") -}}
+{{- $_ := set $used "53" "plain DNS" -}}
+{{- range $key := list "dot" "doh" -}}
+{{- $l := index $v.service $key -}}
+{{- if $l.enabled }}{{ $_ := set $used (toString $l.port) (printf "service.%s" $key) }}{{ end -}}
+{{- end -}}
+{{- if $v.dns.devices.http3 -}}
+{{- range $key := list "doq" "doh3" -}}
+{{- $l := index $v.service $key -}}
+{{- if $l.enabled }}{{ $_ := set $used (toString $l.port) (printf "service.%s" $key) }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $v.externalDNS.webhook.enabled }}{{ $_ := set $used (toString $v.externalDNS.webhook.port) "externalDNS.webhook" }}{{ end -}}
+{{- if $v.blockPage.enabled -}}
+{{- $_ := set $used (toString $v.blockPage.httpPort) "blockPage.httpPort" -}}
+{{- if $v.blockPage.https.enabled }}{{ $_ := set $used (toString $v.blockPage.https.port) "blockPage.https" }}{{ end -}}
+{{- end -}}
+{{- if hasKey $used (toString (int $port)) -}}
+{{- fail (printf "dns.devices.port %v is already used by %s" $port (index $used (toString (int $port)))) -}}
+{{- end -}}
+{{- end -}}
 {{- range $i, $p := $v.auth.oidc.providers -}}
 {{- if not $p.id }}{{ fail (printf "auth.oidc.providers[%d].id is required" $i) }}{{ end -}}
 {{- if and $p.clientSecretRef (include "kudurru.standalone" $) }}{{ fail (printf "auth.oidc.providers[%d]: clientSecretRef needs mode=kubernetes; use clientSecretFile with extraVolumes" $i) }}{{ end -}}
@@ -462,7 +535,7 @@ are checked by the supervisor's parsed-address validation. */}}
 
 {{/*
 The settings file (/etc/kudurru/settings/settings.yaml): config.settings,
-over the blockPage keys the blockPage values imply.
+over the keys that the blockPage and dns.devices values imply.
 */}}
 {{- define "kudurru.settings" -}}
 {{- $base := dict -}}
@@ -471,6 +544,9 @@ over the blockPage keys the blockPage values imply.
 {{- with .Values.blockPage.ipv4 }}{{ $_ := set $bp "ipv4" . }}{{ end -}}
 {{- with .Values.blockPage.ipv6 }}{{ $_ := set $bp "ipv6" . }}{{ end -}}
 {{- $_ := set $base "blockPage" $bp -}}
+{{- end -}}
+{{- if .Values.dns.devices.enabled -}}
+{{- $_ := set $base "devices" (dict "enabled" true) -}}
 {{- end -}}
 {{- toYaml (mergeOverwrite $base (deepCopy (.Values.config.settings | default dict))) -}}
 {{- end -}}
@@ -524,7 +600,7 @@ hostNetwork pods cannot set namespaced sysctls (docs/deploy/helm.md).
 {{- if not .Values.hostNetwork.enabled -}}
 {{- $edgeMode := include "kudurru.edge.mode" . -}}
 {{- $s := .Values.service -}}
-{{- if or (lt (int (include "kudurru.dnsPort" .)) 1024) (eq $edgeMode "sidecar") (and (not .Values.edge.enabled) (include "kudurru.anyTLS" .)) .Values.dhcp.enabled -}}
+{{- if or (lt (int (include "kudurru.dnsPort" .)) 1024) (eq $edgeMode "sidecar") (and (not .Values.edge.enabled) (include "kudurru.anyTLS" .)) (and .Values.dns.devices.enabled (lt (int .Values.dns.devices.port) 1024)) .Values.dhcp.enabled -}}
 true
 {{- end -}}
 {{- end -}}

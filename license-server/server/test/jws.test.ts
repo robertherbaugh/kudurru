@@ -2,7 +2,8 @@
 // golden/golden.json (signed by internal/license.Sign) reproduced byte for
 // byte, the verifier mirroring license.Verify (whitespace, alg, kid,
 // signature, Go's json.Unmarshal and Claims.Validate), Go's escaping, and
-// the signer's refusals (features: [], nbf, fractions, lone surrogates).
+// the signer's refusals (features: [], nbf, a device number in a personal
+// key or against the features, fractions, lone surrogates).
 import { describe, expect, test } from 'bun:test';
 import { assertSignable, base64url, cleanToken, encodeClaims, encodeHeader, goJsonString, importSigningKey, signCompact, verify, VerifyError } from '../licensing/jws';
 import type { Claims } from '../licensing/types';
@@ -41,17 +42,28 @@ describe('golden vectors (Go license.Sign)', () => {
       const [h, p] = vector.key.split('.');
       expect(base64url(encodeHeader(GOLDEN.kid))).toBe(h!);
       expect(base64url(encodeClaims(claims))).toBe(p!);
-      if (claims.nbf === undefined) {
-        expect(await signCompact(await goldenKey(), GOLDEN.kid, claims)).toBe(vector.key);
-      } else {
+      if (claims.nbf !== undefined) {
         // The portal never signs an nbf; the encoding still matches Go's.
         expect(() => assertSignable(GOLDEN.kid, claims)).toThrow('nbf');
+      } else if (claims.plan === 'personal' && claims.devices !== undefined) {
+        // Nor a device number in a personal key.
+        expect(() => assertSignable(GOLDEN.kid, claims)).toThrow('a personal key carries no device number');
+      } else {
+        expect(await signCompact(await goldenKey(), GOLDEN.kid, claims)).toBe(vector.key);
       }
       const verified = await verify(vector.key, keyring);
       expect(verified.kid).toBe(GOLDEN.kid);
       expect(verified.claims).toEqual(vector.claims as Claims);
     });
   }
+
+  test('the devices claim sits between nodes and features; every portal-signed personal key has none', () => {
+    const payload = (name: string) => Buffer.from(GOLDEN_VECTORS.find((v) => v.name === name)!.key.split('.')[1]!, 'base64url').toString();
+    expect(payload('business, features and devices')).toContain('"nodes":25,"devices":40,"features":["oidc","devices"],"iat":');
+    expect(payload('trial with devices, features and nbf')).toContain('"devices":10,"features":["devices"],"iat":1791849600,"nbf":1791849600,"exp":');
+    // What the portal signed before the claim existed: exactly the same bytes.
+    expect(payload('personal, all features')).toBe('{"jti":"lic_AAAAAAAAAAAA","iss":"kudurru","sub":"Homelab Hank","plan":"personal","nodes":3,"iat":1791849600,"exp":1823385600}');
+  });
 });
 
 describe('Go escaping', () => {
@@ -63,10 +75,12 @@ describe('Go escaping', () => {
     expect(goJsonString(String.fromCharCode(0x7f))).toBe(`"${String.fromCharCode(0x7f)}"`);
   });
 
-  test('features omitted when absent, nbf omitted when 0', () => {
+  test('devices and features omitted when absent, devices and nbf omitted when 0', () => {
     const base: Claims = { jti: 'lic_x', iss: 'kudurru', sub: 'A', plan: 'business', nodes: 2, iat: 1, exp: 2 };
     expect(encodeClaims(base)).toBe('{"jti":"lic_x","iss":"kudurru","sub":"A","plan":"business","nodes":2,"iat":1,"exp":2}');
     expect(encodeClaims({ ...base, nbf: 0 })).not.toContain('nbf');
+    expect(encodeClaims({ ...base, devices: 0 })).toBe(encodeClaims(base));
+    expect(encodeClaims({ ...base, devices: 7, features: ['devices'] })).toContain('"nodes":2,"devices":7,"features":["devices"],"iat":1');
     expect(encodeClaims({ ...base, features: ['oidc'] })).toContain('"nodes":2,"features":["oidc"],"iat":1');
   });
 });
@@ -98,6 +112,13 @@ describe('signer refusals', () => {
     ['unknown plan', { plan: 'pro' }, 'plan "pro"'],
     ['lone surrogate', { sub: 'a\ud800' }, 'surrogate'],
     ['unknown feature', { features: ['teleport'] }, 'unknown feature'],
+    ['a device number in a personal key', { devices: 250 }, 'a personal key carries no device number'],
+    ['even 100 devices in a personal key', { devices: 100 }, 'a personal key carries no device number'],
+    ['devices 0', { plan: 'business', devices: 0 }, 'at least 1'],
+    ['negative devices', { plan: 'business', devices: -1 }, 'at least 1'],
+    ['fractional devices', { plan: 'business', devices: 1.5 }, 'at least 1'],
+    ['the feature devices without a number', { plan: 'enterprise', features: ['devices'] }, 'managed devices need a device number'],
+    ['a device number the features leave out', { plan: 'trial', devices: 5, features: ['oidc'] }, 'a device number needs managed devices among the features'],
   ] as const)('%s', (_name, patch, message) => {
     expect(() => assertSignable(GOLDEN.kid, { ...base, ...patch } as unknown as Claims)).toThrow(message);
   });
@@ -157,6 +178,8 @@ describe('verify (license.Verify)', () => {
     ['trailing bytes', '{"jti":"j","iss":"kudurru","sub":"s","plan":"business","nodes":1,"iat":0,"exp":1} x'],
     ['an array payload', '[1]'],
     ['null payload (zero claims)', 'null'],
+    ['devices -1', '{"jti":"j","iss":"kudurru","sub":"s","plan":"business","nodes":1,"devices":-1,"iat":0,"exp":1}'],
+    ['devices 3.0 is not an integer for Go', '{"jti":"j","iss":"kudurru","sub":"s","plan":"business","nodes":1,"devices":3.0,"iat":0,"exp":1}'],
     ['a feature that is a number', '{"jti":"j","iss":"kudurru","sub":"s","plan":"business","nodes":1,"features":[1],"iat":0,"exp":1}'],
   ])('malformed: %s', async (_name, payload) => {
     const e = await verifyError(await rawToken(HEADER, payload));
@@ -171,8 +194,22 @@ describe('verify (license.Verify)', () => {
     expect(all.claims.features).toBeUndefined();
   });
 
+  test('devices as Go reads them: 0 and null are no number, unknown sizes kept, case folded', async () => {
+    const claims = async (devices: string) => (await verify(await rawToken(HEADER, `{"jti":"j","iss":"kudurru","sub":"s","plan":"business","nodes":1,${devices},"iat":0,"exp":1}`), keyring)).claims;
+    expect((await claims('"devices":0')).devices).toBeUndefined();
+    expect((await claims('"devices":null')).devices).toBeUndefined();
+    expect((await claims('"DEVICES":40')).devices).toBe(40);
+    expect((await claims('"devices":2147483648')).devices).toBe(2147483648);
+    const e = await verifyError(await rawToken(HEADER, '{"jti":"j","iss":"kudurru","sub":"s","plan":"business","nodes":1,"devices":-3,"iat":0,"exp":1}'));
+    expect(e.message).toBe('license key is not a valid signed token: devices is -3, want at least 0');
+  });
+
   test('values beyond what the portal can hold are "unsupported", not silently rounded', async () => {
     const e = await verifyError(await rawToken(HEADER, '{"jti":"j","iss":"kudurru","sub":"s","plan":"business","nodes":1,"iat":0,"exp":9007199254740993}'));
     expect(e.code).toBe('unsupported');
+    // Go accepts a device number up to 2^63-1.
+    const devices = await verifyError(await rawToken(HEADER, '{"jti":"j","iss":"kudurru","sub":"s","plan":"business","nodes":1,"devices":9223372036854775807,"iat":0,"exp":1}'));
+    expect(devices.code).toBe('unsupported');
+    expect(devices.message).toContain('devices is out of range');
   });
 });

@@ -400,19 +400,20 @@ func (f *digFlags) String() string {
 	return strings.Join(out, " ")
 }
 
-// newQueryCmd is `kudurru query <name> [type] [--client ip]`: the
-// built-in dig running the server's pipeline in-process.
+// newQueryCmd is `kudurru query <name> [type] [--client ip] [--device id]`:
+// the built-in dig running the server's pipeline in-process.
 func newQueryCmd(o *cliOpts) *cobra.Command {
-	var client string
+	var client, device string
 	cmd := &cobra.Command{
 		Use:   "query <name> [type]",
 		Short: "Resolve a name through the server's pipeline (dig-like)",
 		Long: `Resolve a name through the server's own pipeline (POST /api/v1/dns/query) and
 print the answer the way dig does, plus kudurru's verdict: status, upstream,
 and the list and rule when a query was blocked. --client evaluates the policy
-of another client address.`,
+of another client address, --device the one of a managed device.`,
 		Example: `  kudurru query example.com
-  kudurru query ads.example.net AAAA --client 192.168.1.23`,
+  kudurru query ads.example.net AAAA --client 192.168.1.23
+  kudurru query ads.example.net --device anna-laptop`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			qtype := "A"
@@ -429,6 +430,13 @@ of another client address.`,
 			body := map[string]string{"name": args[0], "type": qtype}
 			if client != "" {
 				body["client"] = client
+			}
+			if device != "" {
+				d, err := findDevice(cmd.Context(), c, device)
+				if err != nil {
+					return err
+				}
+				body["device"] = d.ID
 			}
 			var raw json.RawMessage
 			if err := c.Post(cmd.Context(), "/dns/query", nil, body, &raw); err != nil {
@@ -449,6 +457,7 @@ of another client address.`,
 		},
 	}
 	cmd.Flags().StringVar(&client, "client", "", "evaluate policy as this client IP")
+	cmd.Flags().StringVar(&device, "device", "", "ask as this managed device (ID or name)")
 	return cmd
 }
 

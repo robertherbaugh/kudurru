@@ -17,6 +17,8 @@ The dashboard and the CLI use the same API on port 8080. The same rules apply to
 
 An OIDC provider and roles other than the built-in administrator need a [license key](licensing.md).
 
+A [managed device](devices.md) is not in this table. Its credential opens DNS and the functions of the agent, but not this API.
+
 ## What happens to a request
 
 ```mermaid
@@ -31,7 +33,8 @@ flowchart LR
     D --> L["Write a change<br/>to the audit trail"]
 ```
 
-1. kudurru reads one credential. A wrong credential gets `401` immediately. kudurru does not try a different one.
+1. kudurru reads one credential. A wrong token gets `401` immediately. kudurru does not try a different one.
+   A session that is over counts as no credential, so the sign-in page continues to work.
 2. Each action needs one or more permissions, for example `zones.write`.
 3. An API token can have scopes. A scope can only remove permissions from the owner of the token. It cannot add them.
 4. A role must grant the permission for all of kudurru, for the zone or for the zone group.
@@ -65,11 +68,12 @@ The sign-in must finish in 10 minutes. kudurru does not keep the tokens of the p
 ## Sessions
 
 After the sign-in, the browser has an encrypted cookie. JavaScript cannot read it.
-A session ends after 30 minutes without activity and after 12 hours at most. You can change both values.
+A session ends after 12 hours at most, or when the idle time of 30 minutes is over. You can change both values.
 
 | | SQLite | Kubernetes |
 |---|---|---|
 | Where the session is | In the store and in the cookie | In the cookie only |
+| Start of the idle time | The sign-in. Activity does not extend the session | The last activity |
 | See and end one session | Yes | No. A session ends at sign-out or when its time is over |
 | Groups of an OIDC user | From the sign-in | From the sign-in |
 | Removal of a role binding | Applies to open sessions | Applies to open sessions |
@@ -81,10 +85,10 @@ All nodes use the same encryption key. Thus a session works on each node.
 
 | Role | Permissions |
 |---|---|
-| `viewer` | Read zones, lists, policies, clients, statistics and settings. Not the query log |
-| `auditor` | `viewer`, and read and export the query log and the audit trail |
-| `operator` | `viewer`, the query log, and change records, lists, groups and policies. Turn blocking off and answer access requests |
-| `zone-admin` | All actions on one zone or one zone group |
+| `viewer` | Read zones, lists, policies, clients, statistics and settings. Not the query log. See and remove only their own managed devices |
+| `auditor` | `viewer`, and read and export the query log and the audit trail. Read the list of managed devices |
+| `operator` | `viewer`, the query log, and change records, lists, groups, policies and managed devices. Turn blocking off and answer access requests |
+| `zone-admin` | All actions on one zone or one zone group. See and remove only their own managed devices |
 | `admin` | All actions |
 
 A role binding gives one role to a user, a group or a service account.

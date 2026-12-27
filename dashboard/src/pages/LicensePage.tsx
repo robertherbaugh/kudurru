@@ -1,21 +1,24 @@
 // License (/license): what this node runs with (GET /license) and what the
 // key unlocks. kudurru is source-available; eligible community use is free and a key
-// is only needed for more than one node and the licensed features. The page
-// is read-only: a key is put in place with the environment, a file or the
-// command line (docs/architecture/licensing.md), not typed into the browser.
+// is only needed for more than one node and the licensed features. A key is
+// pasted here or put in place with the environment, a file or the command line
+// (docs/architecture/licensing.md). Without a valid key the field comes first.
 import { Badge } from '@astryxdesign/core/Badge';
 import { Grid } from '@astryxdesign/core/Grid';
-import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { VStack } from '@astryxdesign/core/Stack';
+import { HStack } from '@astryxdesign/core/Stack';
 import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { Check, Lock } from 'lucide-react';
+import { useState } from 'react';
+import { useSession } from '../api/context';
 import { useLicense } from '../api/hooks';
 import { ErrorBanner, Loading } from '../components/Feedback';
+import { LicenseKeyPanel } from '../components/LicenseKeyPanel';
 import { Page, PageHeader, Panel } from '../components/layout/Page';
 import { formatExact } from '../lib/format';
-import { FEATURES, LICENSE_CONTACT, LICENSE_PAGE_URL, LICENSE_TEXT_URL, LICENSING_URL, planLabel, policyLimitLabel, stateLabel, stateTone, type FeatureInfo } from '../lib/license';
+import { deviceLimitLabel, FEATURES, planLabel, policyLimitLabel, stateLabel, stateTone, type FeatureInfo } from '../lib/license';
+import { useSearchParams } from '../lib/router';
 
 type Row = FeatureInfo & { included: boolean } & Record<string, unknown>;
 
@@ -28,6 +31,13 @@ function day(iso: string | undefined): string {
 export default function LicensePage() {
   const q = useLicense();
   const l = q.data;
+  const [params] = useSearchParams();
+  // Once per visit, so that the panel does not move when a pasted key becomes valid.
+  const [lacksKey, setLacksKey] = useState<boolean>();
+  if (l && lacksKey === undefined) setLacksKey(l.state !== 'active' && l.state !== 'grace');
+  const { data: me } = useSession();
+  // Only when it is known who asks: the field takes the focus as it appears.
+  const keyPanel = me && <LicenseKeyPanel key="license-key" license={l} focus={params.get('key') !== null} />;
 
   const columns: TableColumn<Row>[] = [
     {
@@ -43,13 +53,15 @@ export default function LicensePage() {
       width: pixel(150),
       renderCell: (f) =>
         f.included ? (
-          <Text weight="semibold" data-testid={`feature-${f.key}`}>
-            <Check size={14} aria-hidden="true" /> Included
-          </Text>
+          <HStack gap={1} vAlign="center" data-testid={`feature-${f.key}`}>
+            <Check size={14} aria-hidden="true" />
+            <Text weight="semibold">Included</Text>
+          </HStack>
         ) : (
-          <Text color="secondary" data-testid={`feature-${f.key}`}>
-            <Lock size={14} aria-hidden="true" /> Needs a key
-          </Text>
+          <HStack gap={1} vAlign="center" data-testid={`feature-${f.key}`}>
+            <Lock size={14} aria-hidden="true" />
+            <Text color="secondary">Needs a key</Text>
+          </HStack>
         ),
     },
   ];
@@ -63,6 +75,7 @@ export default function LicensePage() {
       />
       {q.error ? <ErrorBanner error={q.error} /> : null}
       {q.isLoading ? <Loading /> : null}
+      {lacksKey ? keyPanel : null}
       {l ? (
         <>
           <Grid columns={{ minWidth: 420, repeat: 'fit' }} gap={4}>
@@ -96,10 +109,16 @@ export default function LicensePage() {
                     {l.overLimit ? ' (over the limit: configuration changes are refused)' : ''}
                   </Text>
                 </MetadataListItem>
+                <MetadataListItem label="Managed devices">
+                  <Text type="inherit" data-testid="license-devices">
+                    {deviceLimitLabel(l)}
+                    {l.devicesOverLimit && l.devices > 0 ? ' (over the limit: no new devices)' : ''}
+                  </Text>
+                </MetadataListItem>
                 <MetadataListItem label="Policies">{policyLimitLabel(l.policyLimit)}</MetadataListItem>
               </MetadataList>
               <Text type="supporting" as="p">
-                Limits only narrow configuration changes. Queries are answered the same with any key, with none, and with an expired one.
+                Limits only narrow configuration changes. Queries are answered the same with any key, with none, and with an expired one. Enrolled devices keep working.
               </Text>
             </Panel>
           </Grid>
@@ -114,28 +133,7 @@ export default function LicensePage() {
           </Panel>
         </>
       ) : null}
-      <Panel title="Add or change the key" headingId="license-key-title">
-        <VStack gap={2}>
-          <Text as="p">
-            Put the key where the node can read it, then wait up to a minute (no restart). The first match wins:
-          </Text>
-          <VStack gap={1}>
-            <Text type="code">kudurru serve --license-key &lt;key&gt;</Text>
-            <Text type="code">KUDURRU_LICENSE_KEY=&lt;key&gt;</Text>
-            <Text type="code">KUDURRU_LICENSE_KEY_FILE=/run/secrets/license_key</Text>
-            <Text type="code">&lt;node.dataDir&gt;/license.key</Text>
-          </VStack>
-          <Text as="p">
-            <Text type="code">kudurru license status</Text> shows what a node would run with and <Text type="code">kudurru license verify &lt;key&gt;</Text> checks a key without starting anything. In Helm, set{' '}
-            <Text type="code">license.existingSecret</Text>.
-          </Text>
-          <Text as="p">
-            A free personal/nonprofit key covers up to 3 nodes for eligible community use. Commercial features depend on the accepted agreement and Order Form. Write to <Link href={`mailto:${LICENSE_CONTACT}`}>{LICENSE_CONTACT}</Link> for a key or commercial agreement. What each key unlocks is on{' '}
-            <Link href={LICENSE_PAGE_URL}>kudurru.io/license</Link>, the rules are in the <Link href={LICENSING_URL}>licensing docs</Link> and the license is the{' '}
-            <Link href={LICENSE_TEXT_URL}>Kudurru Community License</Link>.
-          </Text>
-        </VStack>
-      </Panel>
+      {(l || q.error) && !lacksKey ? keyPanel : null}
     </Page>
   );
 }

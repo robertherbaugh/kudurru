@@ -4,19 +4,21 @@
 // admin's and the customer's pages show (TermsView). Fees are typed in US
 // dollars with the price list's amounts in the help (shared/pricing),
 // "Use the price list", and a note when the fees differ from the list or
-// the node count needs an individual quote.
+// the node count needs an individual quote. Managed devices have no list
+// price: their fee is asked for only when the form covers any, starts empty
+// and never gets an amount suggested.
 import { Button } from '@astryxdesign/core/Button';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import type { ReactNode } from 'react';
 import type { OrderFormTerms } from '@shared/api';
-import { BUSINESS_EDITIONS, FEATURES, LICENSOR_NAME, MAX_NODES, ORDER_FORM_MAX_CONTACTS, type BusinessEdition } from '@shared/catalog';
+import { BUSINESS_EDITIONS, FEATURES, LICENSOR_NAME, MAX_DEVICES, MAX_NODES, ORDER_FORM_MAX_CONTACTS, type BusinessEdition } from '@shared/catalog';
 import { addDays } from '@shared/dates';
 import { editionLabel, feesInWords, modulesInWords, ORDER_FORM_DEFAULTS } from '@shared/orderForms';
 import { listPrice, usd, VOLUME_PRICING } from '@shared/pricing';
 import { utcDay } from '../lib/dates';
-import { dollarsToCents, draftErrors, listFees, maxSubscriptionEnd, plainWords, TERM_LABEL, type TermsDraft, type TermsField, type TermsSection } from '../lib/orderForms';
+import { devicePartCents, dollarsToCents, draftDevices, draftErrors, listFees, maxSubscriptionEnd, plainWords, TERM_LABEL, type TermsDraft, type TermsField, type TermsSection } from '../lib/orderForms';
 import { emailError } from '../lib/validate';
 import { ChoiceCards } from '../ui/fields/ChoiceCards';
 import { DateField } from '../ui/fields/DateField';
@@ -128,7 +130,7 @@ function PlanFields({ d, set, err, text }: { d: TermsDraft; set: Setter; err: Er
         value={d.modules}
         onChange={(v) => set('modules', { modules: v as TermsDraft['modules'] })}
         choices={[
-          { value: 'all', label: 'All current modules', description: 'Every `ee/` module; the key carries every feature.', isDisabled: d.edition === 'core' },
+          { value: 'all', label: 'All current modules', description: 'Every `ee/` module; the key carries every feature. Managed devices only in the number below.', isDisabled: d.edition === 'core' },
           { value: 'named', label: 'Named modules', description: 'Only the modules named below.' },
           { value: 'none', label: 'None', description: 'No Enterprise module.', isDisabled: d.edition === 'enterprise' },
         ]}
@@ -154,6 +156,15 @@ function PlanFields({ d, set, err, text }: { d: TermsDraft; set: Setter; err: Er
         max={MAX_NODES}
         help="Concurrent running production nodes."
         error={err('nodes')}
+      />
+      <NumberField
+        label={TERM_LABEL.devices}
+        value={d.devices}
+        onChange={(v) => set('devices', { devices: v })}
+        min={0}
+        max={MAX_DEVICES}
+        help="Laptops and desktops enrolled at one time; 0 for none. They need the Managed devices module and a fee agreed for this form."
+        error={err('devices')}
       />
       {text('environments', { help: 'Where the nodes run, e.g. "all covered environments and clusters".' })}
       {text('permittedScope', { multiline: true })}
@@ -201,8 +212,12 @@ function TermFields({ d, onChange, edited, set, err, text }: { d: TermsDraft; on
   const annual = dollarsToCents(d.annualFee);
   const platform = dollarsToCents(d.platformFee);
   const perNode = dollarsToCents(d.perNodeFee);
-  const composed = platform !== null && perNode !== null && Number.isSafeInteger(nodes) ? platform + perNode * nodes : null;
-  const differs = price && annual !== null && annual !== price.annualCents ? `Differs from the price list (${usd(price.annualCents)}).` : undefined;
+  const devices = draftDevices(d);
+  const devicePart = devicePartCents(d);
+  const composed = platform !== null && perNode !== null && devicePart !== null && Number.isSafeInteger(nodes) ? platform + perNode * nodes + devicePart : null;
+  const expected = price && devicePart !== null ? price.annualCents + devicePart : null;
+  const differs = expected !== null && annual !== null && annual !== expected ? `Differs from the price list${devices > 0 ? ' plus the device fee' : ''} (${usd(expected)}).` : undefined;
+  const withoutDevices = devicePart === null && price && annual === price.annualCents ? 'The price list alone: enter the device fee, and check this amount again.' : undefined;
   const quoteNote = quote ? `${formatExact(nodes)} nodes need an individual quote (${VOLUME_PRICING.quoteFrom} or more): enter the agreed fees.` : undefined;
   const maxEnd = maxSubscriptionEnd(d.subscriptionStart);
   const minEnd = !err('subscriptionStart') && d.subscriptionStart ? addDays(d.subscriptionStart, 1) : undefined;
@@ -246,13 +261,14 @@ function TermFields({ d, onChange, edited, set, err, text }: { d: TermsDraft; on
           tooltip={list ? undefined : 'No list price for this node count'}
           onClick={() => {
             if (!list) return;
+            // The annual fee is in the list only once the device part is known; until then it stays as typed.
             onChange(list);
-            for (const f of ['platformFeeCents', 'perNodeFeeCents', 'annualFeeCents']) edited(`terms.${f}`);
+            for (const f of ['platformFeeCents', 'perNodeFeeCents', ...(list.annualFee === undefined ? [] : ['annualFeeCents'])]) edited(`terms.${f}`);
           }}
         />
         <Text type="supporting">
           {price
-            ? `Price list for ${editionLabel(d.edition)}, ${formatExact(nodes)} ${nodes === 1 ? 'node' : 'nodes'}: ${usd(price.annualCents)} a year.`
+            ? `Price list for ${editionLabel(d.edition)}, ${formatExact(nodes)} ${nodes === 1 ? 'node' : 'nodes'}: ${usd(price.annualCents)} a year.${devices > 0 ? ' Managed devices are not on the price list.' : ''}`
             : (quoteNote ?? 'Enter the production nodes to see the price list.')}
         </Text>
       </HStack>
@@ -278,14 +294,23 @@ function TermFields({ d, onChange, edited, set, err, text }: { d: TermsDraft; on
         }
         error={err('perNodeFeeCents')}
       />
+      {devices > 0 ? (
+        <TextField
+          label={TERM_LABEL.perDeviceFeeCents}
+          value={d.perDeviceFee}
+          onChange={(v) => set('perDeviceFeeCents', { perDeviceFee: v })}
+          help="US dollars per device a year. There is no list price: enter the agreed fee."
+          error={err('perDeviceFeeCents')}
+        />
+      ) : null}
       <TextField
         label={TERM_LABEL.annualFeeCents}
         value={d.annualFee}
         onChange={(v) => set('annualFeeCents', { annualFee: v })}
         placeholder="0.00"
         isRequired
-        help={`What the customer pays a year, in US dollars.${composed !== null && annual !== null && composed !== annual ? ` Platform fee + nodes × Node fee is ${usd(composed)}.` : ''}`}
-        warning={differs ?? quoteNote}
+        help={`What the customer pays a year, in US dollars.${composed !== null && annual !== null && composed !== annual ? ` Platform fee + nodes × Node fee${devices > 0 ? ' + devices × Device fee' : ''} is ${usd(composed)}.` : ''}`}
+        warning={differs ?? withoutDevices ?? quoteNote}
         error={err('annualFeeCents')}
       />
       {text('paymentTerms', { multiline: true, help: 'Invoicing and the payment schedule.' })}
@@ -339,6 +364,7 @@ export function TermsView({ section, terms: t }: { section: TermsSection; terms:
           <MetadataListItem label={TERM_LABEL.nodes}>
             {formatExact(t.nodes)} concurrent running {t.nodes === 1 ? 'node' : 'nodes'} across {t.environments.trim() || '–'}
           </MetadataListItem>
+          <MetadataListItem label={TERM_LABEL.devices}>{t.devices === 0 ? 'None' : `${formatExact(t.devices)} enrolled at one time`}</MetadataListItem>
           <MetadataListItem label={TERM_LABEL.permittedScope}>
             <Lines text={t.permittedScope} />
           </MetadataListItem>

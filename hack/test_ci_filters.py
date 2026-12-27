@@ -85,6 +85,22 @@ class ChangesTest(Repo):
     def test_portal(self):
         self.assertEqual(self.filters("license-server/a.ts"), {"code": "false", "portal": "true", "portal-scan": "true"})
 
+    def test_agent(self):
+        for path, want in {
+            "ee/agent/engine/engine.go": "true",
+            "internal/deviceproto/config.go": "true",
+            "hack/agent-linux-e2e.sh": "true",
+            ".github/workflows/agent.yml": "true",
+            "go.sum": "true",
+            "ee/devices/enroll.go": "false",
+            "internal/dnsserver/server.go": "false",
+            "docs/guide/devices/README.md": "false",
+        }.items():
+            with self.subTest(path=path):
+                base = self.git("rev-parse", "HEAD")
+                out = self.outputs("ci-changes.sh", "agent", BASE=base, HEAD=self.commit(path))
+                self.assertEqual(out, {"agent": want})
+
     def test_a_change_to_the_filters_runs_everything(self):
         self.assertEqual(set(self.filters("hack/ci-changes.sh").values()), {"true"})
 
@@ -99,6 +115,8 @@ class ChangesTest(Repo):
             "internal/central/migrations/2.sql": {"postgres"},
             "deploy/helm/kudurru/values.yaml": {"kind"},
             "deploy/systemd/postinstall.sh": {"packages"},
+            "ee/agent/packaging/linux/postinstall.sh": {"packages"},
+            "ee/agent/engine/engine.go": set(),
             "test/interop/named_test.go": {"interop"},
             ".github/workflows/ci.yml": {"fuzz", "postgres"},
         }.items():

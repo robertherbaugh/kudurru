@@ -94,9 +94,9 @@ func loadAnchorLocal(ctx context.Context, q queryer) (*anchorLocal, error) {
 		}
 		return nil, nil
 	}
-	// Schema9 preserves the exact schema8 carrier and its provenance. Unknown
-	// later schemas still refuse; this is not a marker conversion or repair.
-	if version != 8 && version != 9 {
+	// Schema9 and schema10 preserve the exact schema8 carrier and its provenance.
+	// Unknown later schemas still refuse; this is not a marker conversion or repair.
+	if version < 8 || version > 10 {
 		return nil, ErrAnchorUnavailable
 	}
 	var raw string

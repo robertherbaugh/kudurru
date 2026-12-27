@@ -1,21 +1,29 @@
 // The license portal end to end, against the built image with Postgres,
 // Dex and Mailpit (compose.yaml), in the order the people involved meet it:
-// a license admin issues a business license and invites the customer; the
-// customer accepts, sees and downloads the key and asks for a free personal
-// key, which waits until a license admin approves it with the one-click
-// link of the approval mail (ADMIN_NOTIFY_EMAIL); someone with no account
-// uses the kudurru.io form, confirms the mailed link, waits for the same
-// approval and gets the key by mail; another request is rejected from its
-// link and the note reaches the requester; a business request from the
-// form reaches the Requests page and both mailboxes, and a license admin
-// issues a license from it; another becomes an Order Form that its contact
-// accepts, the licensor countersigns and a license is issued from; the
-// superadmin sees users, the audit trail and the system page, and deletes a
-// user. Every key the portal hands out is
-// judged by the node's own code (internal/license via nodestatus.go).
-import { expect, test, type Browser, type Page } from '@playwright/test';
+// the superadmin sets on the System page how many new personal keys a day
+// are automatic; a license admin issues a business license and invites the
+// customer; the customer accepts, sees and downloads the key, asks for a
+// free personal key and has it at once; someone with no account uses the
+// kudurru.io form, confirms the mailed link and gets the key by mail. These
+// two use up the day's automatic keys, so the next request from the form
+// waits until a license admin approves it with the one-click link of the
+// approval mail (ADMIN_NOTIFY_EMAIL), and another is rejected from its link
+// and the note reaches the requester, who asks again, waits because of the
+// rejection and gets the key from an admin who saw it; a business request
+// from the form reaches the Requests page and both mailboxes, and a license
+// admin issues a license from it; another becomes an Order Form that its
+// contact accepts, the licensor countersigns and a license is issued from;
+// one with managed devices waits as a draft for their fee and their terms;
+// the superadmin sees users, the audit trail and the system page, and
+// deletes two users. Every key the portal hands out is judged by the node's
+// own code (internal/license via nodestatus.go).
+//
+// The stack keeps its database, so the suite runs again on what an earlier
+// run left: it counts the day's automatic keys before it sets their number,
+// and deleting the two users leaves both without a personal key.
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
-import { clearMail, listMail, nodeStatus, PASSWORD, shot, signIn, waitForKeyMail, waitForMail } from './support';
+import { clearMail, listMail, nodeStatus, PASSWORD, shot, signIn, waitForKeyMail, waitForMail, type Mail } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -23,12 +31,16 @@ test.describe.configure({ mode: 'serial' });
 const FORM_ORIGIN = 'http://localhost:8792';
 /** Where approval mails go (ADMIN_NOTIFY_EMAIL in compose.yaml); also the license admin Dex user. */
 const ADMIN_NOTIFY = 'admin@example.org';
+/** More than the tests up to the last one that counts on the day's automatic keys take. */
+const CAP_TESTS_MS = 3 * 60_000;
 /** A one-click approval link: 32 random bytes, base64url. */
 const APPROVE_LINK = /https?:\/\/\S+\/approve\?token=[A-Za-z0-9_-]{43}/;
 const run = Date.now().toString(36);
 const company = `Example GmbH ${run}`;
 
 let licenseId = '';
+/** "New keys a day" as the first test sets it: two more than the day (UTC) has automatic keys already. */
+let newKeysADay = 0;
 
 /** A pattern that matches exactly this text. */
 function exactly(text: string): RegExp {
@@ -49,19 +61,26 @@ interface PersonalRequest {
 }
 
 /**
- * The approval mail of a personal request to ADMIN_NOTIFY_EMAIL: the
- * details and the recipient's own one-click link, before anything is
- * signed. Returns the link.
+ * The approval mail of a personal request that waits, to
+ * ADMIN_NOTIFY_EMAIL: the details and why it waits, before anything is
+ * signed.
  */
-async function approvalLink(request: PersonalRequest): Promise<string> {
+async function approvalMail(request: PersonalRequest, why: string): Promise<Mail> {
   const mail = await waitForMail(ADMIN_NOTIFY, exactly(`Approve a free personal key for ${request.name}?`));
   expect(mail.text).toContain(request.email);
   expect(mail.text).toContain(request.use);
+  expect(mail.text).toContain(why);
   expect(mail.attachments).toEqual([]);
-  const link = APPROVE_LINK.exec(mail.text)?.[0];
-  if (!link) throw new Error(`the approval mail for ${request.name} has no one-click link`);
   // Nothing is signed before an admin decides.
   expect((await listMail(request.email)).filter((m) => m.Attachments > 0)).toEqual([]);
+  return mail;
+}
+
+/** The recipient's own one-click link in the approval mail of a request beyond the daily cap. */
+async function approvalLink(request: PersonalRequest): Promise<string> {
+  const mail = await approvalMail(request, "Today's number of automatic personal keys is reached");
+  const link = APPROVE_LINK.exec(mail.text)?.[0];
+  if (!link) throw new Error(`the approval mail for ${request.name} has no one-click link`);
   return link;
 }
 
@@ -97,8 +116,13 @@ async function approveFromMail(browser: Browser, request: PersonalRequest, shotN
   await page.context().close();
 }
 
-/** Asks for a free personal key in the portal, signed in as the person; the request waits for approval. */
-async function requestPersonalKey(page: Page, request: PersonalRequest, shotName?: string): Promise<void> {
+/** No admin was asked about this request: its key was automatic. */
+async function expectNoApprovalMail(request: PersonalRequest): Promise<void> {
+  expect((await listMail(ADMIN_NOTIFY)).filter((m) => m.Subject.includes(request.name))).toEqual([]);
+}
+
+/** Asks for a free personal key in the portal, signed in as the person, and returns the dialog with the answer. */
+async function requestPersonalKey(page: Page, request: PersonalRequest, shotName?: string): Promise<Locator> {
   await page.goto('/my/licenses');
   await page.getByRole('button', { name: 'Request a free personal key' }).click();
   const dialog = page.getByRole('dialog');
@@ -107,11 +131,38 @@ async function requestPersonalKey(page: Page, request: PersonalRequest, shotName
   await dialog.getByRole('checkbox', { name: /I agree and certify/ }).check();
   if (shotName) await shot(page, shotName);
   await dialog.getByRole('button', { name: 'Request key' }).click();
-  await expect(dialog.getByText(/waiting for approval/i).first()).toBeVisible();
+  return dialog;
 }
 
 test.beforeAll(async () => {
+  // "New keys a day" counts the keys of a UTC day: do not start the tests that use
+  // it up right before midnight, where the count would begin again.
+  const untilMidnight = 86_400_000 - (Date.now() % 86_400_000);
+  if (untilMidnight < CAP_TESTS_MS) {
+    test.setTimeout(untilMidnight + 60_000);
+    await new Promise((r) => setTimeout(r, untilMidnight + 1000));
+  }
   await clearMail();
+});
+
+test('the superadmin sets how many new personal keys a day are automatic', async ({ browser }) => {
+  const page = await asUser(browser, 'superadmin@example.org');
+  const today = new Date().toISOString().slice(0, 10);
+  const issued = (await (await page.request.get('/api/v1/audit?action=license.issued&limit=200')).json()) as { items: { at: string; details: { autoApproved?: boolean } }[] };
+  newKeysADay = issued.items.filter((e) => e.at.startsWith(today) && e.details.autoApproved).length + 2;
+
+  await page.goto('/system');
+  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Approval of personal keys' });
+  await dialog.getByRole('switch', { name: 'Approve automatically' }).check();
+  await dialog.getByRole('spinbutton', { name: 'New keys a day' }).fill(String(newKeysADay));
+  await shot(page, '01-approval-setting');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(`Automatic, up to ${newKeysADay} a day`)).toBeVisible();
+  await page.goto('/audit');
+  await expect(page.getByRole('cell', { name: 'settings.updated' }).first()).toBeVisible();
+  await page.context().close();
 });
 
 test('downloads requires sign-in and opens after authentication', async ({ page }) => {
@@ -146,11 +197,15 @@ test('a license admin issues a business license with a feature subset', async ({
   await wizard.getByRole('radio', { name: /Only these features/ }).check();
   await wizard.getByRole('checkbox', { name: 'Single sign-on' }).check();
   await wizard.getByRole('checkbox', { name: 'High-availability edge' }).check();
+  // The number puts its feature into the list.
+  await wizard.getByRole('spinbutton', { name: 'Managed devices' }).fill('40');
+  await expect(wizard.getByRole('checkbox', { name: 'Managed devices' })).toBeChecked();
   await wizard.getByRole('button', { name: 'Next' }).click();
   await wizard.getByRole('textbox', { name: 'Agreement reference' }).fill(`AGR-${run}`);
   await wizard.getByRole('button', { name: 'Next' }).click();
 
   await expect(wizard.getByText('Keeps working until (UTC)')).toBeVisible();
+  await expect(wizard.getByText('Up to 40', { exact: true })).toBeVisible();
   await shot(page, '02-issue-review');
   await wizard.getByRole('button', { name: 'Sign and issue' }).click();
 
@@ -163,8 +218,8 @@ test('a license admin issues a business license with a feature subset', async ({
   const detail = (await (await page.request.get(`/api/v1/licenses/${licenseId}`)).json()) as { currentKey: { token: string }; expiresOn: string };
   const node = nodeStatus(detail.currentKey.token);
   if (node) {
-    expect(node).toMatchObject({ state: 'active', plan: 'business', licensee: company, id: licenseId, nodes: 5, expires: detail.expiresOn });
-    expect([...node.features].sort()).toEqual(['edge', 'oidc']);
+    expect(node).toMatchObject({ state: 'active', plan: 'business', licensee: company, id: licenseId, nodes: 5, devices: 40, expires: detail.expiresOn });
+    expect([...node.features].sort()).toEqual(['devices', 'edge', 'oidc']);
   }
 
   // Give the customer access: an invite link, mailed.
@@ -178,7 +233,7 @@ test('a license admin issues a business license with a feature subset', async ({
   await page.context().close();
 });
 
-test('the customer accepts the invite, sees the key and asks for a free personal key that an admin approves', async ({ browser }) => {
+test('the customer accepts the invite, sees the key, asks for a free personal key and has it at once', async ({ browser }) => {
   const invite = await waitForMail('customer@example.org', /access/i);
   const link = /https?:\/\/\S+\/invites\/[A-Za-z0-9_-]{43}/.exec(invite.text)![0];
 
@@ -205,15 +260,20 @@ test('the customer accepts the invite, sees the key and asks for a free personal
   await page.goto('/licenses');
   await expect(page.getByText(/do not include this page/i)).toBeVisible();
 
-  // The free personal key from the portal: a request that waits for an
-  // admin's approval.
+  // The free personal key from the portal: automatic, no admin is asked.
   const request = { name: 'Chris Customer', email: 'customer@example.org', use: 'DNS for my home network' };
-  await requestPersonalKey(page, request, '05-personal-request');
+  const dialog = await requestPersonalKey(page, request, '05-personal-request');
+  await expect(dialog.getByText('Your free personal key is ready')).toBeVisible();
+  await shot(page, '06-personal-key-ready');
+  await dialog.getByRole('link', { name: 'Open the license' }).click();
+  await page.waitForURL(/\/my\/licenses\/lic_/);
+  await expect(page.getByRole('heading', { level: 1, name: request.name })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download license.key' })).toBeVisible();
   await page.context().close();
-  await approveFromMail(browser, request, '06-approve-portal-request');
   const mail = await waitForKeyMail(request.email);
+  await expectNoApprovalMail(request);
   const node = nodeStatus(mail.key.trim());
-  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, features: expect.arrayContaining(['oidc', 'rbac']) });
+  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, devices: 100, features: expect.arrayContaining(['oidc', 'rbac']) });
 });
 
 /**
@@ -249,8 +309,8 @@ async function postFromForm(page: Page, path: string, body: Record<string, unkno
   }
 }
 
-test('the kudurru.io form: a cross-origin request, a confirmation link, an admin approves, the key by mail', async ({ page, browser }) => {
-  const request = { name: 'Homelab Hank', email: `homelab-${run}@example.net`, use: 'DNS for the house' };
+/** Asks on the kudurru.io form (cross-origin) and confirms the mailed link; nothing but that link was mailed before. */
+async function requestOnTheForm(page: Page, request: PersonalRequest, shotName?: string): Promise<void> {
   const answer = await postFromForm(page, '/api/v1/public/key-requests', { ...request, noncommercial: true, website: '' });
   expect(answer).toEqual({ status: 202, body: { status: 'sent' } });
 
@@ -258,48 +318,107 @@ test('the kudurru.io form: a cross-origin request, a confirmation link, an admin
   expect(confirm.text.startsWith('Hello,')).toBe(true);
   const link = /https?:\/\/\S+\/verify\?token=[A-Za-z0-9_-]{43}/.exec(confirm.text)![0];
   await page.goto(link);
-  await shot(page, '07-verify');
+  if (shotName) await shot(page, shotName);
+  // Opening the link signs nothing: the key waits for the click.
+  expect(await listMail(request.email)).toHaveLength(1);
   await page.getByRole('button', { name: /^Confirm/ }).click();
-  await expect(page.getByText(/waiting for approval/i).first()).toBeVisible();
+}
 
-  await approveFromMail(browser, request, '08-approve-form-request');
+test('the kudurru.io form: a cross-origin request, a confirmation link, the key by mail at once', async ({ page }) => {
+  const request = { name: 'Homelab Hank', email: `homelab-${run}@example.net`, use: 'DNS for the house' };
+  await requestOnTheForm(page, request, '07-verify');
+  await expect(page.getByText('Your free personal key is ready')).toBeVisible();
+
   const keyMail = await waitForKeyMail(request.email);
   expect(/^[\x20-\x7e]+\n$/.test(keyMail.key)).toBe(true);
   expect(keyMail.text).toContain('community-development use only');
   // No portal account yet: the key mail brings the invite link.
   expect(keyMail.text).toMatch(/\/invites\/[A-Za-z0-9_-]{43}/);
+  await expectNoApprovalMail(request);
   const node = nodeStatus(keyMail.key.trim());
-  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3 });
+  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, devices: 100 });
 });
 
+test('beyond the daily cap a request waits: an admin approves it from the mail, then the key arrives', async ({ page, browser }) => {
+  const request = { name: 'Latecomer Lee', email: `late-${run}@example.net`, use: 'DNS for the workshop' };
+  await requestOnTheForm(page, request);
+  await expect(page.getByText('Your request is waiting for approval')).toBeVisible();
+  await waitForMail(request.email, exactly('Your request for a kudurru personal key is waiting for approval'));
+
+  await approveFromMail(browser, request, '08-approve-form-request');
+  const keyMail = await waitForKeyMail(request.email);
+  expect(keyMail.text).toContain('has been approved');
+  const node = nodeStatus(keyMail.key.trim());
+  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: request.name, nodes: 3, devices: 100 });
+});
+
+/** A request that is rejected, and made again. */
+const olive: PersonalRequest = { name: 'Olive Other', email: 'other@example.org', use: `Name service for a shop ${run}` };
+const rejectionNote = `A shop is a business: write to us about a business license (${run}).`;
+
 test('a license admin rejects a request from the approval mail, and the requester gets the note', async ({ browser }) => {
-  const request = { name: 'Olive Other', email: 'other@example.org', use: `Name service for a shop ${run}` };
-  const note = 'A shop is a business: write to us about a business license.';
+  const request = olive;
   const person = await asUser(browser, request.email);
-  await requestPersonalKey(person, request);
+  // Still beyond the daily cap: an approved key does not count as an automatic one.
+  const waiting = await requestPersonalKey(person, request);
+  await expect(waiting.getByText(/waiting for approval/i).first()).toBeVisible();
   await person.context().close();
 
   const page = await openApprovalPage(browser, await approvalLink(request), request);
   await page.getByRole('button', { name: 'Reject' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox', { name: /Note to the requester/ }).fill(note);
+  await dialog.getByRole('textbox', { name: /Note to the requester/ }).fill(rejectionNote);
   await dialog.getByRole('button', { name: 'Reject and send note' }).click();
   await expect(page.getByText(/rejected/i).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approve and send the key' })).toHaveCount(0);
   await page.context().close();
 
   const mail = await waitForMail(request.email, exactly('Your request for a kudurru personal key'));
-  expect(mail.text).toContain(note);
+  expect(mail.text).toContain(rejectionNote);
   expect((await listMail(request.email)).filter((m) => m.Attachments > 0)).toEqual([]);
 });
 
+test('the rejected person asks again: the request waits for that reason, and the admin who approves it sees the rejection', async ({ browser }) => {
+  // The approval mail of the rejected request has the same subject.
+  await clearMail();
+  const person = await asUser(browser, olive.email);
+  const waiting = await requestPersonalKey(person, olive);
+  await expect(waiting.getByText('Your request is waiting for approval')).toBeVisible();
+  await person.context().close();
+  // The requester is not told why, and the admin's mail has no one-click link.
+  const told = await waitForMail(olive.email, exactly('Your request for a kudurru personal key is waiting for approval'));
+  expect(told.text).not.toMatch(/reject/i);
+  const mail = await approvalMail(olive, 'An earlier request from this address, or from another member of the same customer, was rejected.');
+  expect(mail.text).not.toMatch(APPROVE_LINK);
+
+  const admin = await asUser(browser, 'admin@example.org');
+  await admin.goto('/requests?status=open');
+  const row = admin.getByRole('row').filter({ hasText: olive.email });
+  await expect(row.getByText('An earlier request was rejected')).toBeVisible();
+  await expect(row.getByText(rejectionNote)).toBeVisible();
+  await shot(admin, '21-request-after-rejection');
+  await row.getByRole('button', { name: `Approve the request of ${olive.name}` }).click();
+  const wizard = admin.getByRole('dialog');
+  await expect(wizard.getByText(rejectionNote)).toBeVisible();
+  await shot(admin, '22-approve-after-rejection');
+  for (let i = 0; i < 2; i++) await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('button', { name: 'Approve and send key' }).click();
+  await expect(row).toHaveCount(0);
+  await admin.context().close();
+
+  const keyMail = await waitForKeyMail(olive.email);
+  const node = nodeStatus(keyMail.key.trim());
+  if (node) expect(node).toMatchObject({ state: 'active', plan: 'personal', licensee: olive.name, nodes: 3, devices: 100 });
+});
+
 test('the kudurru.io form: a business request, mail to the requester and the admins, a license issued from it', async ({ page, browser }) => {
-  const request = { name: 'Ada Admin', email: `business-${run}@example.net`, company: `Business Co ${run}`, edition: 'enterprise', nodes: 12, details: 'OIDC and edge nodes.' };
+  const request = { name: 'Ada Admin', email: `business-${run}@example.net`, company: `Business Co ${run}`, edition: 'enterprise', nodes: 12, devices: 40, details: 'OIDC and edge nodes.' };
   const answer = await postFromForm(page, '/api/v1/public/business-requests', { ...request, website: '' });
   expect(answer).toEqual({ status: 202, body: { status: 'sent' } });
 
   const received = await waitForMail(request.email, exactly('We have your kudurru business license request'));
   expect(received.text).toContain('Enterprise');
+  expect(received.text).toContain('Devices:    40');
   expect(received.text).not.toContain(request.company);
   const notice = await waitForMail(ADMIN_NOTIFY, exactly(`Business license request from ${request.company}`));
   expect(notice.text).toContain('/requests?tab=business');
@@ -315,7 +434,7 @@ test('the kudurru.io form: a business request, mail to the requester and the adm
     await wizard.getByRole('button', { name: 'Next' }).click();
     await expect(wizard.getByRole('heading', { level: 3, name: step })).toBeVisible();
   }
-  await expect(wizard.getByText(`${request.company} (${request.email}): Enterprise, 12 nodes.`, { exact: false })).toBeVisible();
+  await expect(wizard.getByText(`${request.company} (${request.email}): Enterprise, 12 nodes, 40 managed devices.`, { exact: false })).toBeVisible();
   await wizard.getByRole('button', { name: 'Sign and issue' }).click();
   await admin.waitForURL(/\/licenses\/lic_/);
   await admin.goto('/requests?tab=business&status=issued');
@@ -423,6 +542,56 @@ test('an Order Form: drafted from a business request, accepted by its contact, c
   await admin.context().close();
 });
 
+/** What a license admin might type into a fee field. It stands for no price. */
+const SAMPLE_AMOUNT = '1.23';
+
+test('an Order Form with managed devices: drafted without a fee, the fee typed, and not sent while their terms are not published', async ({ browser }) => {
+  const admin = await asUser(browser, 'admin@example.org');
+  await admin.goto('/orders');
+  await admin.getByRole('button', { name: 'New Order Form' }).click();
+  const wizard = admin.getByRole('dialog');
+  await wizard.getByRole('radio', { name: /New organization/ }).check();
+  await wizard.getByRole('textbox', { name: 'Organization name' }).fill(`Fleet Co ${run}`);
+  await wizard.getByRole('textbox', { name: 'Contact email' }).fill(`fleet-${run}@example.net`);
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('textbox', { name: 'Licensor address and billing contact' }).fill('1 Main Street, Springfield');
+  await wizard.getByRole('textbox', { name: 'Customer address' }).fill('Hauptstrasse 1, 10115 Berlin');
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('radio', { name: /^Enterprise/ }).check();
+  await wizard.getByRole('spinbutton', { name: 'Licensed Devices' }).fill('40');
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  // No list price, no placeholder: the field starts empty and the draft can wait for it.
+  const fee = wizard.getByRole('textbox', { name: 'Device fee' });
+  await expect(fee).toHaveValue('');
+  expect(await fee.getAttribute('placeholder')).toBeNull();
+  await shot(admin, '19-order-form-device-fee');
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await wizard.getByRole('textbox', { name: 'Governing law and venue' }).fill('Delaware, USA');
+  await wizard.getByRole('button', { name: 'Next' }).click();
+  await expect(wizard.getByText('Device fee, Published device terms')).toBeVisible();
+  await wizard.getByRole('button', { name: 'Create draft' }).click();
+  await admin.waitForURL(/\/orders\/ord_/);
+
+  const gaps = admin.getByTestId('order-form-gaps');
+  await expect(gaps.getByText('Device fee')).toBeVisible();
+  await admin.getByRole('button', { name: 'Edit Term and fees' }).click();
+  await admin.getByRole('textbox', { name: 'Device fee' }).fill(SAMPLE_AMOUNT);
+  await admin.getByRole('button', { name: 'Use the price list' }).click();
+  await admin.getByRole('button', { name: 'Save Term and fees' }).click();
+  await expect(gaps.getByText('Device fee')).toHaveCount(0);
+  await expect(gaps.getByText('The device terms are not published yet, so a form with managed devices cannot be sent.')).toBeVisible();
+  await expect(admin.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await shot(admin, '20-order-form-device-terms');
+
+  // The server refuses it as the page says.
+  const id = decodeURIComponent(admin.url().split('/orders/')[1]!);
+  const me = (await (await admin.request.get('/api/v1/auth/me')).json()) as { csrf: string };
+  const refused = await admin.request.post(`/api/v1/order-forms/${id}/send`, { headers: { 'X-Kudurru-CSRF': me.csrf, Origin: new URL(admin.url()).origin } });
+  expect(refused.status()).toBe(400);
+  expect(((await refused.json()) as { error: { fields: string[] } }).error.fields).toEqual(['terms.devices']);
+  await admin.context().close();
+});
+
 test('the superadmin sees users, the audit trail and the system page', async ({ browser }) => {
   const page = await asUser(browser, 'superadmin@example.org');
   await page.goto('/users');
@@ -435,19 +604,22 @@ test('the superadmin sees users, the audit trail and the system page', async ({ 
   await page.goto('/system');
   await expect(page.getByText('dev-1').first()).toBeVisible();
   await expect(page.getByText('Approval', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/^Approval required/).first()).toBeVisible();
+  await expect(page.getByText(`Automatic, up to ${newKeysADay} a day`)).toBeVisible();
   await expect(page.getByText(ADMIN_NOTIFY, { exact: true }).first()).toBeVisible();
   await shot(page, '11-system');
   await page.goto(`/licenses/${licenseId}`);
   await shot(page, '12-license-superadmin');
 
-  // Delete a user: the account goes, and the list no longer has it.
-  await page.goto('/users');
-  await page.getByRole('row', { name: /other@example\.org/ }).getByRole('link').click();
-  await page.getByRole('button', { name: 'Delete user' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete user' }).click();
-  await expect(page).toHaveURL(/\/users$/);
-  await expect(page.getByText('customer@example.org').first()).toBeVisible();
-  await expect(page.getByText('other@example.org')).toHaveCount(0);
+  // Delete the two people with a personal key: the accounts go with their
+  // memberships, and the list no longer has them.
+  for (const email of ['other@example.org', 'customer@example.org']) {
+    await page.goto('/users');
+    await page.getByRole('row').filter({ hasText: email }).getByRole('link').click();
+    await page.getByRole('button', { name: 'Delete user' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete user' }).click();
+    await expect(page).toHaveURL(/\/users$/);
+    await expect(page.getByRole('row').filter({ hasText: 'superadmin@example.org' })).toBeVisible();
+    await expect(page.getByText(email)).toHaveCount(0);
+  }
   await page.context().close();
 });

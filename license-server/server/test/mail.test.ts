@@ -2,7 +2,7 @@
 // Verify escaping and the links/key information recipients rely on in both
 // alternatives; SMTP's real MIME encoding is covered in public.test.ts.
 import { describe, expect, test } from 'bun:test';
-import { NONCOMMERCIAL_LICENSE_URL } from '../../shared/catalog';
+import { NONCOMMERCIAL_LICENSE_URL, type Feature, type Plan } from '../../shared/catalog';
 import { brandedMail, PRODUCT_NAME } from '../mail/html';
 import {
   confirmationMail,
@@ -21,7 +21,7 @@ const to = 'hank@example.org';
 const confirmationUrl = `${publicUrl}/verify?token=confirmation&source=web`;
 const inviteUrl = `${publicUrl}/invites/invitation`;
 const token = GOLDEN_VECTORS[0]!.key;
-const license = { id: 'lic_AAAAAAAAAAAA', licensee: 'Homelab Hank', plan: 'personal', nodes: 3, features: null, expiresOn: '2027-10-12' };
+const license = { id: 'lic_AAAAAAAAAAAA', licensee: 'Homelab Hank', plan: 'personal' as Plan, nodes: 3, devices: null as number | null, features: null as readonly Feature[] | null, expiresOn: '2027-10-12' };
 const review: ReviewNeededMail = {
   to,
   publicUrl,
@@ -110,6 +110,8 @@ describe('branded portal mail', () => {
       expect(message.html).toContain('24 hours and only once');
       expect(message.html).toContain('nothing happens without the confirmation');
       expect(message.html!.includes('once an administrator approves it')).toBe(approvalRequired);
+      // With automatic approval the mail does not promise a key to everybody.
+      expect(message.text.includes('a few requests need a review first; we then tell you by email')).toBe(!approvalRequired);
     }
   });
 
@@ -147,6 +149,18 @@ describe('branded portal mail', () => {
     expect(blocked.html).toContain('The address is on the blocklist.');
   });
 
+  test('why a request waits: the setting by its name on the System page, or the fact about the person', () => {
+    for (const [reason, why] of [
+      ['auto_approve_off', 'Every personal key needs an admin\'s approval ("Approve automatically" is off on the System page).'],
+      ['daily_cap', 'Today\'s number of automatic personal keys is reached ("New keys a day" on the System page).'],
+      ['withdrawn_history', 'A license of this person was withdrawn before.'],
+      ['blocked', 'The address is on the blocklist.'],
+      ['rejected_before', 'An earlier request from this address, or from another member of the same customer, was rejected.'],
+    ] as const) {
+      expect(reviewNeededMail({ ...review, request: { ...review.request, reason } }).text).toContain(`Why:        ${why}\n`);
+    }
+  });
+
   test('names, descriptions, certifications, notes and URL attributes are escaped without changing their plain text', () => {
     const hostile = '<img src=x onerror="alert(1)"> & \'quoted\'';
     const messages = [
@@ -165,5 +179,23 @@ describe('branded portal mail', () => {
     expect(messages.at(-1)!.html).toContain('href="https://licenses.example.org/invites/invitation?label=&quot;&lt;test&gt;"');
     const unsafe = memberInviteMail({ to, publicUrl, customerName: 'Example', url: 'javascript:alert(1)', expiresAt: null });
     expect(unsafe.html).not.toContain('href="javascript:');
+  });
+
+  test('the devices a key covers: stated in the key mail and the review mail, never a price', () => {
+    for (const [over, words] of [
+      [{}, 'Up to 100 (included)'],
+      [{ plan: 'business', devices: null }, 'None'],
+      [{ plan: 'enterprise', devices: 2500 }, 'Up to 2,500'],
+      [{ plan: 'enterprise', devices: 40, features: ['oidc', 'devices'] }, 'Up to 40'],
+      [{ plan: 'enterprise', devices: 40, features: ['oidc'] }, 'None (Managed devices is not among the features)'],
+    ] as const) {
+      const message = keyMail({ to, publicUrl, kind: 'issued', license: { ...license, ...over }, token });
+      expect(message.text).toContain(`Devices:     ${words}\n`);
+      expect(message.html).toContain(words);
+    }
+    // Approving signs a personal key, which names no number.
+    const message = reviewNeededMail(review);
+    expect(message.text).toContain('Devices:    Up to 100 (included)\n');
+    expect(message.html).toContain('Up to 100 (included)');
   });
 });

@@ -171,6 +171,34 @@ Attributions are added to this file as the dependencies land:
   runs an unmodified dex release as a separate process; dex is not linked
   into or distributed with kudurru.
 
+Kudurru Agent (ee/agent, two programs of their own: kudurru-agent and
+kudurru-agent-tray). They link the modules below, and the first four are in no
+other program of kudurru. Every archive and package carries the full license
+texts, those of Go itself included, in THIRD_PARTY_LICENSES.txt
+(hack/agent-licenses.sh):
+
+- fyne.io/systray (https://github.com/fyne-io/systray), Apache-2.0, Copyright
+  2014 Brave New Software Project, Inc.: the status icon for Linux and Windows.
+- go-winio (https://github.com/microsoft/go-winio), MIT, Copyright (c) 2015
+  Microsoft: the named pipes between the service and the programs of a user on
+  Windows.
+- wf (https://github.com/tailscale/wf), BSD-3-Clause, Copyright (c) 2021 The
+  Inet.af AUTHORS: the Windows Filtering Platform, for the strict mode.
+- netipx (https://github.com/go4org/netipx), BSD-3-Clause, Copyright (c) 2020
+  The Inet.af AUTHORS: linked by wf.
+- dbus (https://github.com/godbus/dbus), BSD-2-Clause, Copyright (c) 2013,
+  Georg Reinke, Google: systemd-resolved, NetworkManager and the status icon on
+  Linux. The kudurru CLI links it through its keyring library.
+- miekg/dns (https://github.com/miekg/dns), BSD-3-Clause, Copyright (c) 2009,
+  The Go Authors, extensions copyright (c) 2011, Miek Gieben: DNS messages in
+  the stub. The server links it as well.
+- golang.org/x/sys and golang.org/x/net, BSD-3-Clause, Copyright 2009 The Go
+  Authors: system calls, and packet information through miekg/dns.
+
+The installer for Windows is built with wixl of msitools (GNU LGPL and GPL)
+and signed with jsign (Apache-2.0). Both run at build time only and are not part
+of it.
+
 Dashboard bundle (dashboard/, compiled into the binary when built with
 `make dashboard-build`; dashboard/dist/third-party-licenses.txt, generated at build
 time and embedded with the bundle, carries every licence text):

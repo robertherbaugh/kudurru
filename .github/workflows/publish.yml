@@ -4,7 +4,8 @@
 # pre-release, no `latest`) and release.yml (v<VERSION>, `latest`) after they
 # push the tag; workflow_dispatch re-publishes an existing tag by hand. A
 # release candidate's pushed images are then scanned with Trivy (the scan
-# job).
+# job), and the Kudurru Agent's installers for Windows are added to the release
+# (agent-installers.yml, which also names what signing them needs).
 # dev-docs/release-checklist.md, "Release pipeline".
 name: publish
 on:
@@ -45,6 +46,12 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
+      # Before anything is published: the commands of the server name the
+      # installers that agent-installers.yml will add to this release.
+      - name: The server names the installers of this release
+        env:
+          AGENT_SIGNING_ENABLED: ${{ vars.AGENT_SIGNING_ENABLED }}
+        run: hack/agent-installers.sh names
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -225,6 +232,7 @@ jobs:
         with:
           subject-path: |
             dist/*.tar.gz
+            dist/*.zip
             dist/*.deb
             dist/*.rpm
             dist/*.apk
@@ -243,6 +251,16 @@ jobs:
             digest=$(echo "${out}" | awk '/^Digest:/ {print $2}')
             cosign sign --yes "ghcr.io/robertherbaugh/charts/${chart}@${digest}"
           done
+  agent-installers:
+    # Signed only while the repository variable AGENT_SIGNING_ENABLED is "true".
+    needs: release
+    permissions:
+      contents: write        # GitHub release assets
+      id-token: write        # signing: Azure and cosign; provenance
+      attestations: write    # SLSA build provenance
+    uses: ./.github/workflows/agent-installers.yml
+    with:
+      tag: ${{ inputs.tag }}
   hostnetwork-image:
     # <version>-hostnetwork: the binary of the ko image the release job just
     # pushed with the file capability cap_net_bind_service=+ep, which ko

@@ -28,6 +28,8 @@ It also names the list and the rule that decided. The [query log page](../guide/
 
 - **Load.** If the queue is full, kudurru drops the record and counts it. The client still gets its answer.
 - **Privacy.** kudurru applies the privacy mode before it saves the query. You cannot get the removed data back.
+- **Managed devices.** The log shows the name of the [device](devices.md), on every network.
+  You can keep its address out of the log with `devices.recordAddress`.
 - **Excluded clients.** A policy can keep the queries of its clients out of the log, the statistics and all destinations.
   The setting `querylog.exclude.clients` does the same without a policy.
 - **Nodes.** Each node records the queries that it answered. **All nodes** in the dashboard asks each node.
@@ -77,7 +79,8 @@ If the collector is away, kudurru drops the traces and counts them. Read [query 
 ## Metrics
 
 Each node, each dnsdist supervisor and each keepalived supervisor has its own metrics.
-The labels never contain a client address or a query name. Metrics thus stay small, and they contain no personal data.
+The labels never contain a client address, a query name or the name of a managed device.
+Metrics thus stay small, and they contain no personal data.
 [Monitoring](../deploy/monitoring.md) lists the alerts and the Grafana dashboard.
 
 ## Health
@@ -94,6 +97,7 @@ Kubernetes and the edge then send queries to other nodes.
 
 An upstream that does not answer never makes a node not ready.
 The node still answers for its own zones and from the cache. Without this rule, one failed upstream could remove all nodes.
+A failure of the port for managed devices also never makes a node not ready.
 
 These addresses need no sign-in. Permit port 8081 only for your probes.
 

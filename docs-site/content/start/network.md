@@ -35,5 +35,6 @@ Production use in a business or government needs a [commercial agreement](/enter
 
 - Accept updates from DHCP servers or ACME clients: [Dynamic updates](/deploy/dynamic-updates/)
 - Limit queries for each client network: [Client and query limits](/deploy/dns-controls/)
+- Keep laptops on this DNS away from the office: [Managed devices](/deploy/devices/)
 - Send the query log to ClickHouse or Loki: [Query-log sinks](/deploy/query-log-sinks/)
 - Keep client data private: [Settings](/guide/dashboard/settings/)

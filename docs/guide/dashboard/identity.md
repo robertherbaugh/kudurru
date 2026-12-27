@@ -101,6 +101,8 @@ The list `allowedOrigins` must contain each origin that the provider uses for it
 If one is missing, kudurru cannot connect to the provider and the button does not show.
 A provider with a private certificate also needs `auth.providerResources.caFiles`.
 
+People can also use this sign-in to [add their own laptop](../../deploy/devices-fleet.md#enroll-with-a-sign-in).
+
 You can also click **New identity provider**. For that, permit the secret file in `credentials.allowedFiles`, or the variable in `credentials.allowedEnvironment`.
 If you change or delete a provider, kudurru ends all sessions and tokens that came from it.
 
@@ -118,6 +120,15 @@ You cannot lock yourself out, because `kudurru admin` on the host always works.
 | **Log out everywhere** | kudurru ends the sessions and revokes the personal tokens. The account stays active. |
 
 The session at the provider itself continues.
+
+## When a person leaves
+
+1. Stop the account:
+   - Single sign-on: disable the account at your provider. Then click **Disable account** in **External accounts**.
+   - Local account: click **Disable…** in **Local users**.
+2. [Revoke the laptops of this person](devices.md#when-a-person-leaves).
+
+CAUTION: Step 1 does not stop the laptops of this person. Each [laptop with the agent](../devices/README.md) has its own key, and it uses your server until you revoke it.
 
 ## Use the command line
 

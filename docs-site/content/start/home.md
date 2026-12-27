@@ -19,6 +19,7 @@ One node is sufficient for a home network. Do these tasks in this order:
 |---|---|
 | Correct a site that does not open | [Allow or deny a domain](/guide/dashboard/domains/) |
 | <a id="6-names-for-your-own-devices"></a>Give a device a local name | [Create a local name](/guide/local-dns/create-name/) |
+| Keep your filtering on a laptop away from home | [Laptops with the agent](/guide/devices/) |
 | Let kudurru assign the addresses | [Set up DHCP on Linux](/guide/dhcp/) |
 | <a id="5-rules-per-device"></a>Set different rules for the children | [Client groups](/guide/dashboard/groups/) and [Policies](/guide/dashboard/policies/) |
 | <a id="7-resolve-names-yourself-optional"></a>Resolve names without a public DNS provider | [Upstreams](/guide/dashboard/upstreams/) |

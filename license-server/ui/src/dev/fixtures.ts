@@ -1,9 +1,10 @@
 // Typed wire fixtures for the dev mock (./mock.ts) and the UI tests: one
-// person per role, the catalog on a fixed day (2026-10-12, UTC; approval
-// required, the default), licenses in each shape the pages render
+// person per role, the catalog on a fixed day (2026-10-12, UTC; automatic
+// approval, the default), licenses in each shape the pages render
 // (personal and business, current and withdrawn), a customer, requests
-// (a new key and a renewal), Order Forms in each state the pages act on
-// (a draft with gaps, sent, accepted, executed; the customer's view), the preview of a one-click approval link,
+// that wait (a new key, a renewal and one after a rejection), Order Forms in each state the pages act on
+// (a draft with gaps, one with managed devices, sent, accepted, executed;
+// the customer's view), the preview of a one-click approval link,
 // users, audit events and the System page. Every object is typed by
 // shared/api.ts, so a wire change breaks the fixtures at compile time
 // rather than the pages at run time.
@@ -58,7 +59,7 @@ export function catalog(over: Partial<Catalog> = {}): Catalog {
     signing: { available: true, kid: 'kudurru-2026-1', trustedSince: 'v0.1.0', testKey: false },
     mail: { configured: true },
     today: TODAY,
-    approvalRequired: true,
+    approvalRequired: false,
     ...over,
   };
 }
@@ -69,6 +70,7 @@ export const myLicense: MyLicense = {
   licensee: 'Ada Lovelace',
   plan: 'personal',
   nodes: 3,
+  devices: null,
   features: null,
   expiresOn: '2027-10-12',
   state: 'active',
@@ -103,6 +105,7 @@ export const licenseSummary: LicenseSummary = {
   licensee: 'Acme GmbH',
   plan: 'business',
   nodes: 10,
+  devices: null,
   features: ['oidc', 'rbac'],
   expiresOn: '2027-10-12',
   state: 'active',
@@ -150,6 +153,7 @@ export const customerDetail: CustomerDetail = {
   requests: [],
 };
 
+/** A request for a new key that waits because the daily cap of automatic keys was reached. */
 export const openRequest: LicenseRequest = {
   id: 'req_one',
   kind: 'personal',
@@ -159,7 +163,7 @@ export const openRequest: LicenseRequest = {
   name: 'Grace Hopper',
   use: 'DNS for my homelab',
   attestation: { source: 'kudurru.io form', at: '2026-10-11T12:00:00.000Z', statement: 'I agree', license: 'LicenseRef-Kudurru-Community', email: 'grace@example.org' },
-  reviewReason: 'auto_approve_off',
+  reviewReason: 'daily_cap',
   status: 'open',
   decidedBy: null,
   decidedAt: null,
@@ -169,6 +173,20 @@ export const openRequest: LicenseRequest = {
   createdAt: '2026-10-11T12:00:00.000Z',
   personCustomer: null,
   renews: null,
+  earlierRejection: null,
+};
+
+/** A request that waits because an earlier one of the same person was rejected. */
+export const rejectedBeforeRequest: LicenseRequest = {
+  ...openRequest,
+  id: 'req_again',
+  requesterEmail: 'lin@example.org',
+  name: 'Lin Chen',
+  use: 'DNS for my family',
+  reviewReason: 'rejected_before',
+  attestation: { source: 'kudurru.io form', at: '2026-10-12T07:30:00.000Z', statement: 'I agree', license: 'LicenseRef-Kudurru-Community', email: 'lin@example.org' },
+  createdAt: '2026-10-12T07:30:00.000Z',
+  earlierRejection: { at: '2026-10-08T14:20:00.000Z', by: actor, note: 'You wrote that the key is for your company. Please ask for a business license on kudurru.io.' },
 };
 
 /** A business request from the kudurru.io form that waits for a license admin. */
@@ -179,6 +197,7 @@ export const openBusinessRequest: BusinessRequest = {
   company: 'Example GmbH',
   edition: 'enterprise',
   nodes: 12,
+  devices: 40,
   details: 'OIDC sign-in and edge nodes in three offices; we would like to start in Q3.',
   status: 'open',
   decidedBy: null,
@@ -198,6 +217,7 @@ export const issuedBusinessRequest: BusinessRequest = {
   company: 'Initech',
   edition: 'core',
   nodes: 3,
+  devices: null,
   details: '',
   status: 'issued',
   decidedBy: { id: 'usr_admin', label: 'Alan Admin' },
@@ -206,7 +226,7 @@ export const issuedBusinessRequest: BusinessRequest = {
   createdAt: '2026-10-09T11:00:00.000Z',
 };
 
-/** A portal renewal waiting for approval: approving renews lic_example12 (expires 2026-10-30, inside the renew window). */
+/** A portal renewal that waits because approval was required (automatic approval was off): approving renews lic_example12 (expires 2026-10-30, inside the renew window). */
 export const renewalRequest: LicenseRequest = {
   ...openRequest,
   id: 'req_renew',
@@ -215,6 +235,7 @@ export const renewalRequest: LicenseRequest = {
   requesterEmail: 'ada@example.org',
   name: 'Ada Lovelace',
   use: 'Renewal of lic_example12',
+  reviewReason: 'auto_approve_off',
   attestation: { source: 'portal', at: '2026-10-12T08:00:00.000Z', statement: 'I agree', license: 'LicenseRef-Kudurru-Community', email: 'ada@example.org' },
   createdAt: '2026-10-12T08:00:00.000Z',
   personCustomer: { id: 'cus_ada', name: 'Ada Lovelace', kind: 'person' },
@@ -230,11 +251,11 @@ export const approvalPreview: ApprovalPreview = {
     use: openRequest.use,
     source: openRequest.source,
     createdAt: openRequest.createdAt,
-    reviewReason: 'auto_approve_off',
+    reviewReason: 'daily_cap',
     attestation: { at: '2026-10-11T12:00:00.000Z', statement: ATTESTATION_STATEMENT },
   },
   renews: null,
-  terms: { plan: 'personal', nodes: 3, features: null, expiresOn: '2027-10-12' },
+  terms: { plan: 'personal', nodes: 3, devices: null, features: null, expiresOn: '2027-10-12' },
   status: 'open',
   decidedBy: null,
   expired: false,
@@ -281,9 +302,10 @@ export const systemInfo: SystemInfo = {
   },
   sessions: { idleTimeoutSeconds: 1800, lifetimeSeconds: 43200 },
   mail: { configured: true, from: 'kudurru license portal <licenses@kudurru.io>', replyTo: 'hello@kudurru.io', adminNotify: null },
-  publicForm: { enabled: true, origins: ['http://localhost:8792'], limitPerIpPerHour: 5, limitPerEmailPerDay: 3, personalAutoApprove: false, personalAutoApproveMaxPerDay: 50 },
+  publicForm: { enabled: true, origins: ['http://localhost:8792'], limitPerIpPerHour: 5, limitPerEmailPerDay: 3 },
   issuing: { maxPerActorPerDay: 50 },
-  approval: { required: true, recipients: ['admin@example.org', 'superadmin@example.org'], fromAdmins: true },
+  settings: { personalAutoApprove: true, personalAutoApproveMaxPerDay: 50, updatedAt: null, updatedBy: null },
+  approval: { recipients: ['admin@example.org', 'superadmin@example.org'], fromAdmins: true },
   policy: { ...POLICY },
   build: { version: 'dev', commit: 'dev', builtAt: null },
 };
@@ -311,6 +333,7 @@ export const orderFormSummary: OrderFormSummary = {
   customer: { id: 'cus_acme', name: 'Acme GmbH', kind: 'organization' },
   edition: 'enterprise',
   nodes: 10,
+  devices: 0,
   annualFeeCents: orderFormTerms.annualFeeCents,
   subscriptionStart: orderFormTerms.subscriptionStart,
   subscriptionEnd: orderFormTerms.subscriptionEnd,
@@ -334,6 +357,16 @@ export const draftOrderForm: OrderForm = {
   voided: null,
   createdBy: actor,
   gaps: ['terms.customerAddress', 'terms.governingLaw'],
+};
+
+/** A complete draft but for its managed devices: their fee is not agreed yet, and their terms are not published. */
+export const deviceDraftOrderForm: OrderForm = {
+  ...draftOrderForm,
+  id: 'ord_devices01',
+  number: 'OF-2026-0005',
+  devices: 40,
+  terms: { ...orderFormTerms, devices: 40 },
+  gaps: ['terms.perDeviceFeeCents', 'terms.devices'],
 };
 
 export const sentOrderForm: OrderForm = {
@@ -397,6 +430,7 @@ export function summaryOf(f: OrderForm): OrderFormSummary {
     customer: f.customer,
     edition: f.terms.edition,
     nodes: f.terms.nodes,
+    devices: f.terms.devices,
     annualFeeCents: f.terms.annualFeeCents,
     subscriptionStart: f.terms.subscriptionStart,
     subscriptionEnd: f.terms.subscriptionEnd,

@@ -44,6 +44,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/cluster"
 	"github.com/robertherbaugh/kudurru/internal/cluster/internalapi"
 	"github.com/robertherbaugh/kudurru/internal/config"
+	"github.com/robertherbaugh/kudurru/internal/deviceproto"
 	"github.com/robertherbaugh/kudurru/internal/dhcp"
 	"github.com/robertherbaugh/kudurru/internal/dhcpsetup"
 	"github.com/robertherbaugh/kudurru/internal/domainlist"
@@ -404,6 +405,29 @@ type Options struct {
 	// Central is the optional central database (internal/central); its
 	// state is reported by /info/messages. nil: none configured.
 	Central CentralState
+	// Devices administers managed devices (ee/devices over the store of the node);
+	// nil answers 501 on /devices and its subroutes.
+	Devices Devices
+	// DevicesInUse returns how many devices count against the license
+	// (policy.Index CountedDevices of the serving index) for GET /license; nil
+	// counts none. It is called per request and must not block.
+	DevicesInUse func() int
+	// DeviceIdentity returns the managed device that POST /dns/query asks as, from the
+	// serving generation of req (policy.Index.DeviceByID); ok is false for a device that
+	// may not query now. nil answers 501.
+	DeviceIdentity func(req *pipeline.Request, id string) (identity *pipeline.DeviceIdentity, ok bool)
+	// DeviceMessages returns the messages about managed devices of this node for
+	// GET /info/messages: the listener, the license and endpoints that nobody reached
+	// from outside. nil has none.
+	DeviceMessages func(ctx context.Context) []DiagnosisMessage
+	// AgentHandler serves the agent API below deviceproto.BasePath + "/", outside
+	// BasePath: it authenticates each request itself, so neither Authenticate, which
+	// refuses a device credential, nor the node limit of the license sees it. nil
+	// answers 404 there. The handler receives the full path. On SQLite the caller
+	// wraps it in what a command needs of its request (the serving lease).
+	AgentHandler http.Handler
+	// LicenseInstaller backs PUT /license; nil answers 501.
+	LicenseInstaller LicenseInstaller
 	// Audit records denied attempts and non-store mutations. AuditReader
 	// backs GET /audit and /audit/export; when nil, the reader behind
 	// Audit is used (audit.ReaderOf), and the routes answer 503 when no
@@ -438,9 +462,10 @@ type Options struct {
 	// stack's mux, documented by the mirrors of authtypes.go); GET
 	// /auth/me is served by the API itself.
 	AuthHandler http.Handler
-	// Roles lists the effective grants of a principal for GET /auth/me
-	// (role or role@kind:name). nil reports a cookie session's roles
-	// snapshot, else none.
+	// Roles lists the effective grants of a principal for GET /auth/me and for
+	// the routes that accept a permission at any scope (role or
+	// role@kind:name). nil reports a cookie session's roles snapshot, else
+	// none.
 	Roles func(ctx context.Context, p auth.Principal) []string
 	// Catalogue backs /catalogue; a nil Holder serves the embedded one.
 	Catalogue CatalogueSource
@@ -583,6 +608,13 @@ func New(opts Options) (*Server, error) {
 	}
 	s.registerRoutes()
 	s.mux.Handle(BasePath+"/", http.HandlerFunc(s.apiNotFound))
+	agent := opts.AgentHandler
+	if agent == nil {
+		agent = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
+	}
+	// Without a handler the prefix must not fall through to the dashboard, which
+	// answers every path with 200.
+	s.mux.Handle(deviceproto.BasePath+"/", agent)
 	s.mux.Handle("/", s.ui)
 
 	cop := opts.CrossOrigin

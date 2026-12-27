@@ -124,6 +124,16 @@ func goldenCases(t *testing.T) map[string]*edge.Topology {
 			CertFile: "/certs/tls.crt", KeyFile: "/certs/tls.key",
 			ClientIDs: edge.ClientIDs{Domain: "Dot.Example.com.", Paths: true}},
 			[]edge.Backend{{Name: "node-a", Address: "10.0.0.11:5353"}}),
+		// Credentials of managed devices (dev-docs/device-agent.md 5.13), next to dnstap.
+		"devices": build(edge.Options{ServerID: "node-a", ProxyProtocolSecret: goldenSecret,
+			CertFile: "/certs/tls.crt", KeyFile: "/certs/tls.key",
+			Dnstap: &edge.Dnstap{Target: "tcp:10.0.0.11:6000"}, Devices: edge.DevicesAllow},
+			[]edge.Backend{{Name: "node-a", Address: "10.0.0.11:5353"}}),
+		// Only devices over HTTPS, and client IDs for DoT and DoQ and next to them.
+		"devices-only-client-ids": build(edge.Options{ServerID: "node-a", ProxyProtocolSecret: goldenSecret,
+			CertFile: "/certs/tls.crt", KeyFile: "/certs/tls.key", Devices: edge.DevicesOnly,
+			ClientIDs: edge.ClientIDs{Domain: "dot.example.com", Paths: true}},
+			[]edge.Backend{{Name: "node-a", Address: "10.0.0.11:5353"}}),
 		// Opt-ins: DynBlocks and the eBPF filter.
 		"dynblocks-ebpf": build(edge.Options{ServerID: "node-a", ProxyProtocolSecret: goldenSecret, Threads: 4,
 			DynBlocks: edge.DynBlocks{Enabled: true, QueryRate: 50, NXDomainRate: 20, Exclude: []string{"10.0.0.0/8"}},
@@ -211,6 +221,14 @@ func checkYAML(t *testing.T, data []byte, top *edge.Topology) {
 		}
 	}
 	rules, _ := doc["query_rules"].([]any)
+	if top.Devices.Enabled() {
+		// Only the device rule comes before the transfer refusal: it marks a query with a
+		// credential before dnsdist can answer it.
+		if first := rules[0].(map[string]any); first["name"] != ruleDevice {
+			t.Errorf("first rule is %v, want the device rule", first["name"])
+		}
+		rules = rules[1:]
+	}
 	first := rules[0].(map[string]any)
 	if first["name"] != ruleRefuseTransfers {
 		t.Errorf("first rule is %v, want the transfer refusal", first["name"])

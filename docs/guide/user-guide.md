@@ -1,7 +1,7 @@
 # For people on the network
 
 Your network uses kudurru to find the addresses of websites.
-This page helps you when a site is blocked, or when you have an account for the dashboard.
+This page helps you when a site is blocked, when your laptop has the kudurru agent, or when you have an account for the dashboard.
 The administrator of your network decides which sites kudurru blocks.
 
 ## A site is blocked
@@ -56,6 +56,39 @@ Open the site again to see the state of your request:
 | An error in an app | An app cannot show the block page. | Ask the administrator if you need the app. |
 | The site opens on one device only | The browser or the device uses a different DNS server. | Ask the administrator which setting to use. |
 
+## Your laptop has the kudurru agent
+
+With the kudurru agent, a laptop uses the DNS server of your network everywhere, for example at home and in a hotel.
+To see if the laptop is protected, open a terminal and run:
+
+```sh
+kudurru-agent status
+```
+
+| Task | What to do |
+|---|---|
+| Understand the first line | Read [What the colors mean](devices/status-colors.md). |
+| Use the Wi-Fi of a hotel, or pause the agent | Read [Pause the agent and use sign-in pages](devices/pause-and-sign-in.md). |
+| The agent does not work | Run `kudurru-agent doctor`. Give the last two lines to the administrator. |
+
+### Add your laptop with a code
+
+The administrator can ask you to add your laptop.
+
+1. Install the agent and enter the link that the administrator gave you.
+2. Open the address that the agent shows.
+3. Sign in with your account.
+4. Enter the code that the agent shows, and click **Continue**.
+5. Compare the name of the computer with your laptop.
+6. Click **Yes, add this computer**.
+
+![The page Add this computer. It shows the name, the system and the address of the computer that waits, and the button Yes, add this computer.](images/device-activate.png)
+
+*Figure 3. Add a computer only if you started this yourself.*
+
+In most networks, an administrator must then approve the laptop. After that, the agent shows **Protected by**.
+The page **Devices** of the dashboard shows your laptops.
+
 ## Use the dashboard
 
 The administrator can give you an account.
@@ -72,15 +105,17 @@ A page that you cannot read shows **Not permitted**. A button that you cannot us
 
 ![The Requests page for a viewer. A yellow message with the title Not permitted says that the role needs the permission unblockrequests.read.](images/viewer-not-permitted.png)
 
-*Figure 3. A page that the role Viewer cannot read.*
+*Figure 4. A page that the role Viewer cannot read.*
 
-The dashboard signs you out after 30 minutes without activity, and always after 12 hours.
-The administrator can change these times.
+The dashboard signs you out after a time that the administrator sets. The [default](dashboard/access.md#end-a-browser-session) is 30 minutes.
 
 ## Privacy
 
 The query log can record the names that your device asks for.
 It can also record the full address of your device, only its network, or neither.
+If your laptop has the kudurru agent, the log can contain these names and addresses from each network that you use.
+The command `kudurru-agent status` shows what the server records.
+
 Ask the administrator what your network records and for how long.
 
 ## Get help

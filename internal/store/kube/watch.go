@@ -203,8 +203,8 @@ type watcher struct {
 	remove  func()
 	untrack func()
 	// convert, when set, turns an informer object into the store object
-	// (the Secrets of internal kinds); false skips it.
-	convert func(obj any) (store.Object, bool)
+	// (the Secrets of internal kinds) for an event of type t; false skips it.
+	convert func(t store.EventType, obj any) (store.Object, bool)
 
 	mu      sync.RWMutex
 	stopped bool
@@ -249,7 +249,7 @@ func (w *watcher) send(ev store.Event) {
 // emit copies an informer object (shared, read-only) and forwards it.
 func (w *watcher) emit(t store.EventType, obj any) {
 	if w.convert != nil {
-		o, ok := w.convert(obj) // a fresh object, already normalized
+		o, ok := w.convert(t, obj) // a fresh object, already normalized
 		if ok && (w.ns == "" || o.GetNamespace() == w.ns) {
 			w.send(store.Event{Type: t, Object: o})
 		}

@@ -8,7 +8,9 @@ import (
 
 // connectHTTP3Alternatives runs after every bind and before any server starts.
 // Only identical native endpoints are interchangeable: address/port, TLS key
-// pair, path and client-ID policy must match. In particular, independently
+// pair, path, client-ID and device policy must match. Certificate functions and
+// fallback handlers cannot be compared, so a listener with one never advertises;
+// an agent learns of HTTP/3 from its config. In particular, independently
 // chosen ephemeral ports or an HTTP/3 service on another interface do not
 // establish a reachable alternative for the original HTTPS authority.
 func (r *Registry) connectHTTP3Alternatives() {
@@ -18,10 +20,14 @@ func (r *Registry) connectHTTP3Alternatives() {
 			continue
 		}
 		doh.handler.altSvc = nil
+		if doh.spec.Certificates != nil || doh.spec.Fallback != nil {
+			continue
+		}
 		for _, candidate := range r.listeners {
 			h3, ok := candidate.(*doh3Listener)
 			if !ok || doh.Addr().String() != h3.Addr().String() ||
 				doh.spec.Path != h3.spec.Path || doh.spec.ClientIDs != h3.spec.ClientIDs ||
+				doh.spec.Devices != h3.spec.Devices || h3.spec.Certificates != nil || h3.spec.Fallback != nil ||
 				doh.spec.CertFile != h3.spec.CertFile || doh.spec.KeyFile != h3.spec.KeyFile {
 				continue
 			}

@@ -45,6 +45,18 @@ curl -s http://127.0.0.1:9153/metrics | grep kudurru_build_info
 
 In Prometheus, the target is `UP`.
 
+## Metrics of managed devices
+
+| Metric | Shows |
+|---|---|
+| `kudurru_devices` | The number of [managed devices](devices.md) in each state |
+| `kudurru_devices_listener_up` | 1 while the node accepts devices, 0 when the listener is off or cannot start |
+| `kudurru_device_auth_total` | Queries with a credential, by the result of the check |
+| `kudurru_device_rate_limited_total` | Refused queries of devices that are over `devices.rateLimit` |
+| `kudurru_license_device_limit` | How many devices the license key covers. Active and disabled devices count. |
+
+The alert rules do not use these metrics. No label contains the name of a device.
+
 ## Alerts that need an action
 
 | Alert | What to do |

@@ -177,3 +177,35 @@ func TestDeniedMalformedAndReplacedSignedLicenseCuts(t *testing.T) {
 		t.Fatal("clock regression accepted later capture", err)
 	}
 }
+
+// TestDevicesAreOutsideTheProfile holds the rule for features that are newer
+// than the v1 profile: a node of an earlier release does not know the devices
+// feature, so if it took part in the hash, primary and follower would compute
+// different profiles for one key during a rolling upgrade and the follower's
+// identity providers would be fenced. The expected value of the personal key was
+// recorded from the code before the feature existed.
+func TestDevicesAreOutsideTheProfile(t *testing.T) {
+	f := newLicenseFixture(t)
+	personal := f.claims()
+	personal.Plan, personal.Features = license.PlanPersonal, nil
+	const recorded = "f6d6188cdf0092207902f10b645c0f73f4445d51b54f0f26e559cb9f003987b4"
+	m := f.manager(t, personal, "test")
+	if !m.Allows(license.FeatureDevices) {
+		t.Fatal("a personal key has no devices, so this test proves nothing")
+	}
+	if got := profile(t, m); got != recorded {
+		t.Fatalf("the profile of a personal key changed: %s", got)
+	}
+	more := personal
+	more.Devices = 250
+	if got := profile(t, f.manager(t, more, "test")); got != recorded {
+		t.Fatalf("a device number changes the profile: %s", got)
+	}
+	// The same for a commercial key that buys devices later.
+	c := f.claims()
+	before := profile(t, f.manager(t, c, "test"))
+	c.Devices, c.Features = 40, append(c.Features, license.FeatureDevices)
+	if got := profile(t, f.manager(t, c, "test")); got != before {
+		t.Fatalf("buying devices changes the profile: %s", got)
+	}
+}

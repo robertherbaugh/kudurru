@@ -12,6 +12,11 @@
 //     StatusRefusedACL and, when the query carried EDNS, EDE 18
 //     (Prohibited).
 //
+// A query with the credential of a managed device is not judged by its
+// network: Options.Devices admits or refuses it, with the RCODE and the text
+// of dev-docs/device-agent.md 5.8. AllowedNetworks therefore names the
+// networks that may ask without a device credential.
+//
 // The rules come from configuration today. Per-policy rules (v0.2) read
 // the policy.Decision that identify attached to the request.
 package control
@@ -23,6 +28,8 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/robertherbaugh/kudurru/internal/devicegate"
+	"github.com/robertherbaugh/kudurru/internal/deviceproto"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
 )
 
@@ -42,6 +49,19 @@ type Options struct {
 	// KeepMalformed answers malformed queries normally instead of dropping
 	// them (debugging only).
 	KeepMalformed bool
+	// Devices decides about queries that came with a device credential
+	// (pipeline.Client.Device), after the check for malformed queries and in place
+	// of AllowedNetworks (dev-docs/device-agent.md 6.3). nil refuses every such
+	// query with deviceproto.RefusalUnavailable: a credential that nobody checks
+	// never makes an anonymous query.
+	//
+	// Devices and DeviceExempt belong to the Stage, not to a View: New keeps them
+	// for all views that follow by Replace or Capture, and a View on its own refuses
+	// the queries of devices.
+	Devices *devicegate.Gate
+	// DeviceExempt reports whether the client group of a verified device has no rate
+	// limit (identify.Stage.RateLimitExempt); nil exempts none.
+	DeviceExempt func(*pipeline.Request) (bool, error)
 }
 
 // Action is the stage's verdict.
@@ -71,11 +91,14 @@ type Stage struct {
 	live atomic.Pointer[View]
 	// Capture reads only the request's original complete serving component.
 	Capture func(*pipeline.Request) (*View, error)
+
+	devices      *devicegate.Gate
+	deviceExempt func(*pipeline.Request) (bool, error)
 }
 
 // New returns the stage. Prefixes are masked; invalid ones are ignored.
 func New(opts Options) *Stage {
-	s := &Stage{}
+	s := &Stage{devices: opts.Devices, deviceExempt: opts.DeviceExempt}
 	s.live.Store(viewOf(opts))
 	return s
 }
@@ -83,13 +106,49 @@ func New(opts Options) *Stage {
 // Name implements pipeline.Stage.
 func (s *Stage) Name() string { return "control" }
 
-// Decide applies the rules to req.
+// Decide applies the rules to req. The code and the text of a refusal are not part
+// of the result.
 func (s *Stage) Decide(req *pipeline.Request) Action {
 	v, err := s.pin(req)
 	if err != nil {
 		return DropSilently
 	}
-	return v.Decide(req)
+	action, _, err := s.decide(v, req)
+	if err != nil {
+		return DropSilently
+	}
+	return action
+}
+
+// decide applies the rules of v, and for a query with a credential the gate, which v
+// does not have. refusal is set when the gate refused the query.
+func (s *Stage) decide(v *View, req *pipeline.Request) (action Action, refusal deviceproto.Refusal, err error) {
+	if req.Client.Device == nil {
+		return v.Decide(req), "", nil
+	}
+	if req.Msg == nil || !v.opts.KeepMalformed && malformed(req.Msg) {
+		return DropSilently, "", nil
+	}
+	if s.devices == nil {
+		return Refuse, deviceproto.RefusalUnavailable, nil
+	}
+	exempt := false
+	if s.deviceExempt != nil && req.Client.Device.Verified() {
+		if exempt, err = s.deviceExempt(req); err != nil {
+			return DropSilently, "", err
+		}
+	}
+	switch verdict := s.devices.Check(req, exempt); verdict.Action {
+	case devicegate.Allow:
+		if v.blockedType(req.Msg) {
+			return Refuse, "", nil
+		}
+		return Allow, "", nil
+	case devicegate.Drop:
+		return DropSilently, "", nil
+	default:
+		return Refuse, verdict.Refusal, nil
+	}
 }
 
 // Decide applies this immutable view's rules to a request.
@@ -101,13 +160,20 @@ func (v *View) Decide(req *pipeline.Request) Action {
 	if !v.opts.KeepMalformed && malformed(m) {
 		return DropSilently
 	}
+	if req.Client.Device != nil {
+		return Refuse // the Stage asks its gate instead
+	}
 	if len(v.opts.AllowedNetworks) > 0 && !v.allowed(req.Client.Addr.Addr()) {
 		return Refuse
 	}
-	if len(v.opts.BlockedQTypes) > 0 && len(m.Question) > 0 && slices.Contains(v.opts.BlockedQTypes, m.Question[0].Qtype) {
+	if v.blockedType(m) {
 		return Refuse
 	}
 	return Allow
+}
+
+func (v *View) blockedType(m *dns.Msg) bool {
+	return len(v.opts.BlockedQTypes) > 0 && len(m.Question) > 0 && slices.Contains(v.opts.BlockedQTypes, m.Question[0].Qtype)
 }
 
 func (v *View) allowed(a netip.Addr) bool {
@@ -149,15 +215,24 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 	if err != nil {
 		return nil, err
 	}
-	switch v.Decide(req) {
+	action, refusal, err := s.decide(v, req)
+	if err != nil {
+		return nil, err
+	}
+	switch action {
 	case DropSilently:
 		return nil, pipeline.ErrDrop
 	case Refuse:
-		r := pipeline.Reply(req, dns.RcodeRefused, pipeline.StatusRefusedACL)
+		rcode, ede := dns.RcodeRefused, &dns.EDNS0_EDE{InfoCode: dns.ExtendedErrorCodeProhibited}
+		if refusal != "" {
+			rcode, ede.InfoCode = refusal.Answer()
+			ede.ExtraText = string(refusal)
+		}
+		r := pipeline.Reply(req, rcode, pipeline.StatusRefusedACL)
 		if opt := req.Msg.IsEdns0(); opt != nil {
 			r.Msg.SetEdns0(ednsUDPSize, opt.Do())
 			ro := r.Msg.IsEdns0()
-			ro.Option = append(ro.Option, &dns.EDNS0_EDE{InfoCode: dns.ExtendedErrorCodeProhibited})
+			ro.Option = append(ro.Option, ede)
 		}
 		return r, nil
 	}

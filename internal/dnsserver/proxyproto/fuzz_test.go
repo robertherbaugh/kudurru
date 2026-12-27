@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/netip"
 	"testing"
+
+	"github.com/robertherbaugh/kudurru/internal/devicecred"
 )
 
 func seedCorpus(f *testing.F) {
@@ -19,6 +21,7 @@ func seedCorpus(f *testing.F) {
 	unix := Header{Command: CommandProxy, Family: FamilyUNIX}
 	b, _ = unix.Append(nil)
 	f.Add(b)
+	f.Add(header(f, CommandProxy, AppendTLV(AppendTLV(secretTLV(testSecret), TLVTypeClientID, []byte(pathCredential)), TLVTypeDevice, []byte(headerCredential))))
 	f.Add([]byte{})
 	f.Add(signature[:])
 	f.Add([]byte("\x00\x1d\xab\xcd\x01\x00"))
@@ -57,7 +60,8 @@ func FuzzParse(f *testing.F) {
 
 // FuzzDatagram drives the policy with arbitrary datagrams from an allowed
 // and an unlisted peer: it must never panic, and a datagram it accepts as
-// proxied must have carried the exact secret.
+// proxied must have carried the exact secret. The same holds for an identity, which
+// is a client ID or a device, never both, and never a credential taken for a client ID.
 func FuzzDatagram(f *testing.F) {
 	seedCorpus(f)
 	p, err := NewPolicy([]string{"10.0.0.11"}, testSecret)
@@ -66,9 +70,27 @@ func FuzzDatagram(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, in []byte) {
 		for _, peer := range []netip.AddrPort{dnsdistA, neighbour} {
-			payload, client, proxied, err := p.Datagram(peer, bytes.Clone(in))
+			var id Identity
+			payload, client, proxied, err := p.Datagram(peer, bytes.Clone(in), func(v Identity) { id = v })
 			if err != nil {
+				if id != (Identity{}) {
+					t.Fatalf("a dropped datagram left the identity %+v", id)
+				}
 				continue
+			}
+			if id != (Identity{}) {
+				h, _, _ := Parse(in)
+				if v, ok := h.TLV(TLVTypeSecret); peer != dnsdistA || !ok || !bytes.Equal(v, testSecret) {
+					t.Fatalf("an unauthenticated identity: %+v", id)
+				}
+				if _, shaped, _ := devicecred.FromLabel(id.ClientID); shaped || id.ClientID != "" && id.Device != nil {
+					t.Fatalf("a client ID and a credential in one: %+v", id)
+				}
+			}
+			if h, _, perr := Parse(in); perr == nil && id.Device == nil {
+				if _, ok := h.TLV(TLVTypeDevice); ok {
+					t.Fatal("a device credential was ignored: its query is anonymous now")
+				}
 			}
 			if !HasSignature(in) {
 				if !bytes.Equal(payload, in) || client != peer || proxied {

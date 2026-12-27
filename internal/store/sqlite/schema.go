@@ -43,7 +43,14 @@ var migrations = []migration{
 	{version: 7, name: "explicit managed root-anchor owner", up: migrateTrustAnchorOwner},
 	{version: 8, name: "private local root-anchor retirement", up: migrateAnchorLocal},
 	{version: 9, name: "explicit member enrollment owner", up: migrateEnrollmentOwner},
+	{version: 10, name: "device kinds", up: noChange},
 }
+
+// noChange is a step that raises only the version. Release 0.2.0 stores two new
+// private kinds (api/devicekinds) in the tables that exist already. Without a new
+// version, a mixed pair of members and a downgrade would fail on the kind manifest
+// of an image; with it they fail on the clear schema error.
+func noChange(context.Context, *sql.Tx) error { return nil }
 
 // schemaV1 is migration 1. Objects keep the whole JSON document in data;
 // the other columns are what the driver filters, orders and compares on.

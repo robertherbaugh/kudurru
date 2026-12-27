@@ -52,6 +52,10 @@ type Options struct {
 	// that carries []MACGrant for Builder (the Kubernetes integration source
 	// runtime, D384). Empty means Builder passes no grants. Build ignores it.
 	MACGrantsInput string
+	// DevicesInput names the zonecache external input that carries the DeviceSet
+	// (by value) for Builder on Kubernetes; a change of it rebuilds the Index.
+	// Empty means Builder passes no devices. Build ignores it.
+	DevicesInput string
 	// ExceptionScope says which deny rules a @@ exception cancels; the
 	// default blocking.ScopeList matches list semantics D73.
 	ExceptionScope blocking.ExceptionScope
@@ -136,6 +140,8 @@ type Input struct {
 	BlockLists   []*v1alpha1.BlockList
 	// Lists are the compiled lists; nil means none compiled yet.
 	Lists *blocking.Snapshot
+	// Devices are the managed devices; the zero value has none.
+	Devices DeviceSet
 	// Generation numbers the Index (diagnostics only).
 	Generation uint64
 }
@@ -146,6 +152,9 @@ type Tier uint8
 // Tiers in precedence order.
 const (
 	TierNone Tier = iota
+	// TierDevice is the one group of a verified managed device
+	// (dev-docs/device-agent.md 6.2). No other tier is consulted for it.
+	TierDevice
 	TierIP
 	TierMAC
 	TierCIDR
@@ -158,6 +167,8 @@ const (
 
 func (t Tier) String() string {
 	switch t {
+	case TierDevice:
+		return "device"
 	case TierIP:
 		return "ip"
 	case TierMAC:
@@ -224,14 +235,20 @@ const (
 	// ReasonUnknownCategory: blockedCategories names a category the
 	// catalogue does not have; the ID is skipped.
 	ReasonUnknownCategory = "UnknownCategory"
+	// ReasonDuplicateCredential: two managed devices claim one credential
+	// ID; the device enrolled first keeps it.
+	ReasonDuplicateCredential = "DuplicateCredential"
+	// ReasonInvalidDevice: a stored managed device breaks a rule of its
+	// kind; it is ignored, so its credentials are unknown.
+	ReasonInvalidDevice = "InvalidDevice"
 )
 
 // Diagnosis is a configuration problem found while building the Index.
 // Nothing is fatal: the offending entry is ignored or applied in the safe
 // direction, and the rest of the configuration keeps working.
 type Diagnosis struct {
-	Kind    string // ClientGroup, Policy
-	Object  string // namespace/name
+	Kind    string // ClientGroup, Policy, Device
+	Object  string // namespace/name; the ID of a Device
 	Reason  string
 	Message string
 }
@@ -258,6 +275,7 @@ type Index struct {
 	catch4    *Membership
 	catch6    *Membership
 	def       *Membership
+	devices   *deviceIndex
 
 	hostnames HostnameResolver
 	hostOne   []*Membership // per group: hostname-tier membership of that group alone
@@ -430,6 +448,7 @@ func Build(in Input, opts Options) *Index {
 		b.compileGroup(i, g)
 	}
 	b.intern()
+	b.compileDevices(in.Devices, groups)
 	if len(in.MACGrants) > MaxMACGrants {
 		b.diag("ClientGroup", "", ReasonInvalidMatcher, "private inventory MAC grant capacity exceeded")
 	} else {
@@ -994,6 +1013,9 @@ func (ix *Index) Identify(c pipeline.Client) *Membership { return ix.IdentifyAt(
 // IdentifyAt evaluates private inventory grants against the ORIGINAL request
 // time and captured inventory source. No live holder or clock is consulted.
 func (ix *Index) IdentifyAt(c pipeline.Client, at time.Time) *Membership {
+	if c.Device != nil {
+		return ix.deviceMembership(c.Device)
+	}
 	a := c.Addr.Addr()
 	valid := a.IsValid()
 	if valid {

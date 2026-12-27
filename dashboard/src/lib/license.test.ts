@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { ApiError } from '../api/client';
 import type { LicenseInfo } from '../api/types';
 import { communityLicense } from '../mocks/fixtures';
-import { daysUntil, FEATURES, featureLabel, licenseNotice, navPlanLabel, planLabel, policyLimitLabel, policyLimitNotice, stateLabel, stateTone } from './license';
+import { daysUntil, deviceLimitLabel, enrollmentLock, FEATURES, featureLabel, licenseKeyError, licenseNotice, navPlanLabel, planLabel, policyLimitLabel, policyLimitNotice, stateLabel, stateTone } from './license';
 
 const NOW = Date.parse('2026-10-12T12:00:00Z');
 const day = (n: number) => new Date(NOW + n * 86_400_000).toISOString();
 
 function active(over: Partial<LicenseInfo> = {}): LicenseInfo {
-  return { state: 'active', plan: 'personal', nodes: 3, nodesInUse: 1, defaultNamespace: 'default', overLimit: false, features: ['rbac'], policyLimit: 0, expiresAt: day(400), graceEndsAt: day(430), took_ms: 0, ...over };
+  return { state: 'active', plan: 'personal', nodes: 3, nodesInUse: 1, defaultNamespace: 'default', overLimit: false, devices: 100, devicesInUse: 0, devicesOverLimit: false, features: ['rbac'], policyLimit: 0, expiresAt: day(400), graceEndsAt: day(430), took_ms: 0, ...over };
 }
 
 describe('licenseNotice', () => {
@@ -46,6 +47,64 @@ describe('licenseNotice', () => {
     expect(n?.description).toContain('5 nodes');
     expect(n?.description).toContain('allows 3');
   });
+
+  it('warns about more devices than licensed, after the node limit', () => {
+    const over = { devices: 5, devicesInUse: 7, devicesOverLimit: true };
+    const n = licenseNotice(active(over), NOW);
+    expect(n).toMatchObject({ status: 'warning', title: 'More devices than the license allows' });
+    expect(n?.description).toContain('Enrolled devices keep working');
+    expect(licenseNotice(active({ ...over, overLimit: true }), NOW)?.title).toBe('More nodes than the license allows');
+    // Reaching the limit is no fault: the Devices page says it where it matters.
+    expect(licenseNotice(active({ devices: 7, devicesInUse: 7 }), NOW)).toBeNull();
+  });
+});
+
+describe('managed devices', () => {
+  const licensed = (over: Partial<LicenseInfo> = {}) => active({ features: ['rbac', 'devices'], ...over });
+
+  it('may be added while seats are free, also in the grace period', () => {
+    expect(enrollmentLock(licensed())).toBeNull();
+    expect(enrollmentLock(licensed({ devicesInUse: 99 }))).toBeNull();
+    expect(enrollmentLock(licensed({ state: 'grace' }))).toBeNull();
+  });
+
+  it('cannot be added in any other state, each with its own reason', () => {
+    const title = (l: LicenseInfo) => enrollmentLock(l)?.title;
+    expect(title(communityLicense())).toBe('Adding devices needs a license key');
+    expect(enrollmentLock(communityLicense())?.description).toMatch(/For personal use at home the key is free and covers 100 devices/);
+    expect(title(licensed({ state: 'expired' }))).toBe('The license key has expired');
+    expect(title(licensed({ state: 'invalid' }))).toBe('The license key is invalid');
+    expect(title(active())).toBe('This license does not include devices');
+    expect(title(licensed({ devices: 0 }))).toBe('This license does not include devices');
+    expect(title(licensed({ devices: 5, devicesInUse: 5 }))).toBe('All 5 licensed devices are in use');
+    expect(title(licensed({ devices: 5, devicesInUse: 6, devicesOverLimit: true }))).toBe('All 5 licensed devices are in use');
+    for (const l of [licensed({ state: 'expired' }), licensed({ state: 'invalid' })]) expect(enrollmentLock(l)?.description).toContain('Enrolled devices keep working');
+  });
+
+  it('are counted on the License page', () => {
+    expect(deviceLimitLabel({ devices: 1000, devicesInUse: 12 })).toBe('12 of 1,000');
+    expect(deviceLimitLabel({ devices: 0, devicesInUse: 12 })).toBe('12 enrolled, none licensed');
+    expect(deviceLimitLabel({ devices: 0, devicesInUse: 0 })).toBe('None');
+  });
+});
+
+describe('licenseKeyError', () => {
+  const api = (status: number, key: string, message: string, hint?: string) => new ApiError(status, key, message, hint);
+
+  it('repeats the reason of the server and asks for the whole key when a part is missing', () => {
+    expect(licenseKeyError(api(400, 'invalid', 'key: license key is not a signed token'))).toBe('The key was not accepted. License key is not a signed token. Copy the whole key and paste it again.');
+    expect(licenseKeyError(api(400, 'invalid', 'key: license key has expired'))).toBe('The key was not accepted. License key has expired.');
+  });
+
+  it('says where a key that cannot be replaced here comes from', () => {
+    expect(licenseKeyError(api(409, 'license_source_locked', 'the key comes from KUDURRU_LICENSE_KEY', 'change it there'))).toBe('The key comes from KUDURRU_LICENSE_KEY. Change it there.');
+    expect(licenseKeyError(api(501, 'not_supported', 'the key comes from a Secret'))).toBe('The key comes from a Secret.');
+  });
+
+  it('leaves other failures to the general words', () => {
+    expect(licenseKeyError(api(500, 'internal', 'disk full'))).toBeNull();
+    expect(licenseKeyError(new Error('offline'))).toBeNull();
+  });
 });
 
 describe('license wording', () => {
@@ -64,7 +123,7 @@ describe('license wording', () => {
 
   it('names every feature the server knows, with a sentence each', () => {
     // internal/license Features(): keep in step when a feature is added.
-    expect(FEATURES.map((f) => f.key).sort()).toEqual(['audit', 'branding', 'edge', 'integrations', 'longterm', 'oidc', 'rbac', 'requests']);
+    expect(FEATURES.map((f) => f.key).sort()).toEqual(['audit', 'branding', 'devices', 'edge', 'integrations', 'longterm', 'oidc', 'rbac', 'requests']);
     for (const f of FEATURES) expect(f.unlocks.length).toBeGreaterThan(20);
     expect(featureLabel('longterm')).toBe('Long-term statistics');
     expect(featureLabel('from-the-future')).toBe('from-the-future');

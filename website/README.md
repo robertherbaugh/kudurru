@@ -110,6 +110,10 @@ $299/node/year. `src/pricing.ts` shares the calculation between the static
 examples and browser calculator: 25–49 nodes receive 10% off node fees,
 and 50+ nodes need a quote. Support is separate. Without JavaScript, the
 calculator shows the five-node Enterprise example and hides its controls.
+Managed devices have no list price: the page says that they are licensed by
+number and quoted, and `test/pricing.test.ts` fails when an amount stands
+beside the word in the site's source or in the documents about licensing and
+managed devices (`docs/enterprise.md`, the guide's license page and others).
 Keep `src/content.ts`, `src/pricing.ts` and `src/pages/enterprise.ts` in
 step with the documentation source, [`docs/enterprise.md`](../docs/enterprise.md),
 published at `docs.kudurru.io/enterprise/`. Enterprise inquiries open email
@@ -126,7 +130,8 @@ visitor confirms, an administrator approves the request and the server emails
 the key; a `202` is the answer to any valid request). A **business or other**
 request goes to the license server too (`POST
 <origin>/api/v1/public/business-requests` with `name`, `email`, `company`,
-`edition` (`core` or `enterprise`), `nodes`, `details` and the honeypot
+`edition` (`core` or `enterprise`), `nodes`, `devices` (laptops and desktops
+to manage; left out when the field is empty), `details` and the honeypot
 `website`): the server stores it for the license admins (the portal's
 Requests page, Business), emails the visitor that it arrived and replies by
 email later; a `202` is the answer to any valid request. When the server
@@ -144,8 +149,8 @@ build variables). Three things must agree with it:
 - the server's CORS list (`PUBLIC_FORM_ORIGINS`) contains `https://kudurru.io`
   and exposes `Retry-After`;
 - the server's limits are the form's (name 200, email 254, use 1000,
-  business 160 and details 1500 characters, 1 to 10000 nodes), kept in
-  `src/client/license.ts`.
+  business 160 and details 1500 characters, 1 to 10000 nodes, 0 to 100000
+  devices), kept in `src/client/license.ts`.
 
 ## How Cloudflare serves it
 

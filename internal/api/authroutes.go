@@ -274,20 +274,10 @@ func (s *Server) me(ctx context.Context, _ *struct{}) (*meOutput, error) {
 	if out.Principal.Groups == nil {
 		out.Principal.Groups = []string{}
 	}
-	sess, hasSession := auth.SessionFrom(ctx)
-	if hasSession {
+	if sess, ok := auth.SessionFrom(ctx); ok {
 		out.CSRF = sess.CSRF
 	}
-	// A local user's session carries no roles snapshot (only OIDC sessions
-	// freeze their grants, D48), so the live grants are the answer for
-	// every principal; Options.Roles honours a snapshot while its bindings
-	// still provide it.
-	switch {
-	case s.opts.Roles != nil:
-		out.Roles = append(out.Roles, s.opts.Roles(ctx, p)...)
-	case hasSession:
-		out.Roles = append(out.Roles, sess.RolesSnapshot...)
-	}
+	out.Roles = append(out.Roles, s.rolesOf(ctx, p)...)
 	if p.MustChangePassword {
 		// Every permission route answers 403 password_change_required.
 		return &meOutput{Body: out}, nil

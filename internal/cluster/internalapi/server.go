@@ -114,6 +114,10 @@ type ServerOptions struct {
 	// EdgeBlocks fills GET /internal/edge/blocks with the operator edge blocks
 	// this node serves (D388); nil answers 404.
 	EdgeBlocks func(context.Context) (*EdgeBlockList, error)
+	// Devices fills GET /internal/devices with this node's status registry of
+	// managed devices (devicestatus.Registry.Snapshot); nil answers 404, which
+	// Client.Devices reports as ErrDevicesUnsupported. An error answers 503.
+	Devices func(context.Context) (*DeviceStatusList, error)
 	// Lists serves GET /internal/lists/{digest}; nil answers 404.
 	Lists ListOpener
 	// Zones fills GET /internal/zones (the primary and secondary zones
@@ -223,6 +227,9 @@ func NewServer(opts ServerOptions) (*Server, error) {
 	}
 	if opts.EdgeBlocks != nil {
 		mux.HandleFunc("GET "+PathEdgeBlocks, s.handleEdgeBlocks)
+	}
+	if opts.Devices != nil {
+		mux.HandleFunc("GET "+PathDevices, s.handleDevices)
 	}
 	mux.HandleFunc("GET "+PathLists+"{digest}", s.handleList)
 	if opts.Zones != nil || opts.ServingZones != nil {
@@ -337,6 +344,8 @@ func routeOf(p string) string {
 		return "edge-managed-bypass"
 	case p == PathEdgeBlocks:
 		return "edge-blocks"
+	case p == PathDevices:
+		return "devices"
 	case p == PathZones:
 		return "zones"
 	case p == PathCatalogue, p == PathCatalogueAdGuard:

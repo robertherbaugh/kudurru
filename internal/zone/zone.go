@@ -168,6 +168,15 @@ func (z *Zone) Contains(name string) bool {
 // address (dev-docs/design-record.md §7.1 step 6).
 func (z *Zone) QueryAllowed(client netip.Addr) bool { return z.access.allowed(client) }
 
+// QueryAllowedDevice reports whether a managed device whose client group sets
+// spec.devices.privateZones to allow may query the zone although QueryAllowed
+// refused its address: only for the mode allowOnlyPrivate, which looks at
+// nothing but the address. A deny and an explicit list are never overridden
+// (dev-docs/device-agent.md 6.4).
+func (z *Zone) QueryAllowedDevice() bool {
+	return z.access.mode == v1alpha1.AccessAllowOnlyPrivate
+}
+
 // QueryClientIndependent proves the compiled original query policy is uniform.
 // Desired settings cannot replace this proof for a frozen committed primary.
 func (z *Zone) QueryClientIndependent() bool {

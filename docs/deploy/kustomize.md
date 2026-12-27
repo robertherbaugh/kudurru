@@ -85,3 +85,10 @@ kubectl -n kudurru-system rollout restart deployment/kudurru
 
 The manifests do not grant the permissions for [external zones](helm.md#external-zones-externalzonesenabled) and for [impersonation](helm.md#impersonation-authkubernetesmode).
 Add the rules to the ClusterRole before you turn on these functions.
+
+The manifests also do not open the port for [managed devices](devices.md). Add these parts in your overlay:
+
+- The container port 8443 in the Deployment, and port 8443 in the DNS Service
+- The settings `devices.enabled` and `devices.endpoints` in the ConfigMap `kudurru-settings`, as in the [example for Helm](devices.md#kubernetes)
+
+NOTE: The project tested only the output of the Helm chart, not such an overlay.

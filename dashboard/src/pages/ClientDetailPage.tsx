@@ -21,6 +21,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { qk, useApi, useCan, usePrimaryOnly, useScopeParams } from '../api/context';
+import { useDeviceByName } from '../api/devices';
 import type { ClientGroup, QueryRow } from '../api/types';
 import { writeSummary } from '../components/domains/DomainEntryDialogs';
 import { EdgeBlockButton } from '../components/EdgeBlocks';
@@ -31,10 +32,11 @@ import { TextField } from '../components/fields/TextField';
 import { Page, PageHeader, Panel } from '../components/layout/Page';
 import { QueryLogTable } from '../components/QueryLogTable';
 import { ScopeNote } from '../components/ScopeSelector';
+import { clientLabel, deviceHref, isDeviceName } from '../lib/devices';
 import { formatDateTime, formatExact, formatPercent, formatRelative } from '../lib/format';
 import { objectOwnership } from '../lib/managedBy';
 import { ipError, listEntryError } from '../lib/objectSchemas';
-import { identifyClient, objectHref, refOfObject, scheduleSummary, selectPolicy, shortRef, splitRef, TIER_TEXT, type Selection } from '../lib/policies';
+import { identifyClient, objectHref, refOfObject, scheduleSummary, selectPolicy, shortRef, splitRef, TIER_TEXT, type Membership, type Selection } from '../lib/policies';
 import { useDeriveContext } from '../lib/usePolicyData';
 import type { PageProps } from '../routes';
 
@@ -54,9 +56,14 @@ export default function ClientDetailPage({ params }: PageProps) {
   const recent = useQuery({ queryKey: qk.queries('client', scope, key), queryFn: () => api.queries.list(scope, { client: key, limit: RECENT }), enabled: can('querylog', 'read') });
   const { ctx, ready, error } = useDeriveContext();
   const c = clients.data?.items.find((x) => x.key === key);
-  const membership = identifyClient(key, ctx.groups);
+  // A managed device is in the group its own page sets: no matcher, no address
+  // and no default group applies to it (dev-docs/device-agent.md 6.2).
+  const isDevice = isDeviceName(key);
+  const device = useDeviceByName(key);
+  const deviceGroup = device?.group ?? c?.group;
+  const membership: Membership = isDevice ? { groups: deviceGroup ? [deviceGroup] : [], tier: 'device', matchers: {} } : identifyClient(key, ctx.groups);
   const selection = selectPolicy(membership.groups, ctx.policies, ctx.now);
-  const display = c?.name ?? recent.data?.queries.find((q) => q.client.name)?.client.name;
+  const display = isDevice ? clientLabel(key) : (c?.name ?? recent.data?.queries.find((q) => q.client.name)?.client.name);
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: qk.objects('clientgroups') });
@@ -128,11 +135,12 @@ export default function ClientDetailPage({ params }: PageProps) {
           <>
             {clients.data?.scope ? <ScopeNote scope={clients.data} /> : null}
             {key && ipError(key) === null ? <EdgeBlockButton address={key} name={display} size="md" variant="secondary" /> : null}
+            {device ? <Button label="Open the device" variant="secondary" href={deviceHref(device)} /> : null}
           </>
         }
         meta={
           <>
-            {display ? <Code size="inherit">{key}</Code> : null}
+            {isDevice ? <Text type="supporting">managed device</Text> : display ? <Code size="inherit">{key}</Code> : null}
             {c?.last_seen ? (
               <Text size="sm">
                 last seen{' '}
@@ -181,7 +189,7 @@ export default function ClientDetailPage({ params }: PageProps) {
                       <Link href={objectHref('groups', g)}>
                         <Badge variant={splitRef(g).name === 'default' ? 'neutral' : 'blue'} label={shortRef(g)} />
                       </Link>
-                      <Text type="supporting">{m ? `matched by ${m.ip ?? m.cidr ?? m.clientID}` : 'matches everyone'}</Text>
+                      <Text type="supporting">{isDevice ? 'set for the device' : m ? `matched by ${m.ip ?? m.cidr ?? m.clientID}` : 'matches everyone'}</Text>
                       {removable ? <Button label="Remove" size="sm" variant="ghost" isDisabled={!can('clientgroups', 'write')} isLoading={removeFrom.isPending} onClick={() => removeFrom.mutate(obj)} tooltip={`Remove ${key} from ${shortRef(g)}`} /> : null}
                     </HStack>
                   );
@@ -195,32 +203,34 @@ export default function ClientDetailPage({ params }: PageProps) {
             <Text size="sm" as="p">
               Matched by {TIER_TEXT[membership.tier]}.
             </Text>
-            {c?.group && !membership.groups.includes(c.group) ? (
+            {c?.group && !isDevice && !membership.groups.includes(c.group) ? (
               <Banner status="info" title={`The last query resolved to ${shortRef(c.group)}`} description="Group changes apply to the next query; MAC and hostname matchers are not evaluated here." />
             ) : null}
             {/* The picker's help hangs under it, so the action goes below rather than beside. */}
-            <VStack
-              as="form"
-              gap={2}
-              onSubmit={(e: FormEvent) => {
-                e.preventDefault();
-                if (pick[0]) addTo.mutate(splitRef(pick[0]).name);
-              }}
-            >
-              <ObjectRefPicker
-                kind="clientgroups"
-                label="Add to group"
-                sameNamespace
-                value={pick}
-                onChange={setPick}
-                emptyLabel="Choose a group…"
-                filter={(o) => writableGroups.includes(o as ClientGroup)}
-                isDisabled={!can('clientgroups', 'write')}
-              />
-              <HStack>
-                <Button type="submit" label="Add" variant="secondary" isDisabled={!pick[0] || !can('clientgroups', 'write')} isLoading={addTo.isPending} />
-              </HStack>
-            </VStack>
+            {isDevice ? null : (
+              <VStack
+                as="form"
+                gap={2}
+                onSubmit={(e: FormEvent) => {
+                  e.preventDefault();
+                  if (pick[0]) addTo.mutate(splitRef(pick[0]).name);
+                }}
+              >
+                <ObjectRefPicker
+                  kind="clientgroups"
+                  label="Add to group"
+                  sameNamespace
+                  value={pick}
+                  onChange={setPick}
+                  emptyLabel="Choose a group…"
+                  filter={(o) => writableGroups.includes(o as ClientGroup)}
+                  isDisabled={!can('clientgroups', 'write')}
+                />
+                <HStack>
+                  <Button type="submit" label="Add" variant="secondary" isDisabled={!pick[0] || !can('clientgroups', 'write')} isLoading={addTo.isPending} />
+                </HStack>
+              </VStack>
+            )}
           </Panel>
           <EffectivePolicy selection={selection} />
         </Grid>

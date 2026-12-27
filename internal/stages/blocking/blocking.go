@@ -41,7 +41,7 @@
 // without an SOA; customIP answers the configured addresses (NODATA for a
 // family without one); blockPage answers the block page addresses
 // (blockPage.ipv4/ipv6, internal/blockpage) the same way, and zeroIP when
-// the block page is off or has no address; refused answers REFUSED. The TTL is the policy's
+// the block page is off or has no address, and to a managed device; refused answers REFUSED. The TTL is the policy's
 // blockTTL, else blocking.blockTTL (10 m). When the query carried EDNS the
 // answer carries EDE 15 (Blocked), or 17 (Filtered) for allow-only blocks.
 // Response.Status is blocked_list, blocked_regex, blocked_exact (exact or
@@ -460,7 +460,10 @@ func (s *Stage) block(req *pipeline.Request, d *policy.Decision, bd engine.Decis
 	}
 	if mode == "blockPage" {
 		v4, v6 = live.pageV4, live.pageV6
-		if !v4.IsValid() && !v6.IsValid() {
+		// The page has a LAN address and knows its visitors by address: a
+		// managed device can neither reach it nor be recognized there
+		// (dev-docs/device-agent.md 6.2).
+		if !v4.IsValid() && !v6.IsValid() || req.Client.Device != nil {
 			mode = "zeroIP"
 		}
 	}
@@ -487,6 +490,11 @@ func (s *Stage) ruleContext(req *pipeline.Request) engine.Context {
 	q := req.Question()
 	ctx.Name, ctx.Type, ctx.Class = q.Name, q.Qtype, q.Qclass
 	ctx.ClientIP, ctx.ClientID = req.Client.Addr.Addr(), req.Client.ClientID
+	if req.Client.Device != nil {
+		// Its address is one of the network it is on, or of the NAT before it;
+		// a rule for that address means another machine.
+		ctx.ClientIP = netip.Addr{}
+	}
 	return ctx
 }
 

@@ -82,7 +82,7 @@ func PrepareCanonicalSettingsPatch(ctx context.Context, tx *sqlite.CommandTx, ho
 	if err != nil {
 		return nil, err
 	}
-	return planCanonicalSettings(tx, settings, document, host, next, paths, config.RestartKeys(restart, len(completeAuth) == 1 && completeAuth[0]))
+	return planCanonicalSettings(ctx, tx, settings, document, host, next, paths, config.RestartKeys(restart, len(completeAuth) == 1 && completeAuth[0]))
 }
 
 // PrepareCanonicalSettingsValues prepares already-merged ordinary PATCH values.
@@ -109,7 +109,7 @@ func PrepareCanonicalSettingsValues(ctx context.Context, tx *sqlite.CommandTx, h
 	if err != nil {
 		return nil, err
 	}
-	return planCanonicalSettings(tx, settings, document, host, next, paths, config.RestartKeys(restart, len(completeAuth) == 1 && completeAuth[0]))
+	return planCanonicalSettings(ctx, tx, settings, document, host, next, paths, config.RestartKeys(restart, len(completeAuth) == 1 && completeAuth[0]))
 }
 
 func currentSettings(ctx context.Context, tx *sqlite.CommandTx, host *config.Config) (*public.Kudurru, map[string]any, *config.Config, error) {
@@ -132,7 +132,7 @@ func currentSettings(ctx context.Context, tx *sqlite.CommandTx, host *config.Con
 	return settings, document, cur, err
 }
 
-func planCanonicalSettings(tx *sqlite.CommandTx, settings *public.Kudurru, document map[string]any, host, next *config.Config, paths, restart []string) (*CanonicalSettingsPlan, error) {
+func planCanonicalSettings(ctx context.Context, tx *sqlite.CommandTx, settings *public.Kudurru, document map[string]any, host, next *config.Config, paths, restart []string) (*CanonicalSettingsPlan, error) {
 	before, err := json.Marshal(document)
 	if err != nil {
 		return nil, err
@@ -144,6 +144,13 @@ func planCanonicalSettings(tx *sqlite.CommandTx, settings *public.Kudurru, docum
 	actual, _, err := config.ApplyClusterDocument(host, document)
 	if err != nil {
 		return nil, settingsInvalid(err)
+	}
+	if changesEndpoints(paths) {
+		if err := checkEndpointNetworks(actual, func(visit func(store.Object)) error {
+			return commandScan(ctx, tx, "ClientGroup", func(o store.Object) error { visit(o); return nil })
+		}); err != nil {
+			return nil, err
+		}
 	}
 	after, err := json.Marshal(document)
 	if err != nil {

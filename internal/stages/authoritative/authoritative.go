@@ -173,8 +173,7 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 		return next(req)
 	}
 	req.Zone = z
-	client := clientAddr(req)
-	if !z.QueryAllowed(client) {
+	if !queryAllowed(req, z) {
 		r := pipeline.Reply(req, dns.RcodeRefused, pipeline.StatusRefusedACL)
 		r.Upstream = upstreamName(z)
 		r.Origin = pipeline.OriginFailure
@@ -283,17 +282,16 @@ func minimalANY(answer []dns.RR) []dns.RR {
 // recursion, then (with RD) into the rest of the pipeline.
 func (s *Stage) chase(req *pipeline.Request, set zone.Set, z *zone.Zone, res zone.Result, next pipeline.Next) (*pipeline.Response, error) {
 	q := req.Msg.Question[0]
-	client := clientAddr(req)
 	answer := append([]dns.RR(nil), res.Answer...)
 	authority := append([]dns.RR(nil), res.Ns...)
 	last := &res
 	for {
 		target := last.Target
 		z2 := set.Match(target)
-		if z2 != nil && z2.QueryAllowed(client) && !z2.RoutingAvailableAt(s.now()) {
+		if z2 != nil && queryAllowed(req, z2) && !z2.RoutingAvailableAt(s.now()) {
 			return s.secondaryUnavailable(req, z2), nil
 		}
-		if z2 != nil && (z2.Type() == v1alpha1.ZoneTypePrimary || z2.Type() == v1alpha1.ZoneTypeSecondary || z2.Type() == v1alpha1.ZoneTypeExternal) && z2.QueryAllowed(client) {
+		if z2 != nil && (z2.Type() == v1alpha1.ZoneTypePrimary || z2.Type() == v1alpha1.ZoneTypeSecondary || z2.Type() == v1alpha1.ZoneTypeExternal) && queryAllowed(req, z2) {
 			z2 = z2.ForGroups(req.Client.GroupIDs)
 			r2, err := s.signedLookup(req, set, z2, target, q.Qtype, last.Hops)
 			if err != nil {
@@ -317,7 +315,7 @@ func (s *Stage) chase(req *pipeline.Request, set zone.Set, z *zone.Zone, res zon
 				return s.reply(req, z2, &r2, answer), nil
 			}
 		}
-		if z2 != nil && z2.Type() == v1alpha1.ZoneTypeStub && z2.QueryAllowed(client) {
+		if z2 != nil && z2.Type() == v1alpha1.ZoneTypeStub && queryAllowed(req, z2) {
 			if set.Gate() != zone.GateOpen {
 				return s.unsynced(req, set.Gate()), nil
 			}
@@ -334,7 +332,7 @@ func (s *Stage) chase(req *pipeline.Request, set zone.Set, z *zone.Zone, res zon
 			}
 			return s.signedSplice(req, z, answer, authority, resp, err), nil
 		}
-		if !req.Msg.RecursionDesired || (z2 != nil && !z2.QueryAllowed(client)) {
+		if !req.Msg.RecursionDesired || (z2 != nil && !queryAllowed(req, z2)) {
 			// No recursion requested (or the target zone refuses this
 			// client): the partial chain is the answer.
 			partial := *last
@@ -502,6 +500,17 @@ func (s *Stage) finish(req *pipeline.Request, m *dns.Msg) {
 	if opt := req.Msg.IsEdns0(); opt != nil && m.IsEdns0() == nil {
 		m.SetEdns0(UDPSize, opt.Do())
 	}
+}
+
+// queryAllowed applies the query access rule of z to the client. A verified device
+// whose group has privateZones allow passes where only allowOnlyPrivate stands in the
+// way: its credential says more than the address of the network it is on.
+func queryAllowed(req *pipeline.Request, z *zone.Zone) bool {
+	if z.QueryAllowed(clientAddr(req)) {
+		return true
+	}
+	d := req.Client.Device
+	return d.Verified() && d.Identity.PrivateZones && z.QueryAllowedDevice()
 }
 
 func clientAddr(req *pipeline.Request) netip.Addr {

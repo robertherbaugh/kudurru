@@ -17,6 +17,8 @@ and shows what happens when a part fails.
 More than 1 node and the edge need a key. A free personal key covers 3 nodes.
 [License keys](licensing.md) explains what happens without a key.
 
+[Managed devices](devices.md) work with each shape. Laptops connect to port 8443 of a node, or to an edge or a reverse proxy.
+
 ## One node
 
 ![Shape A is one kudurru container with DNS on port 53 and the dashboard on port 8080. In shape B, dnsdist owns the DNS ports and sends each query to kudurru on the same host](diagrams/deploy-docker.excalidraw.svg)

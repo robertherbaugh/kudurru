@@ -25,6 +25,9 @@ For production, use a version number, not `latest`.
 | `kudurru_<version>_<os>_<arch>.tar.gz` | The program for Linux and macOS |
 | `.deb`, `.rpm`, `.apk` | [Linux packages](docker.md#linux-packages-and-systemd) with a systemd service |
 | `kudurru_<version>_compose.tar.gz` | The Compose files |
+| `kudurru-agent` as `.deb` and `.rpm` | The [agent](device-agent.md) for laptops with Linux |
+| `kudurru-agent_<version>_<os>_<arch>` as `.tar.gz` or `.zip` | The program of the agent. The files for macOS and Windows are a preview. |
+| `kudurru-agent_<version>_windows_<arch>_unsigned.msi` | The Windows installer of the agent (preview). `checksums-installers.txt` has its checksum. |
 | `crds.yaml`, `install.yaml` | The Kubernetes manifests |
 | `*.sbom.json` | The software bill of materials of each file |
 | `checksums.txt` | The SHA-256 checksum of each file, with a signature |
@@ -63,3 +66,8 @@ Download the file, `checksums.txt`, `checksums.txt.pem` and `checksums.txt.sig` 
    ```
 
 The result for each file is `OK`.
+
+A different workflow adds the Windows installers some minutes after the other files.
+For them, use `checksums-installers.txt` with its `.pem` and `.sig` files, and write `agent-installers` in place of `publish` in the command.
+
+NOTE: The project did not yet test these commands with a published release of the agent.

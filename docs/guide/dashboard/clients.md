@@ -37,6 +37,9 @@ For many clients, select their check boxes on the **Clients** page and click **A
 Both actions add the address of the client. Use a [DHCP reservation](../dhcp/reservations.md) to keep
 the address. To make a group, see [Put clients into groups](groups.md).
 
+A laptop with the kudurru agent appears under the name of its device on each network.
+Change its group on its [device page](devices.md), not with **Add to group**.
+
 ## Allow or deny a domain
 
 Enter a name in **Allow or deny a domain** and click **Allow** or **Deny**.

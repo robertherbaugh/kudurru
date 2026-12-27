@@ -33,7 +33,8 @@ type PolicyDomain struct {
 }
 
 // PolicyClient is one client of a policy: Key is its address, or its name
-// when the privacy mode dropped the address.
+// when the privacy mode dropped the address. The key of an enrolled device
+// is always its name, "device:<name>".
 type PolicyClient struct {
 	Key   string `json:"key"`
 	Name  string `json:"name,omitempty"`
@@ -100,9 +101,11 @@ func (r *Reader) PolicyStats(ctx context.Context, policy string, w Window, n int
 		args = []any{from, until, id}
 		clientWhere := tx.nodeWhere("q.", &args)
 		args = append(args, n)
-		rows, err = tx.QueryContext(ctx, `SELECT c.ip, coalesce(c.name,''), count(*) AS n FROM query q JOIN dict_client c ON c.id=q.client
+		device := deviceRow("c.name")
+		rows, err = tx.QueryContext(ctx, `SELECT CASE WHEN `+device+` THEN c.name ELSE c.ip END AS ck, CASE WHEN `+device+` THEN '' ELSE coalesce(c.name,'') END AS cn, count(*) AS n
+			FROM query q JOIN dict_client c ON c.id=q.client
 			WHERE q.ts>=? AND q.ts<? AND q.policy=?`+clientWhere+`
-			GROUP BY c.id, c.ip, c.name ORDER BY n DESC, c.ip, c.name LIMIT ?`, args...)
+			GROUP BY 1, 2 ORDER BY n DESC, ck, cn LIMIT ?`, args...)
 		if err != nil {
 			return fmt.Errorf("sqlitelog: policy top clients: %w", err)
 		}
@@ -126,8 +129,8 @@ func (r *Reader) PolicyStats(ctx context.Context, policy string, w Window, n int
 	return out, nil
 }
 
-// ClientsSeenByGroup counts the distinct clients (by address, else name)
-// seen since since, per client group ("namespace/name"). A client counts
+// ClientsSeenByGroup counts the distinct clients (an enrolled device by its
+// name, others by address, else name) seen since since, per client group ("namespace/name"). A client counts
 // for the first group it was identified in (query log client_group), as
 // recorded in its client dictionary entry; last_seen lags by up to an hour
 // on disk, so the count is approximate at the window's start.
@@ -137,7 +140,7 @@ func (r *Reader) ClientsSeenByGroup(ctx context.Context, since time.Time) (map[s
 		args := []any{}
 		seen := tx.clientSeen("dict_client.", &args)
 		args = append(args, since.Unix())
-		rows, err := tx.QueryContext(ctx, `SELECT grp, count(DISTINCT CASE WHEN ip<>'' THEN ip ELSE name END) FROM dict_client
+		rows, err := tx.QueryContext(ctx, `SELECT grp, count(DISTINCT CASE WHEN ip<>'' AND NOT coalesce(`+deviceRow("name")+`,false) THEN ip ELSE name END) FROM dict_client
  WHERE grp IS NOT NULL AND grp<>'' AND `+seen+` >= ?`+tx.dictionaryWhere("dict_client", "dict_client.", &args)+` GROUP BY grp`, args...)
 		if err != nil {
 			return fmt.Errorf("sqlitelog: clients by group: %w", err)

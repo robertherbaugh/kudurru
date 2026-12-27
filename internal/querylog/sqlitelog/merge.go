@@ -151,11 +151,20 @@ type UpstreamShard struct {
 	TotalInWindow int64                   `json:"total_in_window"`
 }
 
-func (r *Reader) summaryDistinct(ctx context.Context, tx *rtx, s *snapshot, win Window, out *SummaryShard) error {
-	clientExpr := "ip || char(0) || coalesce(name,'')"
-	if r.d == dialectPostgres {
-		clientExpr = "convert_to(ip,'UTF8') || decode('00','hex') || convert_to(coalesce(name,''),'UTF8')"
+// clientIdentity is the byte string that tells the clients of several nodes
+// apart: address and name, and for an enrolled device its name alone, so
+// that a device seen from two addresses or by two nodes is one client.
+// PostgreSQL text cannot contain NUL, so there it is a bytea.
+func (d dialect) clientIdentity() string {
+	device, client := "name", "ip || char(0) || coalesce(name,'')"
+	if d == dialectPostgres {
+		device, client = "convert_to(name,'UTF8')", "convert_to(ip,'UTF8') || decode('00','hex') || convert_to(coalesce(name,''),'UTF8')"
 	}
+	return "CASE WHEN " + deviceRow("name") + " THEN " + device + " ELSE " + client + " END"
+}
+
+func (r *Reader) summaryDistinct(ctx context.Context, tx *rtx, s *snapshot, win Window, out *SummaryShard) error {
+	clientExpr := r.d.clientIdentity()
 	for _, dim := range []struct {
 		src  keyedSource
 		dict string
@@ -186,12 +195,7 @@ func (r *Reader) summaryDistinct(ctx context.Context, tx *rtx, s *snapshot, win 
 		dim.dst.finish()
 	}
 	args := []any{}
-	// PostgreSQL text cannot contain NUL; retain the byte string as bytea.
-	expr := "ip || char(0) || coalesce(name,'')"
-	if r.d == dialectPostgres {
-		expr = "convert_to(ip,'UTF8') || decode('00','hex') || convert_to(coalesce(name,''),'UTF8')"
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+expr+` FROM dict_client WHERE 1=1`+tx.dictionaryWhere("dict_client", "dict_client.", &args), args...)
+	rows, err := tx.QueryContext(ctx, `SELECT `+clientExpr+` FROM dict_client WHERE 1=1`+tx.dictionaryWhere("dict_client", "dict_client.", &args), args...)
 	if err != nil {
 		return err
 	}

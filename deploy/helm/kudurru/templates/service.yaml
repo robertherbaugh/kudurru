@@ -10,6 +10,13 @@
 {{- if $s.doh.enabled }}{{ $tcp = append $tcp (dict "name" "doh" "port" $s.doh.port "target" (printf "%sdoh" $prefix)) }}{{ end -}}
 {{- if $s.doq.enabled }}{{ $udp = append $udp (dict "name" "doq" "port" $s.doq.port "target" (printf "%sdoq" $prefix)) }}{{ end -}}
 {{- if $s.doh3.enabled }}{{ $udp = append $udp (dict "name" "doh3" "port" $s.doh3.port "target" (printf "%sdoh3" $prefix)) }}{{ end -}}
+{{- /* The kudurru pods serve devices themselves: no edge prefix, and a
+Service of its own (below) when this one selects the edge. */ -}}
+{{- $dev := .Values.dns.devices -}}
+{{- if and $dev.enabled (not $edgeSeparate) -}}
+{{- $tcp = append $tcp (dict "name" "devices" "port" $dev.port "target" "devices") -}}
+{{- if $dev.http3 }}{{ $udp = append $udp (dict "name" "devices-http3" "port" $dev.port "target" "devices-http3") }}{{ end -}}
+{{- end -}}
 {{- $groups := list (dict "suffix" "dns" "udp" $udp "tcp" $tcp) -}}
 {{- if $svc.splitProtocols -}}
 {{- $groups = list (dict "suffix" "dns-udp" "udp" $udp "tcp" list) (dict "suffix" "dns-tcp" "udp" list "tcp" $tcp) -}}
@@ -148,6 +155,56 @@ spec:
       port: 67
       targetPort: dhcp
       protocol: UDP
+{{- end }}
+{{- end }}
+{{- if and $dev.enabled $edgeSeparate }}
+{{- with $dev }}
+---
+# Managed devices (dns.devices): the devices listener of the kudurru pods. The
+# edge, which the dns Service selects, does not serve it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kudurru.fullname" $ }}-devices
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kudurru.labels" $ | nindent 4 }}
+    kudurru.io/service: devices
+  {{- with .service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .service.type }}
+  {{- if eq .service.type "LoadBalancer" }}
+  {{- with .service.loadBalancerIP }}
+  loadBalancerIP: {{ . }}
+  {{- end }}
+  {{- with .service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
+  {{- end }}
+  {{- if or (eq .service.type "LoadBalancer") (eq .service.type "NodePort") }}
+  externalTrafficPolicy: {{ .service.externalTrafficPolicy }}
+  {{- end }}
+  ipFamilyPolicy: {{ $svc.ipFamilyPolicy }}
+  {{- with $svc.ipFamilies }}
+  ipFamilies:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "kudurru.selectorLabels" $ | nindent 4 }}
+  ports:
+    - name: devices
+      port: {{ .port }}
+      targetPort: devices
+      protocol: TCP
+    {{- if .http3 }}
+    - name: devices-http3
+      port: {{ .port }}
+      targetPort: devices-http3
+      protocol: UDP
+    {{- end }}
 {{- end }}
 {{- end }}
 {{- with .Values.blockPage }}

@@ -20,7 +20,7 @@ rules:
     resources: ["blocking", "blocklists", "caches", "clientgroups", "clients", "dhcpscopes", "dnsrecordsets", "dnszones", "policies", "settings", "stats"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["kudurru.io"]
-    resources: ["tokens"]
+    resources: ["devices", "tokens"]
     verbs: ["own"]
 ---
 # kudurru role "auditor".
@@ -37,6 +37,9 @@ rules:
   - apiGroups: ["kudurru.io"]
     resources: ["dhcpleases", "querylogs"]
     verbs: ["get", "list", "watch", "export"]
+  - apiGroups: ["kudurru.io"]
+    resources: ["devices"]
+    verbs: ["get", "list", "watch", "own"]
   - apiGroups: ["kudurru.io"]
     resources: ["tokens"]
     verbs: ["own"]
@@ -59,6 +62,9 @@ rules:
   - apiGroups: ["kudurru.io"]
     resources: ["clientgroups", "dnsrecordsets", "policies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["kudurru.io"]
+    resources: ["devices"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "approve", "enroll", "own"]
   - apiGroups: ["kudurru.io"]
     resources: ["blocklists"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "refresh"]

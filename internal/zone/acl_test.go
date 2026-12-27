@@ -71,5 +71,8 @@ func TestAccessModes(t *testing.T) {
 				t.Errorf("mode %q, %v: %v, want %v", tc.mode, addr, got, want)
 			}
 		}
+		if got := (&Zone{access: ap}).QueryAllowedDevice(); got != (tc.mode == v1alpha1.AccessAllowOnlyPrivate) {
+			t.Errorf("mode %q: QueryAllowedDevice %v", tc.mode, got)
+		}
 	}
 }

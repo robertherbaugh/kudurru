@@ -60,6 +60,13 @@ candidate paths, exhausting CID reservations after repeated migration even with
 one socket. Original-file fingerprints and the focused regression test accompany
 the replacement (D311).
 
+DoH and DoH3 can also carry the credential of a [managed device](devices.md): in an
+`Authorization` header or as one path component. A listener takes it when its `devices`
+key is `allow` or `only`, and the separate devices listener on port 8443 takes nothing
+else. The transport checks the form, keeps the ID and the digest in `Client.Device`,
+and drops the text; the `identify` stage verifies it. Such a listener accepts no TLS
+early data, because somebody on the way could replay it.
+
 Every transport ends in one handler that stamps `Received` and a 5 s
 deadline, runs the chain and writes the reply. DoH, DoQ and DoH3 give the
 pipeline a fresh message ID, because their clients send ID 0.
@@ -290,16 +297,19 @@ flowchart TD
     SEC -- "no (only 127.0.0.1<br/>and ::1 may be listed)" --> CMD{"PROXY command"}
     CMD -- "PROXY, INET/INET6" --> HDR["client = address in the header<br/>ProxiedFrom = dnsdist"]
     CMD -- "AF_UNSPEC" --> PEER
-    HDR --> CID{"TLV 0xE1<br/>client ID?"}
+    HDR --> CID{"TLV 0xE1 client ID or<br/>0xE2 device credential?"}
     CID -- "none" --> DONE(["pipeline"])
-    CID -- "valid label and<br/>a secret is configured" --> ID["ClientID = the label"] --> DONE
-    CID -- "no secret configured,<br/>bad label or twice" --> DROP3["drop"]
+    CID -- "0xE1, a valid label and<br/>a secret is configured" --> ID["ClientID = the label"] --> DONE
+    CID -- "0xE2, or 0xE1 in the form<br/>of a credential, with a secret" --> DEV["Client.Device =<br/>ID and digest"] --> DONE
+    CID -- "no secret configured,<br/>bad value or twice" --> DROP3["drop"]
 ```
 
 An edge that terminates DoT, DoQ, DoH or DoH3 sends the client ID it derived
 from the server name or the URL path in TLV `0xE1` (D389). kudurru honors
 it only next to a valid secret TLV from a listed peer; without a configured
-secret even a loopback peer's ID TLV drops the query.
+secret even a loopback peer's ID TLV drops the query. The credential of a managed
+device travels in the same way: from the header in TLV `0xE2`, which wins over
+`0xE1`, and from the path in `0xE1`, where its form tells it from a client ID.
 
 Dnsdist health checks use LOCAL without the query-rule TLV.
 For LOCAL, Kudurru keeps the transport peer and applies no advertised identity.
@@ -313,9 +323,9 @@ NOTAUTH by the transport, also before the pipeline.
 
 | # | Stage | Question it answers | Can answer with | Status values |
 |---|---|---|---|---|
-| 1 | `ingress` | Is this query sane, and is the client within its rate? | TC=1 or silence over the UDP rate limit; NOTIMP for opcodes other than QUERY, NOTIFY and UPDATE; FORMERR; BADVERS; REFUSED for `ANY`; CHAOS `id.server`/`version.bind`; the `health.kudurru.internal.` TXT | `blocked_rate_limit`, `dropped`, `refused_acl`, `special_domain` |
-| 2 | `identify` | Which client groups, which policy? | never answers; attaches `Client.GroupIDs` and the policy decision | none |
-| 3 | `control` | Is the message malformed, the client outside allowed networks, or the query type blocked? | silence for malformed messages; REFUSED with EDNS EDE 18 for global admission rules | `dropped`, `refused_acl` |
+| 1 | `ingress` | Is this query sane, and is the client within its rate? | TC=1 or silence over the UDP rate limit; NOTIMP for opcodes other than QUERY, NOTIFY and UPDATE; FORMERR; BADVERS; REFUSED for `ANY`; CHAOS `id.server`/`version.bind`; the `health.kudurru.internal.` TXT, with a third word `device` for a verified device | `blocked_rate_limit`, `dropped`, `refused_acl`, `special_domain` |
+| 2 | `identify` | Which client groups, which policy? | never answers; verifies the credential of a managed device, attaches `Client.GroupIDs` and the policy decision | none |
+| 3 | `control` | Is the message malformed, the client outside allowed networks, the device refused or over its limit, or the query type blocked? | silence for malformed messages and for a source that shows many wrong credentials; REFUSED with EDNS EDE 18 for global admission rules and refused devices; SERVFAIL while the node cannot check a credential | `dropped`, `refused_acl` |
 | 4 | `postprocess` | What may this client receive? | captures response settings; on response unwinding, checks rebinding and finalizes AD/CD/DO on a private copy | `blocked_upstream` when rebinding protection refuses the answer; otherwise preserves the answering status |
 | 5 | `authoritative` | Is the name in a local zone? | the zone's answer (AA), from the client's group view when the zone has one ([zones](zones.md#client-group-views-split-horizon)), REFUSED by the zone ACL, an AXFR/IXFR stream, SERVFAIL while unsynced, a DHCP lease record; for a forward zone it sets the upstream group and passes on | `authoritative`, `refused_acl`, `servfail_unsynced`, `local_record` (DHCP lease records) |
 | 6 | `blocking` | Is the name blocked for this client? | a block answer, a `$dnsrewrite` answer, a safe-search CNAME, a transferred RPZ action; after the next stages return, it checks CNAME targets and IPs in the answer | `blocked_list`, `blocked_exact`, `blocked_regex`, `blocked_cname`, `blocked_safesearch`, `blocked_rpz`, `local_record` (`$dnsrewrite`) |
@@ -340,6 +350,12 @@ Exempt requests create no prefix bucket and still pass DNS controls and ACLs.
 Existing disabled-limiter, encrypted/TCP, loopback, configured-network and health
 exceptions remain in force. A publication change affects newly captured requests.
 
+A query with a device credential creates no prefix bucket either, also when it arrives
+over UDP from an edge. The gate in `control` counts instead: a token bucket per device,
+and 30 refused credentials a minute per source. Ingress asks `identify` to verify the
+credential before it answers one of its built-in names; without a valid one the query
+goes on to `control`, which refuses it.
+
 ### The whole decision as one flowchart
 
 ```mermaid
@@ -351,10 +367,12 @@ flowchart TD
     SAN -- "no" --> ERR["NOTIMP / FORMERR /<br/>BADVERS / REFUSED"]
     SAN -- "yes" --> SPEC{"CHAOS or<br/>health.kudurru.internal.?"}
     SPEC -- "yes" --> SPA["answer directly<br/>special_domain"]
-    SPEC -- "no" --> ID["identify: groups + policy"]
+    SPEC -- "no" --> ID["identify: device credential,<br/>groups + policy"]
     ID --> CTL{"malformed?"}
     CTL -- "yes" --> NONE["send nothing<br/>dropped"]
-    CTL -- "no" --> OP{"QUERY?"}
+    CTL -- "no" --> ADM{"verified device, or no<br/>credential and allowed network?"}
+    ADM -- "no" --> REF
+    ADM -- "yes" --> OP{"QUERY?"}
     OP -- "NOTIFY / UPDATE" --> HANDLER["authorized protocol handler"]
     OP -- "yes" --> ZONE{"longest matching zone"}
     ZONE -- "primary / secondary zone" --> ACL{"queryAccess<br/>allows client?"}
@@ -519,6 +537,8 @@ an immutable value that something else swaps atomically:
 | rate limits | ingress | a reload of `ratelimit.*` |
 | safe-search catalogue | blocking | the catalogue refresher |
 | captured logging decision, sink and privacy | log observer and collector | the complete SQLite publication prepared from accepted `querylog.*`; legacy drivers adopt one immutable operational route |
+| the verified devices, part of the policy index | identify | the same rebuild; on Kubernetes the watch of the device Secrets sets it off |
+| limits per device | control | a reload of `devices.rateLimit.*` |
 
 ## DNSSEC and raw cache provenance
 
@@ -588,8 +608,8 @@ captured policy index and inventory snapshot early. The normal stage and
 synchronous dependencies reuse the same membership, decision, source identity
 and request time; DNS never reads the store for this decision.
 
-The existing identification tiers apply: exact IP, MAC, longest CIDR,
-hostname/name glob, client ID, catch-all CIDR, then default group. Any true value
+The existing identification tiers apply: managed device, exact IP, MAC, longest
+CIDR, hostname/name glob, client ID, catch-all CIDR, then default group. Any true value
 among tied groups in the winning tier exempts; lower-tier or disabled groups do
 not contribute. Exemption does not bypass message validation, DNS policy or
 ACLs, and grants no authentication. Unmatched and non-exempt clients retain

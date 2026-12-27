@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { qk, useApi, useCan, usePrimaryOnlyPermission, useSession } from '../../api/context';
 import type { ExternalUser, Me } from '../../api/types';
+import { OwnerDevicesNote } from '../devices/OwnerDevicesNote';
 import { FormDialog } from '../FormDialog';
 import { Panel } from '../layout/Page';
 
@@ -113,6 +114,7 @@ function ExternalAccounts({ me }: { me: Me }) {
       <VStack gap={2}>
         <Text>{selection.row.username}</Text><Text>Provider: {selection.row.provider}</Text><Text>Issuer: {selection.row.issuer}</Text><Text>Subject: {selection.row.subject}</Text><Text>Account UID: {selection.row.uid}</Text>
         <Text>{selection.action === 'enable' ? 'Previously revoked sessions and tokens will stay revoked. This does not grant roles.' : 'This revokes every Kudurru session and personal token of this exact account.'}</Text>
+        {selection.action === 'disable' ? <OwnerDevicesNote owner={selection.row.username} /> : null}
       </VStack>
     </FormDialog> : null}
   </VStack>;

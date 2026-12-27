@@ -5,7 +5,8 @@
 //    (a wizard never opens another dialog);
 // 2. Plan and limits: Personal or Business (Enterprise and Trial behind
 //    "More plans" with their caveat), the licensee printed on the key, the
-//    node limit and the features (never an empty explicit list);
+//    node limit, the managed devices (no field for a personal key) and
+//    the features (never an empty explicit list);
 // 3. Term: the expiry day (UTC) with presets, the agreement reference and
 //    notes, and whether to mail the key;
 // 4. Review: every claim in words with Expires (UTC) and Keeps working
@@ -17,9 +18,9 @@
 // business request (Requests, Business), the wizard starts with a new
 // organization customer named after the company, the requester's email as
 // its contact, the edition's plan (catalog BUSINESS_EDITIONS) and the nodes
-// asked for; issuing marks the request issued with the license. Opened
+// and devices asked for; issuing marks the request issued with the license. Opened
 // from an executed Order Form, the form's customer is chosen and fixed,
-// the plan follows the edition, the nodes, features (keyFeaturesFor: none
+// the plan follows the edition, the nodes, devices, features (keyFeaturesFor: none
 // named means the admin chooses), expiry (the subscription end, within the
 // plan's bounds) and agreement reference (the form's number) are filled
 // in, and issuing records the license on the form (orderFormId).
@@ -31,17 +32,18 @@ import { VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useRef, useState } from 'react';
 import type { BusinessRequest, CustomerKind, IssueLicenseBody, OrderForm } from '@shared/api';
-import { BUSINESS_EDITIONS, MAX_NODES, PLANS, planLabel, PERSONAL_MAX_NODES, type Feature, type Plan } from '@shared/catalog';
+import { BUSINESS_EDITIONS, devicesInWords, MAX_NODES, PLANS, planLabel, PERSONAL_MAX_NODES, type Feature, type Plan } from '@shared/catalog';
 import { graceEndsOn, todayUtc, type ExpiresOn } from '@shared/dates';
 import { keyFeaturesFor } from '@shared/orderForms';
 import { firstField, useFieldErrors } from '../api/fieldErrors';
 import { useCan } from '../api/context';
 import { useCatalog, useCustomer, useRouteMutation } from '../api/hooks';
+import { DEVICES_LABEL, DevicesField } from './DevicesField';
 import { WizardNavHandle, type WizardNav } from './WizardNavHandle';
 import { utcDay } from '../lib/dates';
 import { defaultExpiry, termBounds, termPresets } from '../lib/terms';
-import { emailError, maxNodesFor, nameError, nodesError } from '../lib/validate';
-import { KIND_LABEL, KIND_OPTIONS } from '../lib/words';
+import { devicesError, devicesOf, emailError, featuresForDevices, maxNodesFor, nameError, nodesError } from '../lib/validate';
+import { askedInWords, KIND_LABEL, KIND_OPTIONS } from '../lib/words';
 import { useNotify } from '../ui/components/Feedback';
 import { ReviewRow, Wizard, WizardDialog, type WizardStep } from '../ui/components/Wizard';
 import { ChoiceCards } from '../ui/fields/ChoiceCards';
@@ -59,7 +61,7 @@ export interface IssueLicenseWizardProps {
   onClose: () => void;
   /** Opened from a customer's page: that customer, chosen. */
   customer?: CustomerChoice | undefined;
-  /** Opened from a business request: the request's company, contact, plan and nodes filled in; issuing answers it. */
+  /** Opened from a business request: the request's company, contact, plan, nodes and devices filled in; issuing answers it. */
   request?: BusinessRequest | undefined;
   /** Opened from an executed Order Form: its customer (fixed) and terms filled in; issuing records the license on the form. */
   orderForm?: OrderForm | undefined;
@@ -91,12 +93,12 @@ const MORE_PLANS: readonly Plan[] = ['enterprise', 'trial'];
 export const MORE_PLANS_CAVEAT = 'Enterprise and Trial appear in no public terms yet; issue them only under a written agreement. Any key keeps working for 30 days after it expires, a trial too.';
 
 /** The body fields the steps' controls show, in step order. */
-const ISSUE_FIELDS = ['customerId', 'newCustomer.name', 'newCustomer.kind', 'newCustomer.contactEmail', 'licensee', 'plan', 'nodes', 'features', 'expiresOn', 'agreementRef', 'notes', 'emailCustomer'];
+const ISSUE_FIELDS = ['customerId', 'newCustomer.name', 'newCustomer.kind', 'newCustomer.contactEmail', 'licensee', 'plan', 'nodes', 'devices', 'features', 'expiresOn', 'agreementRef', 'notes', 'emailCustomer'];
 
 /** The step whose control shows a body field. */
 function stepOfField(field: string): string {
   if (field === 'customerId' || field.startsWith('newCustomer')) return 'customer';
-  if (['licensee', 'plan', 'nodes', 'features'].includes(field)) return 'limits';
+  if (['licensee', 'plan', 'nodes', 'devices', 'features'].includes(field)) return 'limits';
   return 'term';
 }
 
@@ -149,6 +151,9 @@ function IssueLicenseWizard({
   const [licensee, setLicensee] = useState(of?.customerLegalName.trim() || request?.company || preset?.name || '');
   const [licenseeEdited, setLicenseeEdited] = useState(false);
   const [nodes, setNodes] = useState(() => String(of ? Math.min(of.nodes, MAX_NODES) : request ? Math.min(request.nodes, maxNodesFor(initialPlan)) : 1));
+  const [devices, setDevices] = useState(() => String((of ? of.devices : request?.devices) || ''));
+  // Whether typing the device number put Managed devices into the feature list.
+  const [addedDevices, setAddedDevices] = useState(false);
   const [features, setFeatures] = useState<Feature[] | null>(() => (of ? keyFeaturesFor(of) : null));
   const [expiresOn, setExpiresOn] = useState(() => (of ? clampDay(of.subscriptionEnd, termBounds(initialPlan, today)) : defaultExpiry(initialPlan, today)));
   const [agreementRef, setAgreementRef] = useState(orderForm?.number ?? '');
@@ -175,6 +180,8 @@ function IssueLicenseWizard({
     fe.edited('plan');
     if (p === 'personal') {
       setNodes(String(PERSONAL_MAX_NODES));
+      setDevices('');
+      setAddedDevices(false);
       setFeatures(null);
     } else if (Number(nodes) > maxNodesFor(p)) setNodes(String(maxNodesFor(p)));
     const b = termBounds(p, today);
@@ -185,7 +192,7 @@ function IssueLicenseWizard({
     if (mode === 'existing') return customer ? null : 'Choose a customer, or create a new one';
     return nameError(newName, 'the customer name') ?? emailError(newEmail, { optional: true });
   };
-  const limitsError = (): string | null => nameError(licensee, 'the licensee') ?? nodesError(nodes, plan) ?? featuresError(features);
+  const limitsError = (): string | null => nameError(licensee, 'the licensee') ?? nodesError(nodes, plan) ?? devicesError(devices, plan, features) ?? featuresError(features);
   const termError = (): string | null => dateError(expiresOn, bounds);
 
   /** Every step's check, for the review: the first failing step and its message. */
@@ -209,6 +216,7 @@ function IssueLicenseWizard({
       licensee: licensee.trim(),
       plan,
       nodes: Number(nodes),
+      ...(devicesOf(devices, plan) === null ? {} : { devices: devicesOf(devices, plan) }),
       features,
       expiresOn,
       ...(agreementRef.trim() ? { agreementRef: agreementRef.trim() } : {}),
@@ -327,7 +335,7 @@ function IssueLicenseWizard({
     {
       id: 'limits',
       label: 'Plan and limits',
-      description: 'What the key says: the plan, the licensee printed on it, the node limit and the features.',
+      description: 'What the key says: the plan, the licensee printed on it, the node limit, the managed devices and the features.',
       content: (
         <VStack gap={4}>
           <VStack gap={1}>
@@ -368,12 +376,29 @@ function IssueLicenseWizard({
             help={plan === 'personal' ? `A personal key always covers ${PERSONAL_MAX_NODES} nodes.` : 'The most nodes one cluster may run with this key.'}
             error={fe.field('nodes')}
           />
+          <DevicesField
+            plan={plan}
+            value={devices}
+            onChange={(v) => {
+              setDevices(v);
+              setDirty(true);
+              const next = featuresForDevices(features, v);
+              if (next !== features) {
+                setFeatures(next);
+                setAddedDevices(true);
+              }
+              fe.edited('devices');
+            }}
+            addedFeature={addedDevices}
+            error={(showErrors.limits ? devicesError(devices, plan, features) : null) ?? fe.field('devices')}
+          />
           {of && of.modules === 'none' ? <Text type="supporting">{NO_MODULES_NOTE}</Text> : null}
           {of && of.modules === 'named' ? <Text type="supporting">The Order Form names these modules.</Text> : null}
           <FeaturesField
             value={features}
             onChange={(v) => {
               setFeatures(v);
+              setAddedDevices(false);
               setDirty(true);
               fe.edited('features');
             }}
@@ -468,7 +493,7 @@ function IssueLicenseWizard({
             ) : null}
             {request ? (
               <MetadataListItem label="Business request">
-                {request.company} ({request.email}): {BUSINESS_EDITIONS[request.edition].label}, {formatExact(request.nodes)} {request.nodes === 1 ? 'node' : 'nodes'}. Issuing marks it issued.
+                {request.company} ({request.email}): {askedInWords(request)}. Issuing marks it issued.
               </MetadataListItem>
             ) : null}
             <ReviewRow label="Customer" step="customer" what="customer">
@@ -482,6 +507,9 @@ function IssueLicenseWizard({
             </ReviewRow>
             <ReviewRow label="Nodes" step="limits" what="nodes">
               {formatExact(Number(nodes))}
+            </ReviewRow>
+            <ReviewRow label={DEVICES_LABEL} step="limits" what="managed devices">
+              {devicesInWords({ plan, devices: devicesOf(devices, plan), features })}
             </ReviewRow>
             <ReviewRow label="Features" step="limits" what="features">
               {featuresInWords(features)}

@@ -85,7 +85,7 @@ export interface MockDB {
   rv: number;
   /** Unblock requests from the block page, newest first. */
   unblock: UnblockRequest[];
-  /** GET /license (nodesInUse follows `nodes`); the default is a personal key with every feature. */
+  /** GET /license (nodesInUse follows `nodes`, devicesInUse the devices of mocks/devices.ts); the default is a personal key with every feature. */
   license: LicenseInfo;
   /** Active operator edge blocks (GET /edge/blocks, D388) and the revision of the set. */
   edgeBlocks: EdgeBlock[];
@@ -99,11 +99,11 @@ export interface MockDB {
 }
 
 /** Every licensed feature (internal/license Features). */
-export const ALL_FEATURES = ['oidc', 'edge', 'integrations', 'rbac', 'audit', 'longterm', 'requests'];
+export const ALL_FEATURES = ['oidc', 'edge', 'integrations', 'rbac', 'audit', 'longterm', 'requests', 'devices'];
 
 /** A node without a key: one node, one policy (the seeded default), no licensed feature. */
 export function communityLicense(): LicenseInfo {
-  return { state: 'community', nodes: 1, nodesInUse: 1, defaultNamespace: 'default', overLimit: false, features: [], policyLimit: 1, took_ms: 0 };
+  return { state: 'community', nodes: 1, nodesInUse: 1, defaultNamespace: 'default', overLimit: false, devices: 0, devicesInUse: 0, devicesOverLimit: false, features: [], policyLimit: 1, took_ms: 0 };
 }
 
 export const CLIENTS: { ip: string; name: string; group: string }[] = [
@@ -839,6 +839,9 @@ export function createDB(now = FIXED_NOW): MockDB {
       nodes: 3,
       nodesInUse: 2,
       overLimit: false,
+      devices: 100,
+      devicesInUse: 0,
+      devicesOverLimit: false,
       features: [...ALL_FEATURES],
       policyLimit: 0,
       expiresAt: new Date(now + 700 * 86_400_000).toISOString(),

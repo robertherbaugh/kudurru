@@ -1,16 +1,18 @@
 // A fixture API for looking at the pages in `vite dev` without a server
 // (screenshots, layout work): `?mock` or `?mock=customer|admin|super|none`
 // (none: signed out) at any address replaces window.fetch with the
-// stand-in of ./api.ts answering from ./fixtures.ts. Approval is required
-// (the default): requests and renewals answer pending_review, and
-// /approve?token=<anything> previews the open fixture request (the token
-// "used" shows a link that was already used). main.tsx loads this module
+// stand-in of ./api.ts answering from ./fixtures.ts. Approval is automatic
+// (the default): requests answer issued and renewals renewed.
+// /approve?token=<anything> previews the open fixture request, one the
+// daily cap made wait (the token "used" shows a link that was already
+// used). main.tsx loads this module
 // only when import.meta.env.DEV is true, so production builds do not
 // contain it. Order Forms live in memory for the session: create, edit,
 // send, revise, countersign, void, and the customer's accept and decline
 // change them (no gap or hash is computed: sending sets the fixture hash).
-import type { AcceptOrderFormBody, CreateOrderFormBody, CustomerDetail, DeclineOrderFormBody, LicenseDetail, MyOrderForm, OrderForm, OrderFormTerms } from '@shared/api';
-import { orderFormDocument, orderFormGaps } from '@shared/orderForms';
+// So do the portal's settings, changed on the System page.
+import type { AcceptOrderFormBody, CreateOrderFormBody, CustomerDetail, DeclineOrderFormBody, LicenseDetail, MyOrderForm, OrderForm, OrderFormTerms, UpdateSettingsBody } from '@shared/api';
+import { orderFormDocument, orderFormGaps, withTermDefaults } from '@shared/orderForms';
 import { apiError, createFetchMock, reply } from './api';
 import * as f from './fixtures';
 
@@ -25,7 +27,7 @@ export function startDevMock(): void {
   const detail = (id: string): LicenseDetail => (id === 'lic_withdrawn' ? { ...f.withdrawnLicenseDetail, id } : { ...f.licenseDetail, id });
   const customer: CustomerDetail = f.customerDetail;
   const now = () => new Date().toISOString();
-  const orders = new Map<string, OrderForm>([f.draftOrderForm, f.sentOrderForm, f.acceptedOrderForm, f.executedOrderForm].map((o) => [o.id, o]));
+  const orders = new Map<string, OrderForm>([f.draftOrderForm, f.deviceDraftOrderForm, f.sentOrderForm, f.acceptedOrderForm, f.executedOrderForm].map((o) => [o.id, o]));
   const order = (id: string | undefined) => orders.get(id ?? '');
   const save = (o: OrderForm, patch: Partial<OrderForm>) => {
     const terms = patch.terms ?? o.terms;
@@ -57,6 +59,7 @@ export function startDevMock(): void {
     licenseId: o.licenseId,
   });
   const admin = { id: me.user.id, label: `${me.user.name} (${me.user.email ?? ''})` };
+  let settings = f.systemInfo.settings;
   const mock = createFetchMock({
     authConfig: () => ({ displayName: 'Sign in with Dex', devMode: true }),
     authMe: () => (signedIn ? me : apiError(401, 'unauthenticated', 'Sign in first')),
@@ -64,7 +67,7 @@ export function startDevMock(): void {
       signedIn = false;
       return reply(204);
     },
-    catalog: () => f.catalog({ signing: { available: true, kid: 'dev-1', testKey: true } }),
+    catalog: () => f.catalog({ signing: { available: true, kid: 'dev-1', testKey: true }, approvalRequired: !settings.personalAutoApprove }),
     myLicenses: () => ({ items: [f.myLicense, { ...f.myLicense, id: 'lic_withdrawn', state: 'withdrawn' }] }),
     myLicense: ({ params }) => (params.id === 'lic_withdrawn' ? { ...f.myWithdrawnDetail, id: 'lic_withdrawn' } : { ...f.myLicenseDetail, renewal: { expiresOn: '2028-10-11' } }),
     myRequests: () => ({ items: [] }),
@@ -82,20 +85,21 @@ export function startDevMock(): void {
       const o = act(params.id, ['sent'], () => ({ status: 'declined', declined: { at: now(), by: me.user.name, note: (body as DeclineOrderFormBody).note } }));
       return 'terms' in o ? mine(o) : o;
     },
-    myRequestCreate: () => ({ outcome: 'pending_review', requestId: 'req_mine' }),
-    myLicenseRenew: () => ({ outcome: 'pending_review', requestId: 'req_renew' }),
+    myRequestCreate: () => ({ outcome: 'issued', licenseId: f.myLicense.id }),
+    myLicenseRenew: ({ params }) => ({ outcome: 'renewed', licenseId: params.id ?? f.myLicense.id }),
     myInvitePreview: () => ({ customer: { id: customer.id, name: customer.name }, email: 'ada@example.org', expiresAt: '2026-10-26T09:00:00.000Z', expired: false }),
     myInviteRedeem: () => ({ customer: { id: customer.id, name: customer.name } }),
-    publicKeyRequestVerify: () => ({ outcome: 'pending_review' }),
+    publicKeyRequestVerify: () => ({ outcome: 'issued' }),
     approvalPreview: ({ body }) => ((body as { token?: string }).token === 'used' ? { ...f.approvalPreview, expired: true } : f.approvalPreview),
     approvalDecide: ({ body }) => ((body as { decision?: string }).decision === 'reject' ? { status: 'rejected' } : { status: 'approved', licenseId: 'lic_personal01', outcome: 'issued' }),
     licensesList: () => ({
       items: [
         f.licenseSummary,
         { ...f.licenseSummary, id: 'lic_personal01', licensee: 'Ada Lovelace', plan: 'personal', nodes: 3, features: null, state: 'expiring', expiresOn: '2026-11-01' },
+        { ...f.licenseSummary, id: 'lic_enterprise01', licensee: 'Initech Fleet', plan: 'enterprise', nodes: 5, devices: 2500, features: null },
         { ...f.licenseSummary, id: 'lic_withdrawn', licensee: 'Initech', state: 'withdrawn' },
       ],
-      total: 3,
+      total: 4,
     }),
     licenseGet: ({ params }) => detail(params.id ?? ''),
     licenseIssue: ({ body }) => {
@@ -116,7 +120,7 @@ export function startDevMock(): void {
     memberAdd: ({ body }) => ({ member: { ...customer.members[0], email: (body as { email: string }).email, status: 'invited', user: null }, inviteUrl: 'http://localhost:5174/invites/abcdefghijklmnop' }),
     memberInvite: () => ({ member: customer.members[0], inviteUrl: 'http://localhost:5174/invites/qrstuvwxyz' }),
     memberRemove: () => reply(204),
-    requestsList: () => ({ items: [f.openRequest, f.renewalRequest] }),
+    requestsList: () => ({ items: [f.rejectedBeforeRequest, f.openRequest, f.renewalRequest] }),
     requestApprove: () => ({ request: { ...f.openRequest, status: 'approved' }, license: f.licenseDetail }),
     requestReject: () => ({ request: { ...f.openRequest, status: 'rejected' } }),
     businessRequestsList: ({ query }) => ({ items: [f.openBusinessRequest, f.issuedBusinessRequest].filter((r) => !query.get('status') || r.status === query.get('status')) }),
@@ -133,7 +137,7 @@ export function startDevMock(): void {
       const c = b.customerId ? { id: customer.id, name: customer.name, kind: customer.kind } : { id: `cus_new${n}`, name: b.newCustomer?.name ?? 'New organization', kind: 'organization' as const };
       return save(
         { ...f.draftOrderForm, id: `ord_new${n}`, number: `OF-2026-${String(n).padStart(4, '0')}`, customer: c, businessRequestId: b.businessRequestId ?? null, createdAt: now(), createdBy: admin },
-        { terms: b.terms },
+        { terms: withTermDefaults(b.terms) },
       );
     },
     orderFormUpdate: ({ params, body }) => act(params.id, ['draft'], (o) => ({ terms: { ...o.terms, ...(body as { terms: Partial<OrderFormTerms> }).terms } })),
@@ -154,7 +158,8 @@ export function startDevMock(): void {
     userRevokeSessions: () => ({ revoked: 1 }),
     userDelete: () => reply(204),
     auditList: () => ({ items: f.auditEvents }),
-    system: () => f.systemInfo,
+    system: () => ({ ...f.systemInfo, settings }),
+    settingsUpdate: ({ body }) => (settings = { ...settings, ...(body as UpdateSettingsBody), updatedAt: now(), updatedBy: admin }),
   });
   window.fetch = mock.fetch;
 }

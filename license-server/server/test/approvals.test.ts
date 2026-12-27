@@ -1,9 +1,10 @@
 // Approval before a personal key is cut (the owner's request of
 // 2026-10-13; services/approvals.ts, requests.ts previewApproval and
-// decideApproval): the default path from the kudurru.io form (confirm →
-// waiting for approval → the approvers' mail with a link each → the
-// /approve page's preview → approve → the key mailed, never answered), the
-// actor (the admin the link went to, else "approval link (<address>)"),
+// decideApproval), with automatic approval off (a request the automatic
+// path leaves to an admin goes the same way): the path from the kudurru.io
+// form (confirm → waiting for approval → the approvers' mail with a link
+// each → the /approve page's preview → approve → the key mailed, never
+// answered), the actor (the admin the link went to, else "approval link (<address>)"),
 // reject with a note, single use, one recipient's decision ends the
 // others' links, a decision in the portal ends them too, expiry, an
 // address that no longer approves (an IdP role only within 30 days of the
@@ -27,7 +28,7 @@ import { signingUnavailable, type SigningState } from '../licensing/types';
 import { MemoryLogger, silentLogger } from '../log';
 import { call, callJson, makeTestApp, type TestApp } from './call';
 import { describeDb, hasDb, useTestDb as fileDatabase } from './db';
-import { createUser, signInAs, testConfig } from './fixtures';
+import { createUser, setSettings, signInAs, testConfig } from './fixtures';
 
 const handlers = mergeHandlers(publicHandlers, approvalHandlers, requestHandlers);
 // One fresh database for this file (useTestDb, renamed: it is not a React hook).
@@ -35,13 +36,14 @@ const t = fileDatabase();
 let signing: SigningState;
 let app: TestApp;
 
-/** The default configuration (approval required, ADMIN_NOTIFY_EMAIL=admin@example.org) without the per-network form limit in the way. */
+/** testConfig (ADMIN_NOTIFY_EMAIL=admin@example.org) without the per-network form limit in the way. */
 function config(overrides: Parameters<typeof testConfig>[0] = {}): Config {
   return testConfig({ ...overrides, publicForm: { limitPerIpPerHour: 10_000, limitPerEmailPerDay: 100 } });
 }
 
 beforeAll(async () => {
   if (!hasDb) return;
+  await setSettings(t.db, { personalAutoApprove: false });
   signing = await loadSigning(testConfig(), silentLogger);
   app = makeTestApp({ handlers, db: t.db, signing, config: config() });
 });
@@ -85,8 +87,8 @@ async function usedAt(token: string): Promise<Date | null> {
 }
 
 describeDb('the one-click approval link', () => {
-  test('the default path: confirm, the approvers\' mail, preview, approve; the key is mailed (and works), never answered', async () => {
-    const email = addr('default');
+  test('the whole path: confirm, the approvers\' mail, preview, approve; the key is mailed (and works), never answered', async () => {
+    const email = addr('whole');
     const requestId = await formRequest(app, email, 'Approved Ada');
     expect(app.mailer.to(email)[0]!.text).toContain('once an administrator approves it');
     expect(app.mailer.to(email).at(-1)!.subject).toBe('Your request for a kudurru personal key is waiting for approval');
@@ -107,7 +109,7 @@ describeDb('the one-click approval link', () => {
         attestation: { at: preview.body.request.attestation.at, statement: ATTESTATION_STATEMENT },
       },
       renews: null,
-      terms: { plan: 'personal', nodes: 3, features: null, expiresOn: addDays(todayUtc(), 365) },
+      terms: { plan: 'personal', nodes: 3, devices: null, features: null, expiresOn: addDays(todayUtc(), 365) },
       status: 'open',
       decidedBy: null,
       expired: false,
@@ -385,7 +387,7 @@ describeDb('the one-click approval link', () => {
     const token = linkFor(app, 'admin@example.org', second);
     const preview = await callJson(app, 'approvalPreview', { body: { token } });
     expect(preview.body.renews).toEqual({ licenseId: id, expiresOn: soon });
-    expect(preview.body.terms).toEqual({ plan: 'personal', nodes: 1, features: null, expiresOn: addDays(soon, 365) });
+    expect(preview.body.terms).toEqual({ plan: 'personal', nodes: 1, devices: null, features: null, expiresOn: addDays(soon, 365) });
     app.mailer.clear();
     const res = await callJson(app, 'approvalDecide', { body: { token, decision: 'approve' } });
     expect(res.body).toEqual({ status: 'approved', licenseId: id, outcome: 'renewed' });

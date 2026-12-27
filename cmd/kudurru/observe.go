@@ -568,7 +568,7 @@ func newLogsCmd(o *cliOpts) *cobra.Command {
 	fl.BoolVarP(&follow, "follow", "f", false, "stream new queries (SSE) after the last page")
 	fl.IntVar(&limit, "limit", 50, "number of past queries to show (0 with --follow: only new ones)")
 	fl.BoolVar(&noHeader, "no-headers", false, "omit the header line")
-	fl.StringVar(&f.client, "client", "", "client IP, CIDR or name (* wildcards)")
+	fl.StringVar(&f.client, "client", "", "client IP, CIDR or name (* wildcards), or device:NAME for a managed device")
 	fl.StringVar(&f.domain, "domain", "", "domain, exact or with * wildcards")
 	fl.StringSliceVar(&f.status, "status", nil, "statuses to keep (comma-separated), e.g. blocked_list,cached")
 	fl.StringVar(&f.statusClass, "status-class", "", "status class: permitted, blocked, cached, error, ...")

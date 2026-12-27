@@ -25,7 +25,7 @@ The node checks the signature of the key with public keys that are part of the p
 It does not use the network, and it does not contact a license server.
 A node without internet access can thus use a key.
 
-A key contains the name of the licensee, the plan, the number of nodes, the functions and the expiry date.
+A key contains the name of the licensee, the plan, the number of nodes and managed devices, the functions and the expiry date.
 If the key has no list of functions, it permits all functions of its plan.
 
 The node looks for the key in this order and uses the first one that it finds:
@@ -34,6 +34,10 @@ The node looks for the key in this order and uses the first one that it finds:
 2. The `KUDURRU_LICENSE_KEY` environment variable.
 3. The file that `KUDURRU_LICENSE_KEY_FILE` names.
 4. The file `license.key` in the data directory.
+
+The **License** page of the dashboard can write this file. The node checks the key first and refuses an incorrect one.
+The page cannot replace a key from sources 1 to 3. It also cannot store a key with the Kubernetes store or on a static node.
+In a SQLite cluster, each node has its own key.
 
 The node reads the sources again each minute. A new key in a file is active without a restart.
 An environment variable or a flag changes only with a restart.
@@ -66,14 +70,19 @@ The 30 days are a technical period. They do not extend a commercial subscription
 | Edge and virtual IP address (dnsdist, keepalived) | The first start is refused | On |
 | Integrations, the external-dns webhook and the `DNSEndpoint` source | Off | On |
 | Custom branding | Off. The saved values stay | Only with an Enterprise key that includes branding |
+| [Managed devices](devices.md) | You cannot add a device. Your devices continue to work | The number in the key |
 
-A free personal key is valid for up to 3 nodes.
+A free personal key is valid for up to 3 nodes and 100 managed devices.
+A key of a different plan permits managed devices only if it contains a number for them.
 
 ## What happens at a limit
 
 - **Too many nodes.** The API refuses changes of the configuration with `402 license_required`.
   You can still read, sign in, turn blocking off and flush the cache.
+  You can also install a new key, and disable or revoke a managed device.
   If kudurru cannot count the nodes, it permits the change.
+- **Too many managed devices.** You cannot add a device. The devices that you have continue to work, and you can change them.
+  Active and disabled devices count. Devices that wait for approval do not count.
 - **A second policy.** The API refuses to create it.
   Policies that exist continue to work, and you can edit them.
 - **A locked function.** The API answers `402 license_required`, and the dashboard page shows an explanation.
@@ -85,7 +94,7 @@ The license terms apply to such a policy too.
 
 1. On the expiry date, the state changes to `grace`. The node writes a warning to its log. All functions stay on.
 2. After 30 days, the state changes to `expired`, and the community limits apply.
-3. DNS, zones, block lists and policies continue without a change.
+3. DNS, zones, block lists, policies and managed devices continue without a change.
 4. kudurru does not delete data because of a license. Role bindings, statistics, branding and audit records stay.
 5. After you install a new key, the functions and their data are available again.
    The external-dns webhook looks at the key only at the start of the node, so restart the node for it.

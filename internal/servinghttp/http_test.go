@@ -278,7 +278,7 @@ func TestHTTPHeldCutAndCurrentMutationUseDifferentAuthority(t *testing.T) {
 	f.publisher.Wake()
 	f.waitCurrent(t)
 	reject = httptest.NewRecorder()
-	f.adapter.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("revoked session reached handler") })).ServeHTTP(reject, f.request(http.MethodGet))
+	f.adapter.Middleware(auth.RequireAuthenticated(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("revoked session reached handler") }))).ServeHTTP(reject, f.request(http.MethodGet))
 	if reject.Code != http.StatusUnauthorized {
 		t.Fatal("new request retained revoked session", reject.Code)
 	}
@@ -356,6 +356,62 @@ func TestHTTPCookieCSRFAndBearerSelection(t *testing.T) {
 	}
 }
 
+// TestHTTPOldCookieStaysOutOfTheWay: a session cookie that is over, or that comes without its
+// CSRF header, gives no principal and no error either. A browser sends it with every request
+// until its own time is over, and the sign-in page needs its routes.
+func TestHTTPOldCookieStaysOutOfTheWay(t *testing.T) {
+	f := newFixture(t)
+	issued := f.now
+	other, err := New(Options{Publisher: f.publisher, Now: func() time.Time { return f.now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name      string
+		method    string
+		configure func(*http.Request)
+		protected int
+	}{
+		{"idle", http.MethodGet, func(*http.Request) { f.now = issued.Add(31 * time.Minute) }, 401},
+		{"idle, sign-in", http.MethodPost, func(*http.Request) { f.now = issued.Add(31 * time.Minute) }, 401},
+		{"over", http.MethodGet, func(*http.Request) { f.now = issued.Add(2 * time.Hour) }, 401},
+		{"damaged", http.MethodGet, func(r *http.Request) {
+			r.Header.Set("Cookie", session.DefaultCookieName+"="+f.cookie[:len(f.cookie)-8])
+		}, 401},
+		{"twice", http.MethodGet, func(r *http.Request) {
+			r.AddCookie(&http.Cookie{Name: session.DefaultCookieName, Value: f.cookie}) //nolint:gosec // Request cookie.
+		}, 401},
+		{"without CSRF header", http.MethodPost, func(*http.Request) {}, 403},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			defer func() { f.now = issued }()
+			for _, public := range []bool{true, false} {
+				r := f.request(test.method)
+				test.configure(r)
+				ran := false
+				var next http.Handler = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+					ran = true
+					if _, ok := auth.PrincipalFrom(r.Context()); ok {
+						t.Error("the cookie gave a principal")
+					}
+					if _, err := Credential(r.Context()); err == nil {
+						t.Error("the cookie is a proof")
+					}
+				})
+				want := http.StatusOK
+				if !public {
+					next, want = auth.RequireAuthenticated(next), test.protected
+				}
+				out := httptest.NewRecorder()
+				other.Middleware(next).ServeHTTP(out, r)
+				if out.Code != want || ran != public {
+					t.Errorf("public %t: status %d, want %d", public, out.Code, want)
+				}
+			}
+		})
+	}
+}
+
 func TestHTTPDeadlineAndHandlerPanicReleaseLeases(t *testing.T) {
 	f := newFixture(t)
 	a, err := New(Options{Publisher: f.publisher, MaxDuration: 10 * time.Millisecond, Now: func() time.Time { return f.now }})
@@ -404,14 +460,14 @@ func TestInitialCaptureWaitUsesPublishedAuthorityAndDispatchesOnce(t *testing.T)
 				return s.Commit(ctx)
 			})
 			var calls atomic.Int32
-			h := f.adapter.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := f.adapter.Middleware(auth.RequireAuthenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 				identity, err := Identity(r.Context())
 				if err != nil || identity.Base.Revision != f.store.Authority().Installed.Revision {
 					t.Error("handler did not receive the published generation", err)
 				}
 				w.WriteHeader(http.StatusNoContent)
-			}))
+			})))
 			response := httptest.NewRecorder()
 			done := make(chan struct{})
 			go func() { defer close(done); h.ServeHTTP(response, f.request(http.MethodGet)) }()

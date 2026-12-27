@@ -47,9 +47,9 @@ See [Upgrade a SQLite cluster](upgrade.md#sqlite-cluster).
 
 | Group | Changes |
 |---|---|
-| Sends to the primary | Zones, records, block lists, client groups, policies and integrations (objects). `kudurru apply` and deletes. The block switch and cluster settings. Password sign-in, sign-out, your own password, sessions and API tokens. |
-| Does itself | Cache flush, purge of its query log, test queries, its DHCP server and its own promotion |
-| Refuses with `primary_required` | Everything else: users, role bindings, service accounts and identity providers. Allow and deny list entries, list refresh and access requests. TSIG keys, authenticators, provider sign-in, imports, edge blocks, integration commands, node settings and member removal. |
+| Sends to the primary | Zones, records, block lists, client groups, policies and integrations (objects). `kudurru apply` and deletes. The block switch and cluster settings. Password sign-in, sign-out, your own password, sessions and API tokens. A [laptop](devices.md) that enrolls, gets a new credential or leaves. |
+| Does itself | Cache flush, purge of its query log, test queries, its DHCP server, its license key, the test of the device addresses and its own promotion |
+| Refuses with `primary_required` | Everything else: users, role bindings, service accounts and identity providers. Allow and deny list entries, list refresh and access requests. Managed devices and their links. TSIG keys, authenticators, provider sign-in, imports, edge blocks, integration commands, node settings and member removal. |
 
 The [endpoint index](../../docs-site/content/reference/api/endpoints.md) shows the group of each API route.
 The dashboard of a follower shows a banner and turns off the controls that need the primary.
@@ -66,6 +66,8 @@ A follower sends each change one time and does not repeat it:
 
 `kudurru apply` gives a result for each object, and objects before a failure stay. A request through a follower has 30 seconds.
 Send large files and each restore to the primary, where the limit is 5 minutes.
+
+Without a primary, no laptop can enroll, but enrolled laptops continue to get DNS from each member.
 
 ## Reconnecting an old primary
 

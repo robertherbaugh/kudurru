@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"strconv"
 	"strings"
+
+	"github.com/robertherbaugh/kudurru/internal/querylog"
 )
 
 // dialect is the SQL flavour a Reader speaks: SQLite for a node's
@@ -155,3 +157,15 @@ func (t *rtx) clientSeen(alias string, args *[]any) string {
 	}
 	return "coalesce((SELECT max(ts) FROM (" + strings.Join(parts, " UNION ALL ") + ") seen),0)"
 }
+
+// deviceRow is "this dictionary name is that of an enrolled device" (a name
+// that is NULL is not). Both dialects read it the same way.
+func deviceRow(name string) string {
+	return "substr(" + name + ",1," + strconv.Itoa(len(querylog.DeviceNamePrefix)) + ")='" + querylog.DeviceNamePrefix + "'"
+}
+
+// deviceKeys maps every client dictionary row of an enrolled device to the
+// lowest row id with the same name. An enrolled device has one row per
+// address it was seen with; the readers count and rank it once, by its name
+// (dev-docs/device-agent.md 9.2). Other clients have no row in it.
+var deviceKeys = `(SELECT id, min(id) OVER (PARTITION BY name) AS dk FROM dict_client WHERE ` + deviceRow("name") + `)`

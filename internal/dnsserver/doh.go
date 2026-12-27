@@ -1,8 +1,6 @@
 package dnsserver
 
 import (
-	"github.com/robertherbaugh/kudurru/internal/clientid"
-
 	"context"
 	"encoding/base64"
 	"errors"
@@ -19,7 +17,11 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"golang.org/x/net/netutil"
 
+	"github.com/robertherbaugh/kudurru/internal/clientid"
+	"github.com/robertherbaugh/kudurru/internal/devicecred"
+	"github.com/robertherbaugh/kudurru/internal/deviceproto"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
 )
 
@@ -36,14 +38,78 @@ type dohHandler struct {
 	proto     pipeline.Proto
 	maxBody   int
 	clientIDs bool
+	devices   DeviceMode   // Spec.Devices
+	fallback  http.Handler // Spec.Fallback
 	// altSvc is fixed at registry bind and observes the matching H3 listener.
 	altSvc func(*http.Request) string
 }
 
+func newDoHHandler(spec Spec, e *env) *dohHandler {
+	return &dohHandler{h: e.handler, env: e, path: spec.Path, clientIDs: spec.ClientIDs, devices: spec.Devices, fallback: spec.Fallback, proto: spec.Protocol.Pipeline(), maxBody: e.limits.MaxBodyBytes}
+}
+
+// identify reads who asks from the path and the headers of a request, before anything
+// of its body is read: a client ID, or the credential of a managed device
+// (dev-docs/device-agent.md 5.6). The credential is only well formed; the pipeline
+// verifies it. A status other than 200 is the answer to a request that has no other.
+func (d *dohHandler) identify(r *http.Request) (clientID string, device *pipeline.Device, status int) {
+	path := r.URL.Path
+	if r.URL.EscapedPath() != path {
+		return "", nil, http.StatusNotFound
+	}
+	var (
+		cred       devicecred.Presented
+		present    bool
+		wellFormed bool
+	)
+	if path != d.path {
+		// A device-shaped label is never a client ID, not even while devices are off:
+		// it would be logged as one.
+		if cred, present, wellFormed = devicecred.FromLabel(path[len(d.path)+1:]); present {
+			if d.devices == DevicesOff {
+				return "", nil, http.StatusNotFound
+			}
+		} else {
+			var ok bool
+			if clientID, ok = clientid.FromPath(path, d.path, d.clientIDs); !ok {
+				return "", nil, http.StatusNotFound
+			}
+		}
+	}
+	if d.devices == DevicesOff {
+		return clientID, nil, http.StatusOK
+	}
+	if header, inHeader, ok := devicecred.FromAuthorization(r.Header.Values("Authorization")); inHeader {
+		cred, present, wellFormed = header, true, ok
+	}
+	switch {
+	case present && wellFormed:
+		return "", &pipeline.Device{Cred: cred}, http.StatusOK
+	case present || d.devices == DevicesOnly:
+		return "", nil, http.StatusForbidden
+	}
+	return clientID, nil, http.StatusOK
+}
+
+// below reports whether path is d.path or something under it. What is under it never
+// goes to the fallback handler, because it can be a credential.
+func (d *dohHandler) below(path string) bool {
+	rest, ok := strings.CutPrefix(path, d.path)
+	return ok && (rest == "" || rest[0] == '/')
+}
+
 func (d *dohHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	id, matches := clientid.FromPath(r.URL.Path, d.path, d.clientIDs)
-	if !matches || r.URL.EscapedPath() != r.URL.Path {
-		http.NotFound(w, r)
+	if !d.below(r.URL.Path) {
+		if d.fallback != nil {
+			d.fallback.ServeHTTP(w, r)
+			return
+		}
+		d.refuse(w, r, http.StatusNotFound)
+		return
+	}
+	id, device, status := d.identify(r)
+	if status != http.StatusOK {
+		d.refuse(w, r, status)
 		return
 	}
 	var wire []byte
@@ -94,8 +160,13 @@ func (d *dohHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := clientFromHTTP(r, d.proto)
-	client.ClientID = id
+	client.ClientID, client.Device = id, device
 	out, err := d.h.resolveEncrypted(r.Context(), d.env, wire, req, client)
+	if device.Verified() {
+		// Also for a query that was dropped or over its limit: the connection is
+		// one of an enrolled device (7.1).
+		devicecred.MarkConn(r.Context())
+	}
 	if err != nil {
 		http.Error(w, "response could not be encoded", http.StatusInternalServerError)
 		return
@@ -107,6 +178,9 @@ func (d *dohHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		panic(http.ErrAbortHandler)
 	}
 	hdr := w.Header()
+	if device.Verified() {
+		hdr.Set(deviceproto.HeaderConfig, device.Identity.ConfigTag)
+	}
 	if d.altSvc != nil {
 		if alternate := d.altSvc(r); alternate != "" {
 			hdr.Set("Alt-Svc", alternate)
@@ -151,6 +225,16 @@ func (d *dohHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 	}
+}
+
+// refuse answers a request that is no DNS request of this listener. A 403 has no body,
+// and a listener for devices only gives none to anybody without a credential.
+func (d *dohHandler) refuse(w http.ResponseWriter, r *http.Request, status int) {
+	if status == http.StatusNotFound && d.devices != DevicesOnly {
+		http.NotFound(w, r)
+		return
+	}
+	w.WriteHeader(status)
 }
 
 // clientFromHTTP takes the client from the connection, never from
@@ -210,21 +294,24 @@ type dohListener struct {
 }
 
 func newDoHListener(spec Spec, e *env) (Listener, error) {
-	r, err := e.certs.Get(spec.CertFile, spec.KeyFile)
+	tlsConfig, err := spec.tlsConfig(e, ProtoDoH.ALPN()...)
 	if err != nil {
 		return nil, err
 	}
-	l := &dohListener{spec: spec, env: e, handler: &dohHandler{h: e.handler, env: e, path: spec.Path, clientIDs: spec.ClientIDs, proto: ProtoDoH.Pipeline(), maxBody: e.limits.MaxBodyBytes}}
+	l := &dohListener{spec: spec, env: e, handler: newDoHHandler(spec, e)}
 	lim := e.limits
 	l.srv = &http.Server{
 		Handler:           l.handler,
-		TLSConfig:         r.TLSConfig(ProtoDoH.ALPN()...),
+		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: lim.ReadTimeout,
 		ReadTimeout:       lim.ReadTimeout + lim.WriteTimeout,
 		WriteTimeout:      lim.ReadTimeout + lim.WriteTimeout + e.handler.timeout(),
 		IdleTimeout:       lim.IdleTimeout,
 		MaxHeaderBytes:    lim.MaxHeaderBytes,
 		ErrorLog:          slog.NewLogLogger(e.logger.Handler(), slog.LevelDebug),
+	}
+	if spec.Devices == DevicesOnly {
+		l.srv.ConnContext = connContext
 	}
 	return l, nil
 }
@@ -245,6 +332,11 @@ func (l *dohListener) Bind() error {
 	ln, err := net.Listen("tcp", l.spec.Address)
 	if err != nil {
 		return err
+	}
+	if n := l.env.limits.HTTPMaxConns; l.spec.Devices == DevicesOnly {
+		ln = &deviceListener{Listener: ln, timeout: l.env.limits.CredentialTimeout, room: newRoom(n), done: make(chan struct{})}
+	} else if n > 0 {
+		ln = netutil.LimitListener(ln, n)
 	}
 	l.mu.Lock()
 	l.ln = ln

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -111,6 +112,60 @@ func TestStatsRoutes(t *testing.T) {
 		if c.LastSeen == nil || time.Since(*c.LastSeen) > 3*time.Minute {
 			t.Fatalf("client %s last_seen %v", c.Key, c.LastSeen)
 		}
+	}
+}
+
+// TestDeviceClients: GET /clients and the client ranking show an enrolled
+// device once, by its name, whatever addresses it came from, and the devices
+// behind one address apart (dev-docs/device-agent.md 9.2). An address seen
+// under two names is one client with the sum of its queries.
+func TestDeviceClients(t *testing.T) {
+	w, tail := querylogFixture(t)
+	h := newHarness(t, func(o *Options) { o.Querylog = w.Reader(); o.Tail = tail })
+	now := time.Now().Add(-time.Minute)
+	var evs []*querylog.Event
+	for i, q := range []struct{ addr, client string }{
+		{"192.0.2.10", "device:danas-laptop"}, {"198.51.100.7", "device:danas-laptop"}, {"2001:db8::7", "device:danas-laptop"},
+		{"192.0.2.10", "device:sams-laptop"}, {"192.0.2.10", "device:sams-laptop"},
+		{"10.0.0.1", "tablet"},
+	} {
+		ev := qev(uint64(10+i), now, q.addr, "a.example.", pipeline.StatusForwarded, "")
+		ev.ClientName, ev.ClientGroup = q.client, "default/default"
+		evs = append(evs, ev)
+	}
+	evs = append(evs, qev(20, now, "198.51.100.7", "ads.example.", pipeline.StatusBlockedList, "default/ads"))
+	evs[len(evs)-1].ClientName = "device:danas-laptop"
+	if err := w.Write(evs); err != nil {
+		t.Fatal(err)
+	}
+	var clients struct {
+		Items []ClientItem `json:"items"`
+	}
+	h.do(http.MethodGet, "/api/v1/clients?window=1h", "viewer", nil).want(http.StatusOK).json(&clients)
+	got := map[string][2]int64{}
+	for _, c := range clients.Items {
+		if _, twice := got[c.Key]; twice {
+			t.Errorf("%s is listed twice", c.Key)
+		}
+		got[c.Key] = [2]int64{c.Count, c.Blocked}
+		if strings.HasPrefix(c.Key, "device:") && (c.Name != "" || c.Group != "default/default" || c.LastSeen == nil) {
+			t.Errorf("device row %+v", c)
+		}
+	}
+	want := map[string][2]int64{"device:danas-laptop": {4, 1}, "device:sams-laptop": {2, 0}, "10.0.0.1": {3, 0}, "10.0.0.2": {1, 1}, "10.0.0.3": {1, 1}}
+	if !maps.Equal(got, want) {
+		t.Errorf("clients %v, want %v", got, want)
+	}
+	var top TopBody
+	h.do(http.MethodGet, "/api/v1/stats/top?dim=clients&window=1h&n=1", "viewer", nil).want(http.StatusOK).json(&top)
+	if len(top.Items) != 1 || top.Items[0].Key != "device:danas-laptop" || top.Items[0].Count != 3 {
+		t.Errorf("top client %+v", top.Items)
+	}
+	// The log filters by the same name.
+	var page QueriesBody
+	h.do(http.MethodGet, "/api/v1/queries?client=device:danas-laptop", "operator", nil).want(http.StatusOK).json(&page)
+	if len(page.Queries) != 4 {
+		t.Errorf("%d queries of the device, want 4", len(page.Queries))
 	}
 }
 

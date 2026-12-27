@@ -72,14 +72,14 @@ describeDb('customer isolation', () => {
   test('customer DTOs carry exactly the documented fields', async () => {
     const list = (await callJson(app, 'myLicenses', { as: alice })).body.items;
     for (const item of list) {
-      expect(Object.keys(item).sort()).toEqual(['customer', 'expiresOn', 'features', 'id', 'keepsWorkingUntil', 'licensee', 'nodes', 'plan', 'renewal', 'state'].sort());
+      expect(Object.keys(item).sort()).toEqual(['customer', 'devices', 'expiresOn', 'features', 'id', 'keepsWorkingUntil', 'licensee', 'nodes', 'plan', 'renewal', 'state'].sort());
       expect(Object.keys(item.customer).sort()).toEqual(['id', 'name']);
     }
     const detail = await call(app, 'myLicense', { as: alice, params: { id: licA } });
     const text = await detail.text();
     const body = JSON.parse(text) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(
-      ['attestation', 'customer', 'expiresOn', 'features', 'id', 'keepsWorkingUntil', 'key', 'licensee', 'nodes', 'people', 'plan', 'renewal', 'state', 'withdrawn', 'worksWithKudurru'].sort(),
+      ['attestation', 'customer', 'devices', 'expiresOn', 'features', 'id', 'keepsWorkingUntil', 'key', 'licensee', 'nodes', 'people', 'plan', 'renewal', 'state', 'withdrawn', 'worksWithKudurru'].sort(),
     );
     for (const secret of ['SECRET-AGR', 'internal note', 'internal reason text', 'issuedBy', 'createdBy', 'agreementRef', 'notes']) expect(text).not.toContain(secret);
     expect(body.people).toEqual([

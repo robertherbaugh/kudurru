@@ -39,7 +39,7 @@ kudurru settings set control.allowedNetworks- control.blockedQTypes-
 A client outside the networks, or with a blocked type, gets `REFUSED`. If the query has EDNS, the answer has the extended error `18 (Prohibited)`.
 The query log shows the status `refused_acl`.
 
-- Clients on the node itself (loopback) are always in the permitted networks. The blocked types apply to them too.
+- Clients on the node itself (loopback) are always in the permitted networks. So is a [managed device](devices.md) with a correct credential, on each network. The blocked types apply to them too.
 - The limits apply before zones, rewrites, the cache and upstreams.
 - If you block type A, kudurru also cannot make DNS64 answers.
 - The limits do not replace the access rules of a [zone](../guide/dashboard/zones.md#create-a-primary-zone).

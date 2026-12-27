@@ -85,6 +85,10 @@ type DNSQueryRequest struct {
 	Proto string `json:"proto,omitempty" enum:"udp,tcp,dot,doh,doq,doh3"`
 	// DNSSEC sets the DO bit.
 	DNSSEC bool `json:"dnssec,omitempty"`
+	// Device asks as this managed device: with its policy and its private zones,
+	// without its credential and without a line in the query log. It needs
+	// devices.read as well.
+	Device string `json:"device,omitempty" pattern:"^[a-z2-7]{12}$" doc:"ID of a managed device to ask as; needs devices.read."`
 }
 
 // DNSQueryResult is the answer of POST /dns/query.
@@ -307,6 +311,14 @@ func (s *Server) dnsQuery(ctx context.Context, in *dnsQueryInput) (*dnsQueryOutp
 		return nil, errNotImplemented("the DNS pipeline")
 	}
 	req := in.Body
+	if req.Device != "" {
+		if err := s.require(ctx, "devices", "read", clusterScope, ""); err != nil {
+			return nil, err
+		}
+		if s.opts.DeviceIdentity == nil {
+			return nil, errNotImplemented("a query as a managed device")
+		}
+	}
 	qtype := uint16(dns.TypeA)
 	if req.Type != "" {
 		t, ok := dns.StringToType[strings.ToUpper(strings.TrimSpace(req.Type))]
@@ -363,6 +375,16 @@ func (s *Server) dnsQuery(ctx context.Context, in *dnsQueryInput) (*dnsQueryOutp
 			return nil, errUnavailable("the original DNS serving generation is unavailable")
 		}
 		preq.Serving = lease
+	}
+	if req.Device != "" {
+		identity, ok := s.opts.DeviceIdentity(preq, req.Device)
+		if !ok {
+			return nil, newError(http.StatusNotFound, KeyNotFound, "no device with this ID may query now",
+				"look at it on the Devices page: it may wait for approval, be disabled or revoked, or managed devices are off")
+		}
+		// Checked and charged: nobody presented a credential, and an administrator's
+		// question does not use up the rate limit of the device.
+		preq.Client.Device = &pipeline.Device{Checked: true, Charged: true, Identity: identity}
 	}
 	if handoff != nil {
 		emission, err := s.opts.DNSQueryOutput(preq)

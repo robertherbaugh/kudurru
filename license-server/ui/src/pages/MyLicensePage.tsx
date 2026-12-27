@@ -5,9 +5,10 @@
 // people with access. A withdrawn license shows no key: only when it was
 // withdrawn, how long installed keys keep working and the licensor's
 // message. Renewing a personal key needs the certification ticked again
-// (POST /api/v1/me/licenses/:id/renew with noncommercial: true); while
-// approval is required (Catalog.approvalRequired) it opens a request that
-// a license admin approves, and the new key arrives by email.
+// (POST /api/v1/me/licenses/:id/renew with noncommercial: true) and signs
+// the new key at once; while approval is required (Catalog.approvalRequired),
+// or after the person had a request rejected, it opens a request that a
+// license admin approves, and the new key arrives by email.
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -17,12 +18,13 @@ import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core
 import { Text } from '@astryxdesign/core/Text';
 import { useState } from 'react';
 import type { MyLicenseDetail, PersonalRequestResult } from '@shared/api';
-import { ATTESTATION_STATEMENT, GRACE_DAYS, LICENSE_PAGE_URL, NONCOMMERCIAL_LICENSE_URL, planLabel } from '@shared/catalog';
+import { ATTESTATION_STATEMENT, devicesInWords, GRACE_DAYS, LICENSE_PAGE_URL, NONCOMMERCIAL_LICENSE_URL, planLabel } from '@shared/catalog';
 import { ApiError } from '../api/client';
 import { useApi, useCan, useMe } from '../api/context';
 import { useFieldErrors } from '../api/fieldErrors';
 import { useCatalog, useMyLicense, useRouteMutation } from '../api/hooks';
 import { MemberStatusBadge, StateBadge } from '../components/badges';
+import { DEVICES_LABEL } from '../components/DevicesField';
 import { InstallPanel, KeyNotices, KeyPanel } from '../components/keys';
 import type { PageProps } from '../routes';
 import { utcDay } from '../lib/dates';
@@ -86,6 +88,7 @@ export default function MyLicensePage({ params }: PageProps) {
                 <MetadataListItem label="Customer">{l.customer.name}</MetadataListItem>
                 <MetadataListItem label="Plan">{planLabel(l.plan)}</MetadataListItem>
                 <MetadataListItem label="Nodes">{formatExact(l.nodes)}</MetadataListItem>
+                <MetadataListItem label={DEVICES_LABEL}>{devicesInWords(l)}</MetadataListItem>
                 <MetadataListItem label="Features">{featuresInWords(l.features)}</MetadataListItem>
                 <MetadataListItem label="Expires (UTC)">{utcDay(l.expiresOn)}</MetadataListItem>
                 <MetadataListItem label="Keeps working until (UTC)">{utcDay(l.keepsWorkingUntil)}</MetadataListItem>
@@ -117,8 +120,8 @@ function RenewOrAsk({ license: l }: { license: MyLicenseDetail }) {
     return <Button label="Ask about a renewal or a change" variant="secondary" href={businessMailto(l.id)} />;
   }
   if (!l.renewal || !can('self.request')) return null;
-  // Approval is the default; only a catalog that says otherwise shows the immediate Renew.
-  const approval = catalog.data?.approvalRequired !== false;
+  // The immediate Renew is the default; only a catalog that says so asks for an approval.
+  const approval = catalog.data?.approvalRequired === true;
   return (
     <>
       <Button label={approval ? 'Request renewal' : 'Renew'} variant="primary" onClick={() => setOpen(true)} />
@@ -176,6 +179,7 @@ function RenewForm({ license: l, until, approval, onClose }: { license: MyLicens
           ? `Once a license admin approves the renewal, the new key arrives by email at ${me.user.email ?? 'your verified address'} and shows here, valid through ${utcDay(until)}.`
           : `A new key is signed, valid through ${utcDay(until)}, mailed to ${me.user.email ?? 'your verified address'} and shown here.`}{' '}
         Install it on your nodes; the current key keeps working until it expires and for {GRACE_DAYS} days after.
+        {approval ? null : ' A few renewals need a review first; we then tell you by email.'}
       </Text>
       {!verified || unverifiedAnswer ? (
         <Banner
@@ -208,7 +212,7 @@ function RenewForm({ license: l, until, approval, onClose }: { license: MyLicens
   );
 }
 
-/** What a renewal led to when no key was signed at once: usually a request waiting for approval. */
+/** What a renewal led to when no key was signed at once: a request waiting for approval. */
 function RenewOutcome({ result, email, onClose }: { result: PersonalRequestResult; email: string | null; onClose: () => void }) {
   const w = outcomeWords(result.outcome, email, 'portal');
   return (

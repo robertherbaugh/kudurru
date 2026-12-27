@@ -57,7 +57,9 @@ Pages (all in the side navigation, each a lazily loaded chunk; `src/routes.tsx`)
 | Nodes | version, roles, ready, q/s, leader, VIP master, snapshot age, store driver, per-node health checks on demand, cluster mode/leader/read-only, edge backends and VIP owners |
 | Tools | built-in dig (`POST /dns/query`, answer/authority/additional, list/rule/upstream/zone/CNAME chain/EDE), cache flush (one name or all), object import through `POST /apply` with per-document results, backup/export links (objects as JSON, zones as BIND, audit), doctor report assembled from version, nodes, health, query-log status and diagnosis |
 | Diagnosis | `/info/messages` sorted by severity with links to the object; badge in the top bar and the navigation |
-| License | `GET /license`: the state (no key, active, grace, expired, invalid), plan, licensee, id, source and expiry; nodes in use against the limit and the policy limit; every licensed feature (`lib/license.ts` FEATURES, in step with internal/license Features) as included or "needs a key"; how to put a key on a node (flag, environment, file, data directory; no key is typed into the browser), the contact and the links to kudurru.io/license and LICENSING.md. A banner above every page (`LicenseBanner`) appears only for an invalid or expired key, one in its grace period, one expiring within 30 days (information, dismissable) and a cluster over its node limit; a node without a key is not nagged |
+| License | `GET /license`: the state (no key, active, grace, expired, invalid), plan, licensee, id, source and expiry; nodes in use against the limit and the policy limit; every licensed feature (`lib/license.ts` FEATURES, in step with internal/license Features) as included or "needs a key"; how to put a key on a node: a field for the key (`PUT /license`, `settings.write`), and the flag, environment, file and data directory for a node that does not take one from the browser; the contact and the links to kudurru.io/license and LICENSING.md. A banner above every page (`LicenseBanner`) appears only for an invalid or expired key, one in its grace period, one expiring within 30 days (information, dismissable) and a cluster over its node limit; a node without a key is not nagged |
+| Devices | managed devices: name, group, state, last seen and protection, seats of the license; "Add a device" (turns the feature on and checks the address first, then a link that is shown once); links that are still open; approval; bulk actions; profiles of an operating system. Without `devices.read` it shows the person's own devices |
+| Device | one device: status, gaps, tampering, its group, disable, revoke, a new link, the removal code; the queries of the device |
 | Access | the principal, roles and permission matrix; own API tokens (secret shown once, revoke); read-only IAM (users, service accounts, role bindings, identity providers) |
 | Audit Log | a separate System navigation entry; filters, newest/oldest order, cursor pagination, event details, export and verification of the complete retained trail |
 
@@ -113,7 +115,7 @@ serves them in the browser; `?mockUser=admin` skips the form.
 
 ## Licensed features
 
-Seven features need a license key (docs/architecture/licensing.md). The
+Nine features need a license key (docs/architecture/licensing.md). The
 dashboard asks `GET /license` once (`useLicense`, `useFeature(key)` in
 `api/hooks.ts`) and **never requests what the node would refuse**: a locked
 page shows `FeatureLocked` (an `EmptyState` that says what needs a key and
@@ -126,7 +128,16 @@ shows a warning on role bindings (`rbac`) and identity providers (`oidc`)
 that are configured but switched off; Policies and a group's page disable
 "New policy" at the node's `policyLimit` (1 without a valid key, which the
 seeded `default` fills) and say why (`usePolicyLimit`), and the policy wizard
-opened by a link shows the same notice. While the license loads, or when it
+opened by a link shows the same notice.
+
+Managed devices (`devices`) lock less, because enrolled ones do not depend on a key. The
+list says in its own answer whether another device may be added and why not
+(`enrollment` in `GET /devices`, `seatsLock` in `lib/devices.ts`). With no device and no
+license the page shows `FeatureLocked` with the field for a key. With devices it stays usable: a
+banner gives the reason, "Add a device" is disabled with it, and group, disable, revoke and
+removal code work.
+
+While the license loads, or when it
 cannot be read (no `settings.read`), a feature counts as on and the server
 decides. The mock API (`mocks/`) serves a personal key with every feature;
 a test switches it with `mockDB().license = communityLicense()`.

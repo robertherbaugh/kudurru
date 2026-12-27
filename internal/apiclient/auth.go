@@ -2,8 +2,10 @@ package apiclient
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"time"
 )
@@ -181,6 +183,40 @@ func (c *Client) authPost(ctx context.Context, path string, in, out any) error {
 	return safeAuthError(c.do(ctx, http.MethodPost, path, nil, in, out, true))
 }
 
+// Reasons why an authentication request never reached the server, so its outcome is known:
+// nothing happened. They have no text of the other side.
+var (
+	ErrNotConnected     = errors.New("apiclient: no connection to the server; nothing was sent")
+	ErrUntrustedServer  = errors.New("apiclient: the certificate of the server is not from an authority that this computer trusts; nothing was sent")
+	ErrServerName       = errors.New("apiclient: the certificate of the server is for other names than the address in the URL; nothing was sent")
+	ErrServerValidity   = errors.New("apiclient: the certificate of the server is not valid; nothing was sent")
+	unsentAuthenticated = []error{ErrNotConnected, ErrUntrustedServer, ErrServerName, ErrServerValidity}
+)
+
+// unsent returns the one of these reasons that a transport error means, or nil.
+func unsent(err error) error {
+	for _, reason := range unsentAuthenticated {
+		if errors.Is(err, reason) {
+			return reason
+		}
+	}
+	var authority x509.UnknownAuthorityError
+	var name x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var network *net.OpError
+	switch {
+	case errors.As(err, &authority):
+		return ErrUntrustedServer
+	case errors.As(err, &name):
+		return ErrServerName
+	case errors.As(err, &invalid):
+		return ErrServerValidity
+	case errors.As(err, &network) && network.Op == "dial":
+		return ErrNotConnected
+	}
+	return nil
+}
+
 // safeAuthError never retains server or transport text that could reflect proof.
 func safeAuthError(err error) error {
 	if err == nil {
@@ -202,6 +238,9 @@ func safeAuthError(err error) error {
 		}
 		retry := max(time.Duration(0), min(original.RetryAfter, 24*time.Hour))
 		return &Error{StatusCode: original.StatusCode, Key: key, Message: "authentication request failed; no automatic retry", RetryAfter: retry}
+	}
+	if reason := unsent(err); reason != nil {
+		return reason
 	}
 	return errors.New("apiclient: authentication response unavailable or invalid; outcome may be unknown; no automatic retry")
 }

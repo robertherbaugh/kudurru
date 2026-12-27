@@ -4,8 +4,8 @@ package kudurrutest
 // in a private Docker daemon (TestConsoleLiveSupervisor,
 // TestManagedCacheLivePinnedTransition, TestRunServeRemoteEdge*,
 // TestRunServeManagedEdgePinnedDaemonRestart, TestRunServeManagedEdgePinnedDaemonFollower,
-// TestRunServeEdgeClientIDLiveDnsdist, TestRunServeTracingLiveDnsdist and
-// TestRunServeUniFiHostnamePolicyLifecycle). It is the upstream image of the
+// TestRunServeEdgeClientIDLiveDnsdist, TestRunServeTracingLiveDnsdist,
+// TestRunServeUniFiHostnamePolicyLifecycle and TestDevicesLiveDnsdist). It is the upstream image of the
 // FROM line in images/dnsdist/Dockerfile, by registry digest, so any machine
 // can pull the same bytes (D383). The suites start it with --entrypoint
 // dnsdist and never use the kudurru supervisor of the release image.

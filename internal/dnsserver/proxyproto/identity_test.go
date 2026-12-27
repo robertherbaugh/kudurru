@@ -33,7 +33,7 @@ func TestClientIdentityRequiresPeerSecretAndOneValidTLV(t *testing.T) {
 			}
 			for _, stream := range []bool{false, true} {
 				id := ""
-				capture := func(v string) { id = v }
+				capture := func(v Identity) { id = v.ClientID }
 				if stream {
 					_, _, _, err = policy.Stream(peer, bytes.NewReader(wire), capture)
 				} else {

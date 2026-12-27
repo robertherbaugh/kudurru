@@ -147,7 +147,8 @@ Clients whose policy uses a signed RPZ feed get `SERVFAIL` until you restart the
 
 CAUTION: Do not replace the key without the old one. kudurru then cannot read its stored secrets, and the nodes refuse each other.
 
-kudurru does not encrypt stored TSIG keys and authenticators again by itself. You must do it while both keys are set.
+Encrypt stored TSIG keys and authenticators again while both keys are set.
+First read about [managed devices](devices-maintenance.md#change-the-encryption-key).
 
 **Docker:** Follow [Change the encryption key](../guide/maintenance.md#change-the-encryption-key).
 In a SQLite cluster, do each step on all nodes before the next step. Reseal the TSIG keys on the primary.
@@ -165,7 +166,7 @@ In a SQLite cluster, do each step on all nodes before the next step. Reseal the 
      --from-literal=key="$(openssl rand -base64 32)" --dry-run=client -o yaml | kubectl apply -f -
    ```
 
-3. Set `auth.encryptionKeyPreviousSecret: kudurru-encryption-key-previous` in your values and run `helm upgrade`. The pods restart.
+3. Set `auth.encryptionKeyPreviousSecret: kudurru-encryption-key-previous` in your values and run `helm upgrade` with your current chart version. The pods restart.
 4. Run `kudurru tsigkeys list`. For each key with the source `store`, use its UID and resource version:
 
    ```sh

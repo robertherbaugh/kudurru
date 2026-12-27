@@ -97,4 +97,14 @@ type Options struct {
 	// suppress ineligible source claims and overlay granted private MAC members;
 	// it must never acquire resources, perform I/O or confer write authority.
 	PrepareIntegrations func(context.Context, *replication.Image, *primaryruntime.PreparedImage, time.Time) (*InventoryOwner, []*public.ClientGroup, error)
+	// DevicePins returns the pins of this server's devices CA, the present one
+	// first (devicetls.Certificates.Pins), for the seed of the device config tags
+	// (policy.DeviceSet.Seed). The rest of the seed comes from the candidate: its
+	// settings, and as instance devices.instance or, when that is empty, the
+	// cluster ID of the image. All nodes derive the same pins from the encryption
+	// key, whether or not they run a devices listener or use a certificate of their
+	// own, so that the tags are equal everywhere. The function must be cheap, safe
+	// for concurrent use and must not block. nil gives a seed without pins, for
+	// tests and tools that serve no device.
+	DevicePins func() []string
 }

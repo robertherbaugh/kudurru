@@ -185,6 +185,58 @@ CAUTION: Remove the address from MetalLB or kube-vip before you give it to keepa
 Set `service.dot.enabled`, `service.doh.enabled`, `service.doq.enabled` or `service.doh3.enabled`.
 Put the certificate in a TLS Secret, and name it in `tls.secretName`. With the edge, use `edge.tlsSecretName`.
 
+### Managed devices
+
+Laptops with the [agent](device-agent.md) use TCP port 8443 of the kudurru pods, from every network.
+Set `dns.devices.enabled`, and the addresses in `config.settings.devices` ([example](devices.md#kubernetes)).
+
+- The DNS Service gets the port. With a separate edge, the chart creates the Service `<release>-devices`, because these queries do not go through dnsdist. `dns.devices.service` sets its type and annotations.
+- Keep `dns.devices.service.externalTrafficPolicy: Local`. kudurru counts wrong credentials for each address.
+- With `hostNetwork.enabled`, the port must be free on each node. Network controllers often use 8443. `dns.devices.port` changes it.
+- To build the cluster again with the same laptops, first set `config.settings.devices.instance` and [back up the Secrets of the devices](devices-maintenance.md#back-up-and-restore).
+
+<a id="laptops-through-the-edge"></a>
+
+**Through the edge.** dnsdist can carry the DNS of the laptops on port 443. Read [how this works](client-identity.md#managed-devices-through-the-dnsdist-edge) first.
+The agent then needs a second host name for its API, which `agentIngress` creates:
+
+```yaml
+edge:
+  enabled: true
+  devices: allow
+  tlsSecretName: dns-tls
+service:
+  doh:
+    enabled: true
+agentIngress:
+  enabled: true
+  className: nginx
+  host: agent.example.com
+  tls: [{secretName: agent-tls, hosts: [agent.example.com]}]
+config:
+  node:
+    listeners:
+      api:
+        trustedProxies: [10.244.0.0/16]
+  settings:
+    devices:
+      enabled: true
+      endpoints:
+        - id: away
+          dns: https://dns.example.com/dns-query
+          api: https://agent.example.com
+          scope: public
+          trust: webpki
+```
+
+- `agentIngress` sends only `/kudurru-agent/v1/` to kudurru. It can be public when the dashboard is not. Use a different host than in `ingress.host`.
+- `trustedProxies` is the network of the Ingress controller. Without it, all laptops share one limit for wrong credentials.
+- With `networkPolicy.apiFrom`, also add the Ingress controller there.
+- For laptops on the Internet, set the permitted networks of the edge with `edge.extraArgs: ["--acl=<networks>"]`.
+- `edge.devices` does not work with `edge.mode=sidecar`.
+
+NOTE: The project did not yet test these values with a laptop on a real cluster. Test them before you depend on them.
+
 ### Dashboard address
 
 `ingress.enabled` and `ingress.host` create an Ingress. For Traefik, `ingress.kind: IngressRoute` creates a route:
@@ -227,6 +279,7 @@ A user can then take the name and the roles of a different person. Give roles to
 ### Network policy
 
 `networkPolicy.enabled` limits the incoming traffic. Set `networkPolicy.apiFrom` and `networkPolicy.metricsFrom`, because an empty list lets everyone in.
+The ports for managed devices and for the block page are open to everyone.
 The chart does not limit outgoing traffic. If your cluster does, open the [outgoing ports](ports-and-secrets.md#ports).
 
 ### External zones (`externalZones.enabled`)

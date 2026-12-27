@@ -246,6 +246,9 @@ func (s *Server) writeObject(ctx context.Context, req writeRequest) (result writ
 	if existing != nil && !force && store.ManagedBy(existing) == manager && sameContent(existing, obj, manager) {
 		return writeResult{obj: existing, result: ResultUnchanged, key: key}, nil
 	}
+	if err := checkTrustedNetworks(s.config(), obj); err != nil {
+		return writeResult{}, err
+	}
 	if existing == nil && k.kind == "Policy" {
 		// A new Policy needs the license's room for it: without a valid key
 		// only the default policy of the default namespace, and only while no

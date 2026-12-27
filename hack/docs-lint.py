@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGES = [ROOT / "docs", ROOT / "docs-site" / "content"]
 # Not published: only their links are checked.
 LINKS_ONLY = [ROOT, ROOT / "dev-docs"]
-GENERATED = [ROOT / "docs-site/content/reference" / n for n in ("crds", "cli.md", "configuration.md", "api/endpoints.md")]
+GENERATED = [ROOT / "docs-site/content/reference" / n for n in ("crds", "cli.md", "agent-cli.md", "configuration.md", "api/endpoints.md")]
 
 PROCEDURE_LIMIT = 20  # words in a sentence of a numbered step
 OTHER_LIMIT = 25  # words in any other sentence

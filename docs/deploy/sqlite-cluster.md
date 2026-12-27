@@ -136,11 +136,13 @@ kudurru --context node-b cluster promotion
 ## 4. Changes through a follower
 
 Send changes to the primary when you can. A follower sends the usual changes to the primary and gives you its answer.
-Some changes work only on the primary, for example users, role bindings and TSIG keys. A follower refuses them with `primary_required`.
+Some changes work only on the primary, for example users, role bindings, TSIG keys and managed devices. A follower refuses them with `primary_required`.
 See [what a follower does with a change](sqlite-join.md#what-a-follower-forwards-runs-itself-and-refuses).
 
 The follower shows the change after its next copy, some seconds later.
 Send a file with many objects, and each `kudurru restore`, to the primary. A request through a follower stops after 30 seconds.
+
+Laptops with the agent can use every member. See [Managed devices on a SQLite cluster](devices.md#sqlite-cluster).
 
 ## 5. Promote a follower
 

@@ -360,6 +360,11 @@ func sharedCacheBypass(owners *semanticOwners) string {
 		return "async-ptr"
 	case cfg.DHCP.Enabled || len(cfg.DHCP.Scopes) != 0:
 		return "dhcp-runtime"
+	case owners.policy.HasDevices():
+		// The edge also skips its cache for a query with a device credential
+		// (dev-docs/device-agent.md 6.6). This holds for an edge that was
+		// rendered before the first device existed.
+		return "device-scope"
 	case !owners.policy.ClientIndependent():
 		return "client-scope"
 	case !owners.objects.Objects.Lists().ClientIndependent():

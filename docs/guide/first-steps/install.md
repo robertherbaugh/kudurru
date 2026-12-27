@@ -48,7 +48,7 @@ If the output shows `systemd-resolved`, turn off its listener:
 2. Start the container:
 
    ```sh
-   docker run -d --name kudurru --restart unless-stopped \
+   docker run -d --name kudurru --hostname dns1 --restart unless-stopped \
      -p 53:53/udp -p 53:53/tcp -p 8080:8080 \
      -v kudurru-data:/var/lib/kudurru \
      -v "$PWD/secrets:/run/secrets:ro" \
@@ -62,6 +62,9 @@ If the output shows `systemd-resolved`, turn off its listener:
 CAUTION: Do not lose or replace the encryption key. Without it, kudurru cannot read its stored secrets.
 
 The volume `kudurru-data` keeps the configuration and the logs when you replace the container.
+`dns1` is the name of the node. You can use a different name.
+
+NOTE: To [filter a laptop away from home](../devices/README.md) too, you open one more port later.
 
 ## Check the result
 

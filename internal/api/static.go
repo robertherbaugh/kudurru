@@ -15,11 +15,18 @@ func staticObjectMutation(op huma.Operation, p perm) bool {
 		return false
 	}
 	switch op.OperationID {
-	case "changePassword", "beginTOTP", "confirmTOTP", "disableTOTP", "createToken", "deleteToken":
+	case "changePassword", "beginTOTP", "confirmTOTP", "disableTOTP", "createToken", "deleteToken",
+		"removeOwnDevice", "activateDevice":
 		return true
+	case "checkDeviceSetup", "lookupDeviceActivation":
+		// These change nothing (dev-docs/device-agent.md 8.1).
+		return false
+	case "putLicense":
+		// It answers 501 with a hint of its own (licenseFileMW).
+		return false
 	}
 	switch p.verb {
-	case "write", "delete", "decide", "import", "sync", "act", "release", "join", "promote", "drain":
+	case "write", "delete", "decide", "import", "sync", "act", "release", "join", "promote", "drain", "enroll", "approve":
 		return true
 	}
 	return false

@@ -48,6 +48,12 @@ the host) with an email address below and the password
 
 Mail the server sends lands in Mailpit: http://localhost:8025.
 
+Free personal keys are signed at once, up to 50 new ones a day (UTC). To try
+a request that waits for an approval, sign in as the superadmin and press
+"Change" under "Approval" on the System page: lower "New keys a day" (0 makes
+every new key wait) or turn "Approve automatically" off. The database keeps
+the change. The e2e suite sets the number itself and leaves it so.
+
 ## A server on the host
 
 `make license-server-dev` (from the repository root) starts Postgres, Dex

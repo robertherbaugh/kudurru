@@ -5,7 +5,8 @@ a client ID. This page explains what each matcher needs, and how to set up clien
 
 ## Where each identity comes from
 
-kudurru tries the matchers in this order and stops at the first match:
+A [managed device](devices.md) comes first. Its credential identifies it on every network, and it gets only the group in its record.
+For all other clients, kudurru tries the matchers in this order and stops at the first match:
 
 | Order | Matcher | Needs |
 |---|---|---|
@@ -119,6 +120,45 @@ edge:
 - Restart the edge after a change.
 - With `clientIDs`, the edge answers HTTP 404 for incorrect paths below `/dns-query`.
 - The edge does not cache answers to queries with an ID.
+
+## Managed devices through the dnsdist edge
+
+A dnsdist edge can carry the DNS of laptops with the agent. [Behind the dnsdist edge](devices.md#behind-the-dnsdist-edge) explains when, and the values of `edge.devices`.
+The edge passes the credential to kudurru, and kudurru checks it. On Kubernetes, use the [Helm values](helm.md#laptops-through-the-edge).
+
+1. Set the mode in the configuration of the edge. The certificate must be one that laptops trust:
+
+   ```yaml
+   edge:
+     devices: allow
+     proxyProtocolSecretFile: /run/secrets/proxy_secret
+     tlsDir: /run/secrets/edge-tls
+   ```
+
+2. Restart the edge. It reads the mode only at its start.
+3. Set up a proxy with a second host name for the API of the agent.
+   It sends only the path `/kudurru-agent/v1/` to port 8080 of kudurru. List the proxy in `listeners.api.trustedProxies`.
+4. Add both names to the settings of kudurru:
+
+   ```yaml
+   devices:
+     endpoints:
+       - id: edge
+         dns: https://dns.example.com/dns-query
+         api: https://agent.example.com
+         scope: public
+         trust: webpki
+   ```
+
+CAUTION: `edge.acl` permits only private networks by default. If you add public networks for laptops, they apply to all protocols of the edge.
+Do not forward port 53, and list your own networks in [`control.allowedNetworks`](dns-controls.md).
+
+- Dynamic blocks count for each address. One laptop can cause a block for all laptops behind the same router.
+- With `allow` and `only`, the edge answers HTTP 403 for a credential with an incorrect form. It answers 404 for all paths other than `/dns-query` and one name below it.
+- The edge does not cache answers for managed devices.
+- The credential goes from the edge to kudurru without encryption. Keep both on one host or in a network that you trust.
+
+NOTE: The project tested this with dnsdist 2.1.4 and the agent in test networks, not with a public name and certificate.
 
 ## Limits
 

@@ -10,9 +10,11 @@ import (
 	"slices"
 	"time"
 
+	devicev1 "github.com/robertherbaugh/kudurru/api/devicekinds/v1alpha1"
 	internal "github.com/robertherbaugh/kudurru/api/internalkinds/v1alpha1"
 	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/config"
+	"github.com/robertherbaugh/kudurru/internal/deviceproto"
 	"github.com/robertherbaugh/kudurru/internal/listdata/catalogue"
 	"github.com/robertherbaugh/kudurru/internal/listfetcher"
 	"github.com/robertherbaugh/kudurru/internal/policy"
@@ -64,6 +66,9 @@ type semanticOwners struct {
 	transferCurrent func() bool
 
 	unblockRequests []*public.UnblockRequest
+	// devices are the managed devices and their tokens, with what else the devices API
+	// reads (DeviceObjects).
+	devices DeviceObjects
 }
 
 func (s *semanticOwners) release() {
@@ -146,6 +151,8 @@ func prepareSemantic(ctx context.Context, candidate serving.Candidate, opts Opti
 	var objects []store.Object
 	var lists []*public.BlockList
 	var policyGroups []*public.ClientGroup
+	var devices []*devicev1.Device
+	var deviceTokens []*devicev1.DeviceToken
 	for _, raw := range candidate.Image.Payload.Objects {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -162,6 +169,12 @@ func prepareSemantic(ctx context.Context, candidate serving.Candidate, opts Opti
 		}
 		if group, ok := object.(*public.ClientGroup); ok {
 			policyGroups = append(policyGroups, group)
+		}
+		if device, ok := object.(*devicev1.Device); ok {
+			devices = append(devices, device)
+		}
+		if token, ok := object.(*devicev1.DeviceToken); ok {
+			deviceTokens = append(deviceTokens, token)
 		}
 		if group, ok := object.(*public.ClientGroup); ok && groups != nil {
 			for _, replacement := range groups {
@@ -188,7 +201,8 @@ func prepareSemantic(ctx context.Context, candidate serving.Candidate, opts Opti
 		return nil, err
 	}
 	set := owners.objects.Objects
-	owners.policy = policy.Build(policy.Input{ClientGroups: policyGroups, MACGrants: overlay.grants, Policies: set.Policies(), BlockLists: set.BlockLists(), Lists: compiled.Snapshot, Generation: candidate.Image.Revision}, policy.Options{DefaultNamespace: opts.Namespace, Services: deps.Catalog.Catalogue, Inventory: true})
+	owners.devices = DeviceObjects{Config: owners.config, ClusterID: candidate.Image.Term.ClusterID, Devices: devices, Tokens: deviceTokens, Groups: policyGroups}
+	owners.policy = policy.Build(policy.Input{ClientGroups: policyGroups, Devices: deviceSet(owners.config, candidate.Image.Term.ClusterID, opts.DevicePins, devices), MACGrants: overlay.grants, Policies: set.Policies(), BlockLists: set.BlockLists(), Lists: compiled.Snapshot, Generation: candidate.Image.Revision}, policy.Options{DefaultNamespace: opts.Namespace, Services: deps.Catalog.Catalogue, Inventory: true})
 	// A complete publication owns its recursive resolver as well as its routes.
 	// Reusing the legacy mutable resolver would ignore captured recursion settings
 	// and let a reload change an older request's trust and root-hint configuration.
@@ -269,6 +283,20 @@ func prepareSemantic(ctx context.Context, candidate serving.Candidate, opts Opti
 		return nil, err
 	}
 	return owners, ctx.Err()
+}
+
+// deviceSet joins the devices of one image with the settings of the same image, so
+// that a new credential, its group and its config tag are published together
+// (dev-docs/device-agent.md 6.2, 5.9.3).
+func deviceSet(cfg *config.Config, clusterID string, pins func() []string, devices []*devicev1.Device) policy.DeviceSet {
+	in := deviceproto.SeedInput{Instance: cfg.Devices.Instance, Endpoints: cfg.DeviceEndpoints(), Logging: cfg.DeviceLogging()}
+	if in.Instance == "" {
+		in.Instance = clusterID
+	}
+	if pins != nil {
+		in.Pins = pins()
+	}
+	return policy.DeviceSet{Enabled: cfg.Devices.Enabled, Seed: deviceproto.Seed(in), RecordAddress: cfg.Devices.RecordAddress, Devices: devices}
 }
 
 func componentIdentity(base replication.Generation, dependency, owner string) string {

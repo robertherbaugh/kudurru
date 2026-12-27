@@ -17,6 +17,9 @@ coverage.*
 /dashboard/e2e/.auth/
 /dashboard/playwright-report/
 /dashboard/test-results/
+# icon, version and manifest of the agent's Windows programs (hack/agent-winres);
+# a release writes them into the tree, and goreleaser refuses a changed one
+/ee/agent/cmd/*/rsrc_windows_*.syso
 
 # local state
 /.context/

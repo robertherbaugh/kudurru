@@ -53,6 +53,15 @@
         - {page: /guide/dashboard/clients, label: Clients}
         - {page: /guide/dashboard/policies, label: Policies}
         - {page: /deploy/client-identity, label: Client identity}
+    - title: Laptops with the agent
+      text: Filter a laptop on every network, at home and away.
+      pages:
+        - {page: /guide/devices, label: Add a laptop}
+        - {page: /guide/dashboard/devices, label: Devices}
+        - {page: /deploy/devices, label: Turn on devices}
+        - {page: /deploy/devices-fleet, label: Many laptops}
+        - {page: /deploy/devices-maintenance, label: Maintain devices}
+        - {page: /deploy/device-agent, label: The agent}
     - title: Zones and records
       text: Give devices local names and publish your own zones.
       pages:
@@ -166,6 +175,7 @@
       pages:
         - {page: /guide/command-line, label: Use the command line}
         - {page: /reference/cli, label: CLI commands}
+        - {page: /reference/agent-cli, label: Agent commands}
         - {page: /reference/configuration, label: Settings}
         - {page: /reference/crds, label: Kubernetes objects}
         - {page: /reference/api, label: REST API}
@@ -183,6 +193,7 @@
         - {page: /architecture/deployment, label: Deployment shapes}
         - {page: /architecture/access, label: Access}
         - {page: /architecture/observability, label: Observability}
+        - {page: /architecture/devices, label: Devices}
         - {page: /architecture/dhcp, label: DHCP}
         - {page: /architecture/integrations, label: Integrations}
         - {page: /architecture/licensing, label: License keys}

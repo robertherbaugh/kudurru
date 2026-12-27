@@ -652,6 +652,296 @@ Show an object's spec, status conditions and diagnoses.
 kudurru describe <kind> <name>
 ```
 
+## kudurru devices
+
+Enroll and manage managed devices: laptops with the kudurru agent, and phones and computers with a DNS over HTTPS profile, which use this server from any network.
+
+A device is named by its ID or by its name. Every command except "devices provision" uses the API and needs the devices permissions (devices.read, devices.write, devices.enroll, devices.approve, devices.delete).
+
+An enrollment link and a profile hold a secret. They are printed once, or written to a new file that only you can read; the server keeps nothing but a digest.
+
+### kudurru devices add
+
+Create a link that enrolls a laptop, and print the commands to run there.
+
+The link is a secret until it is used up or expires. --device makes a link for a device that exists: it keeps its name, group and history and uses no further seat of the license.
+
+```text
+kudurru devices add [flags]
+```
+
+Examples:
+
+```sh
+kudurru devices add --group default/laptops
+kudurru devices add --uses 50 --expires 168h --approval --description "New laptops"
+kudurru devices add --device k3m9x2p7q4wz
+```
+
+Flags:
+
+```text
+      --approval[=true|false]               an administrator approves each device before it
+                                            gets answers
+      --description string                  what the link is for
+      --device string                       enroll this existing device again (ID or name)
+      --expires string                      how long the link works, or never (needs --uses)
+                                            (default "1h")
+      --group string                        client group (namespace/name) of the devices
+                                            (default devices.defaultGroup)
+      --owner string                        user name or free text; a user sees the devices
+                                            with that name
+      --replace-same-machine[=true|false]   remove the old record of a machine that enrolls
+                                            again (default: on for a link of one use)
+      --uses int                            how many devices may use the link; 0: no limit
+                                            (default 1)
+```
+
+### kudurru devices approve
+
+Approve pending devices.
+
+```text
+kudurru devices approve ID... [flags]
+```
+
+Flags:
+
+```text
+      --group string   client group (namespace/name) instead of the one of the token
+      --name string    another name for the device
+      --owner string   another owner
+```
+
+### kudurru devices disable
+
+Disable devices: they get no answers and keep their record.
+
+```text
+kudurru devices disable ID...
+```
+
+### kudurru devices enable
+
+Enable disabled devices.
+
+```text
+kudurru devices enable ID...
+```
+
+### kudurru devices get
+
+Show one device.
+
+```text
+kudurru devices get ID
+```
+
+### kudurru devices list
+
+List devices with their status.
+
+```text
+kudurru devices list [flags]
+```
+
+Aliases: `ls`.
+
+Flags:
+
+```text
+      --group string   only devices of this client group (namespace/name)
+      --query string   only devices whose ID, name or owner contains this text
+      --state string   only active, pending or disabled devices
+```
+
+### kudurru devices move
+
+Move devices to another client group.
+
+```text
+kudurru devices move ID... [flags]
+```
+
+Flags:
+
+```text
+      --group string   required: the client group (namespace/name)
+```
+
+### kudurru devices profile
+
+Set up phones and computers without the agent.
+
+#### kudurru devices profile create
+
+Create a device that uses the DNS over HTTPS client of its system. For Apple devices the output is a configuration profile (.mobileconfig); for Windows it is the address and the instructions. Both hold the credential of the device and are shown only once. The endpoint must have a certificate that the system trusts (trust: webpki).
+
+```text
+kudurru devices profile create [flags]
+```
+
+Examples:
+
+```sh
+kudurru devices profile create --name "Phone of Anna" --platform apple --endpoint away -o anna.mobileconfig
+```
+
+Flags:
+
+```text
+      --endpoint string   required: ID of a devices.endpoints entry
+      --group string      client group (namespace/name) (default devices.defaultGroup)
+      --name string       required: display name of the device
+  -o, --output string     write a new file with mode 0600 instead of the standard output
+      --owner string      user name or free text
+      --platform string   required: apple or windows
+```
+
+### kudurru devices provision
+
+Make a device for the nodes of a static cluster, which take no enrollment. The command talks to no server. It writes a Device document with the digest of a new credential for the objects.d directory of every node, and prints a link that holds the credential itself.
+
+--instance is devices.instance of the nodes, and the --endpoint addresses are those of their devices.endpoints. The encryption key file is read only to compute the pin by which the agent recognizes the nodes; the key goes nowhere else.
+
+```text
+kudurru devices provision [flags]
+```
+
+Examples:
+
+```sh
+kudurru devices provision --offline --name anna-laptop --group default/laptops \
+  --instance 6f1d2c3a-8b4e-4f7a-9c21-5de0a7b3c914 --endpoint https://192.168.1.10:8443 \
+  --encryption-key-file /etc/kudurru/encryption.key -o anna-laptop.yaml
+```
+
+Flags:
+
+```text
+      --display-name string          name for people
+      --encryption-key-file string   file with the encryption key of the nodes, to compute the pin
+      --endpoint stringArray         required: https address of a node (repeatable, in the
+                                     order to try)
+      --group string                 required: client group (namespace/name)
+      --instance string              required: devices.instance of the nodes
+      --name string                  required: unique name of lower-case letters, digits and
+                                     hyphens
+      --offline[=true|false]         required: acknowledge that no server is asked
+  -o, --output string                required: new file for the Device document (mode 0600)
+      --owner string                 user name or free text
+      --platform string              macos, windows, linux or other (default "other")
+      --previous-key-file string     file with the previous encryption key while the nodes
+                                     change it
+      --scope string                 lan or public: from where the addresses are reached
+                                     (default lan for a private IP address, else public)
+      --trust string                 how the agent recognizes the addresses: auto or pin (the
+                                     key), webpki (a public certificate) (default "auto")
+```
+
+### kudurru devices removal-code
+
+Show the code that lets somebody at the device stop or remove a protected agent.
+
+```text
+kudurru devices removal-code ID
+```
+
+### kudurru devices revoke
+
+Delete devices; their credentials stop working on every node.
+
+```text
+kudurru devices revoke ID...
+```
+
+### kudurru devices setup
+
+Show how devices reach this server. --enable turns managed devices on and saves the address of --endpoint; without one the saved addresses stay. --check lets the server call each saved address as a device would.
+
+--endpoint is the address in your own network, for example https://192.168.1.10:8443, and --public-endpoint the one for devices that are away. The path /dns-query is added when it is missing. Other kinds of endpoints are set with kudurru settings set devices.endpoints=...
+
+```text
+kudurru devices setup [flags]
+```
+
+Examples:
+
+```sh
+kudurru devices setup
+kudurru devices setup --enable --endpoint https://192.168.1.10:8443 --check
+```
+
+Flags:
+
+```text
+      --check[=true|false]       let the server call each saved address
+      --enable[=true|false]      turn managed devices on
+      --endpoint string          https address of this server in your network (with --enable)
+      --public-endpoint string   https address of this server from the internet (with --enable)
+```
+
+### kudurru devices tokens
+
+Manage enrollment links.
+
+#### kudurru devices tokens create
+
+Create an enrollment link (the same as devices add).
+
+The link is a secret until it is used up or expires. --device makes a link for a device that exists: it keeps its name, group and history and uses no further seat of the license.
+
+```text
+kudurru devices tokens create [flags]
+```
+
+Examples:
+
+```sh
+kudurru devices add --group default/laptops
+kudurru devices add --uses 50 --expires 168h --approval --description "New laptops"
+kudurru devices add --device k3m9x2p7q4wz
+```
+
+Flags:
+
+```text
+      --approval[=true|false]               an administrator approves each device before it
+                                            gets answers
+      --description string                  what the link is for
+      --device string                       enroll this existing device again (ID or name)
+      --expires string                      how long the link works, or never (needs --uses)
+                                            (default "1h")
+      --group string                        client group (namespace/name) of the devices
+                                            (default devices.defaultGroup)
+      --owner string                        user name or free text; a user sees the devices
+                                            with that name
+      --replace-same-machine[=true|false]   remove the old record of a machine that enrolls
+                                            again (default: on for a link of one use)
+      --uses int                            how many devices may use the link; 0: no limit
+                                            (default 1)
+```
+
+#### kudurru devices tokens delete
+
+Delete enrollment links; devices that used them stay.
+
+```text
+kudurru devices tokens delete ID...
+```
+
+Aliases: `rm`.
+
+#### kudurru devices tokens list
+
+List enrollment links without their secrets.
+
+```text
+kudurru devices tokens list
+```
+
+Aliases: `ls`.
+
 ## kudurru doctor
 
 Check the local configuration and environment, then the API server:
@@ -776,6 +1066,11 @@ Flags:
                                             0xE1; needs --proxy-protocol-secret-file
       --console string                      dnsdist console address (loopback only) (default
                                             "127.0.0.1:5199")
+      --devices string                      DoH/DoH3 queries with a managed device's
+                                            credential: off, allow (forward it to kudurru in
+                                            PROXYv2 TLV 0xE2) or only (also refuse queries
+                                            without one); needs --proxy-protocol-secret-file
+                                            (default "off")
       --dnstap-identity string              dnstap identity of the edge's messages; default
                                             the server id. List it in unforwardedIdentities of
                                             the kudurru listener
@@ -880,6 +1175,11 @@ Flags:
                                              "127.0.0.1:5199")
       --debounce duration                    delay before re-rendering after membership or
                                              certificate changes (default 5s)
+      --devices string                       DoH/DoH3 queries with a managed device's
+                                             credential: off, allow (forward it to kudurru in
+                                             PROXYv2 TLV 0xE2) or only (also refuse queries
+                                             without one); needs --proxy-protocol-secret-file
+                                             (default "off")
       --dnsdist-bin string                   dnsdist executable (default "dnsdist")
       --dnsdist-user string                  uid[:gid] dnsdist switches to after binding its
                                              sockets and creating the eBPF maps (dnsdist
@@ -1966,13 +2266,13 @@ Flags:
 
 ## kudurru license
 
-kudurru is source-available under the Kudurru Community License (LICENSE). Running it for eligible personal or nonprofit use is free; business and government production needs an agreement. Enterprise materials have their own notice; commercial features depend on the Order Form. A key unlocks more than one node, more than one policy and the features under ee/ (OIDC single sign-on, the dnsdist and keepalived edge, the integrations). A free personal key covers 3 nodes. See https://kudurru.io/license.
+kudurru is source-available under the Kudurru Community License (LICENSE). Running it for eligible personal or nonprofit use is free; business and government production needs an agreement. Enterprise materials have their own notice; commercial features depend on the Order Form. A key unlocks more than one node, more than one policy and the features under ee/ (OIDC single sign-on, the dnsdist and keepalived edge, the integrations, enrolling managed devices). A free personal key covers 3 nodes and 100 managed devices. See https://kudurru.io/license.
 
 The key is read from --license-key, KUDURRU\_LICENSE\_KEY, the file KUDURRU\_LICENSE\_KEY\_FILE names, or &lt;node.dataDir&gt;/license.key, in that order. Licensing never affects DNS answering: without a key the node serves DNS as usual and only the node limit, the policy limit and the licensed features apply.
 
 ### kudurru license status
 
-Show the license this node would run with.
+Show the license that a node on this computer would run with.
 
 ```text
 kudurru license status [flags]
@@ -2157,7 +2457,8 @@ kudurru logs -f --status blocked_list
 Flags:
 
 ```text
-      --client string             client IP, CIDR or name (* wildcards)
+      --client string             client IP, CIDR or name (* wildcards), or device:NAME for a
+                                  managed device
       --domain string             domain, exact or with * wildcards
   -f, --follow[=true|false]       stream new queries (SSE) after the last page
       --limit int                 number of past queries to show (0 with --follow: only new
@@ -2185,7 +2486,7 @@ Aliases: `node`.
 
 ## kudurru query
 
-Resolve a name through the server's own pipeline (POST /api/v1/dns/query) and print the answer the way dig does, plus kudurru's verdict: status, upstream, and the list and rule when a query was blocked. --client evaluates the policy of another client address.
+Resolve a name through the server's own pipeline (POST /api/v1/dns/query) and print the answer the way dig does, plus kudurru's verdict: status, upstream, and the list and rule when a query was blocked. --client evaluates the policy of another client address, --device the one of a managed device.
 
 ```text
 kudurru query <name> [type] [flags]
@@ -2196,12 +2497,14 @@ Examples:
 ```sh
 kudurru query example.com
 kudurru query ads.example.net AAAA --client 192.168.1.23
+kudurru query ads.example.net --device anna-laptop
 ```
 
 Flags:
 
 ```text
       --client string   evaluate policy as this client IP
+      --device string   ask as this managed device (ID or name)
 ```
 
 ## kudurru records

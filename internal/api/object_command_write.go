@@ -100,6 +100,9 @@ func (s *Server) writeCommand(ctx context.Context, tx *sqlite.CommandTx, authori
 	if err != nil {
 		return err
 	}
+	if err := s.commandTrustedNetworks(ctx, tx, prepared); err != nil {
+		return err
+	}
 	if existing == nil && req.kind.kind == "Policy" {
 		if err := s.commandPolicyLimit(ctx, tx, key); err != nil {
 			return err

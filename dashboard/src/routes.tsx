@@ -11,6 +11,7 @@ import {
   Globe,
   History,
   KeyRound,
+  Laptop,
   ListChecks,
   Monitor,
   MonitorSmartphone,
@@ -65,6 +66,9 @@ const Allowlist = lazy(() => import('./pages/AllowlistPage'));
 const Denylist = lazy(() => import('./pages/DenylistPage'));
 const Groups = lazy(() => import('./pages/GroupsPage'));
 const Clients = lazy(() => import('./pages/ClientsPage'));
+const Devices = lazy(() => import('./pages/DevicesPage'));
+const DeviceDetail = lazy(() => import('./pages/DeviceDetailPage'));
+const DeviceActivate = lazy(() => import('./pages/DeviceActivatePage'));
 const Policies = lazy(() => import('./pages/PoliciesPage'));
 const PolicyDetail = lazy(() => import('./pages/PolicyDetailPage'));
 const GroupDetail = lazy(() => import('./pages/GroupDetailPage'));
@@ -106,6 +110,9 @@ export const ROUTES: RouteDef[] = [
   { path: '/clients', navKey: 'clients', label: 'Clients', section: 'Filtering', icon: Monitor, page: Clients, scoped: true },
   { path: '/inventory', navKey: 'inventory', label: 'Inventory', section: 'Filtering', icon: Boxes, page: Inventory },
   { path: '/clients/:key', navKey: 'clients', label: 'Client', section: 'Filtering', icon: Monitor, page: ClientDetail, scoped: true, hidden: true },
+  { path: '/devices', navKey: 'devices', label: 'Devices', section: 'Filtering', icon: Laptop, page: Devices },
+  { path: '/devices/activate', navKey: 'devices', label: 'Add this computer', section: 'Filtering', icon: Laptop, page: DeviceActivate, hidden: true },
+  { path: '/devices/:id', navKey: 'devices', label: 'Device', section: 'Filtering', icon: Laptop, page: DeviceDetail, hidden: true },
   { path: '/policies', navKey: 'policies', label: 'Policies', section: 'Filtering', icon: Scale, page: Policies },
   { path: '/policies/new', navKey: 'policies', label: 'New policy', section: 'Filtering', icon: Scale, page: newRedirect('/policies'), hidden: true },
   { path: '/policies/:ns/:name', navKey: 'policies', label: 'Policy', section: 'Filtering', icon: Scale, page: PolicyDetail, hidden: true },

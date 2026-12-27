@@ -16,7 +16,7 @@
 //   KUDURRU_GUIDE_GROUPS      comma-separated groups to run (sign in, monitor, lists, domains, groups,
 //                             clients, policies, requests, block page, zones, upstreams, system, access,
 //                             appearance, viewer, dhcp, dhcp-running,
-//                             dhcp-kubernetes, dhcp-kubernetes-running, page-tour)
+//                             dhcp-kubernetes, dhcp-kubernetes-running, page-tour, devices)
 //   KUDURRU_GUIDE_OUT         screenshot output directory (default ../docs/guide/images)
 //
 // Screenshots are PNG files in docs/guide/images/, 1280 pixels wide.

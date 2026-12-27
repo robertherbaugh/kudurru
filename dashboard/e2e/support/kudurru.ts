@@ -27,6 +27,8 @@ export const BLOCKLIST = { name: 'e2e-ads', blocked: 'ads.example.net', alsoBloc
 export const ADMIN_USER = 'admin';
 /** The signed key of the e2e node: all features, 10 nodes, no expiry in sight. */
 export const E2E_LICENSE_KEY = path.join(REPO_DIR, 'internal', 'license', 'testdata', 'e2e-license.key');
+/** The same license with 5 managed devices (the key above names no number, so it includes none). */
+export const E2E_DEVICES_LICENSE_KEY = path.join(REPO_DIR, 'internal', 'license', 'testdata', 'e2e-devices.key');
 
 const OBJECTS = `apiVersion: kudurru.io/v1alpha1
 kind: DNSZone
@@ -124,6 +126,8 @@ export interface Server {
   adminPassword: string;
   /** The internal (member) listener, host:port. */
   internal: string;
+  /** Where the listener for managed devices answers once devices.enabled is on, host:port. */
+  devices: string;
   /** The environment of the process (encryption and license key files), for offline commands. */
   env: Record<string, string>;
   log: () => string;
@@ -179,7 +183,7 @@ async function startServerOnce(bin: string, opts: ServerOptions): Promise<Server
   }
 
   const addr = async () => `127.0.0.1:${await freePort()}`;
-  const ports = { dns: await addr(), api: await addr(), ops: await addr(), metrics: await addr(), internal: await addr(), blockPage: await addr() };
+  const ports = { dns: await addr(), api: await addr(), ops: await addr(), metrics: await addr(), internal: await addr(), blockPage: await addr(), devices: await freePort() };
   // JSON is YAML: no YAML dependency needed for the configuration.
   const config = {
     node: { name: node, dataDir },
@@ -191,6 +195,9 @@ async function startServerOnce(bin: string, opts: ServerOptions): Promise<Server
       ops: { address: ports.ops },
       metrics: { address: ports.metrics },
       internal: { address: ports.internal },
+      // All addresses: laptops use one of the network, never loopback. It
+      // starts only when a test turns managed devices on.
+      devices: { address: `0.0.0.0:${ports.devices}` },
       sockets: 1,
       // The block page listener (requests.spec.ts posts its form); the
       // block response stays zeroIP, so the other specs see 0.0.0.0.
@@ -301,7 +308,7 @@ async function startServerOnce(bin: string, opts: ServerOptions): Promise<Server
     await awaitReady();
   };
   return {
-    node, dir, url: `https://${ports.api}${opts.pathPrefix ?? ''}`, blockPage: `http://${ports.blockPage}`, dns: ports.dns, ops: ports.ops, internal: ports.internal,
+    node, dir, url: `https://${ports.api}${opts.pathPrefix ?? ''}`, blockPage: `http://${ports.blockPage}`, dns: ports.dns, ops: ports.ops, internal: ports.internal, devices: `127.0.0.1:${ports.devices}`,
     env: { ...env }, adminPassword, log: () => out, stop, restart,
   };
 }

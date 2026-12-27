@@ -194,6 +194,7 @@ var unresolvedRefusalSites = map[string]struct {
 	count  int
 	reason string
 }{
+	"devices.go DeviceError: status status":      {1, "a constructor for the implementation of Devices (ee/devices); its comment asks for a hint with every 501 and 503"},
 	"errors.go installHumaErrors: status status": {1, "huma's own errors (validation, negotiation, body limits); their keys come from statusKey and huma answers no 501 or 503 for a handler's refusal"},
 	"follower.go primaryRequired: hint hint":     {1, "an empty hint is replaced by the general one before newError"},
 }

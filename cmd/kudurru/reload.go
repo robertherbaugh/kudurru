@@ -52,6 +52,7 @@ type reloadTargets struct {
 	listFetcher  *listfetcher.Fetcher
 	listResolver *listfetcher.Resolver
 	qlOwner      *querylogRuntime
+	devices      *deviceRuntime
 	// overFile marks the first complete-serving pass, which applies the
 	// cluster settings object (Kudurru/default) over the cluster keys of
 	// kudurru.yaml the node started with. Its changes are not file edits
@@ -167,6 +168,9 @@ func applyReload(ctx context.Context, t reloadTargets, next *config.Config, chan
 		if err != nil {
 			log.Error("ratelimit settings not applied", "err", err)
 		}
+	}
+	if config.ChangedUnder(changed, "devices") && t.devices != nil {
+		t.devices.apply(next)
 	}
 	if config.ChangedUnder(changed, "querylog") && t.qlOwner != nil {
 		if err := t.qlOwner.reload(ctx, next.Querylog); err != nil {

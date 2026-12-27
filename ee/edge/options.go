@@ -57,6 +57,8 @@ type Options struct {
 	Dnstap *Dnstap
 	// ClientIDs propagates transport client IDs to the backends (D389).
 	ClientIDs ClientIDs
+	// Devices is the handling of device credentials (Topology.Devices).
+	Devices DeviceMode
 }
 
 // Build returns the Topology for o, the given backends and credentials.
@@ -106,6 +108,7 @@ func Build(o Options, backends []Backend, creds Credentials) (*Topology, error) 
 		EBPF:                o.EBPF,
 		ProxyProtocolSecret: o.ProxyProtocolSecret,
 		ClientIDs:           o.ClientIDs,
+		Devices:             o.Devices,
 	}
 	if o.Dnstap != nil {
 		d := *o.Dnstap

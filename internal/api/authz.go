@@ -36,6 +36,11 @@ type perm struct {
 	// authorizes each object at its own scope (zone-admin) or filters
 	// lists.
 	scopable bool
+	// anyScope routes admit a caller who holds resource.verb at any scope, not only
+	// at cluster scope. They act on what belongs to the caller, so where the grant
+	// applies does not matter; a zone-admin's binding is always scoped (D150 does
+	// the same for tokens.own).
+	anyScope bool
 	// public routes are served to anonymous callers; authenticated routes
 	// need a principal but no permission.
 	public        bool
@@ -114,6 +119,48 @@ func (s *Server) actorMW(next http.Handler) http.Handler {
 // authorize asks the authorizer; a nil authorizer denies.
 func (s *Server) authorize(ctx context.Context, p auth.Principal, resource, verb string, sc rbac.Scope, name string) (rbac.Decision, error) {
 	return s.authorizeGroup(ctx, p, resource, verb, sc, name, s.zoneGroup)
+}
+
+// authorizeAnyScope repeats a denied cluster-scope decision at the scope of each
+// grant that Options.Roles reports, and returns the first one that allows with its
+// scope. The reported grants only name the scopes to ask for; the authorizer decides
+// each one, so a revoked binding or a token's restriction still denies. Without one
+// that allows, the denial of the cluster scope stands.
+func (s *Server) authorizeAnyScope(ctx context.Context, p auth.Principal, resource, verb string, denied rbac.Decision) (rbac.Decision, rbac.Scope, error) {
+	var undecided error
+	for _, wire := range s.rolesOf(ctx, p) {
+		g, err := rbac.ParseGrant(wire)
+		if err != nil {
+			continue
+		}
+		sc := g.Normalized().Scope
+		if sc.Kind == rbac.ScopeCluster {
+			continue
+		}
+		dec, err := s.authorize(ctx, p, resource, verb, sc, "")
+		if err != nil {
+			undecided = err
+			continue
+		}
+		if dec.Allowed {
+			return dec, sc, nil
+		}
+	}
+	return denied, clusterScope, undecided
+}
+
+// rolesOf lists the grants of a principal, role or role@kind:name. A local user's
+// session carries no roles snapshot (only OIDC sessions freeze their grants, D48), so
+// the live grants are the answer for every principal; Options.Roles honors a snapshot
+// while its bindings still provide it.
+func (s *Server) rolesOf(ctx context.Context, p auth.Principal) []string {
+	if s.opts.Roles != nil {
+		return s.opts.Roles(ctx, p)
+	}
+	if sess, ok := auth.SessionFrom(ctx); ok {
+		return sess.RolesSnapshot
+	}
+	return nil
 }
 
 // zoneGroupResolver states the zone group of the zone named name: "" for a
@@ -384,6 +431,9 @@ func (s *Server) authorizeMW(p perm) func(huma.Context, func(huma.Context)) {
 			sc = p.scope(ctx)
 		}
 		dec, err := s.authorize(ctx.Context(), pr, resource, p.verb, sc, "")
+		if p.anyScope && err == nil && !dec.Allowed {
+			dec, sc, err = s.authorizeAnyScope(ctx.Context(), pr, resource, p.verb, dec)
+		}
 		// A delegated SAR may cross this held proof's original expiry.
 		if _, current := auth.PrincipalFrom(ctx.Context()); !current {
 			s.writeHumaError(ctx, errUnauthenticated())

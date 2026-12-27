@@ -1,13 +1,13 @@
 package dnsserver
 
 import (
-	"github.com/robertherbaugh/kudurru/internal/clientid"
-
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +15,8 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/robertherbaugh/kudurru/internal/clientid"
+	"github.com/robertherbaugh/kudurru/internal/config"
 	"github.com/robertherbaugh/kudurru/internal/dnsserver/proxyproto"
 	"github.com/robertherbaugh/kudurru/internal/dnsserver/tlsreload"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
@@ -105,6 +107,68 @@ type Spec struct {
 	KeyFile        string
 	ClientIDDomain string
 	ClientIDs      bool
+
+	// Devices says what a DoH or DoH3 listener does with the credentials of managed
+	// devices. The zero value is DevicesOff.
+	Devices DeviceMode
+	// Certificates replaces CertFile and KeyFile on a DoH or DoH3 listener: the
+	// certificate of each TLS handshake (internal/devicetls). It must be safe for
+	// concurrent use. nil: CertFile and KeyFile are required.
+	Certificates func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	// Fallback serves every HTTP request of a DoH or DoH3 listener whose path is
+	// neither Path nor below it: the agent API. It gets the path unchanged. nil
+	// answers 404, and so does everything below Path that is no DNS request, because
+	// it can hold a credential. Requests to the fallback are subject to the header
+	// and connection limits of the listener, not to MaxBodyBytes.
+	Fallback http.Handler
+}
+
+// DeviceMode says what a DNS over HTTPS listener does with device credentials
+// (dev-docs/device-agent.md 5.6): the Authorization header "Bearer kdd_..." and the
+// path component kdd-... below Spec.Path. A header wins over a path.
+//
+//	Presented           DevicesOff             DevicesAllow       DevicesOnly
+//	nothing             served                 served             HTTP 403, empty body
+//	malformed           header not looked at,  HTTP 403           HTTP 403
+//	                    path 404
+//	well-formed         header not looked at,  pipeline.Client.Device is set,
+//	                    path 404               the pipeline decides
+//
+// The checks run before the body is read. Malformed is also what
+// devicecred.FromLabel calls shaped but not ok. The credential goes into no error, log
+// line or trace. A device credential in a TLS server name (DoT, DoQ) is ignored in
+// every mode. The reply to a verified device has the header
+// deviceproto.HeaderConfig.
+//
+// A listener accepts no TLS early data on TCP or QUIC unless its mode is DevicesOff
+// and it has no Fallback: a repeated query would spend the rate limit of the device,
+// and a repeated request would be one to the agent API.
+//
+// With DevicesOnly the listener may face the Internet, so it also (7.1) closes a
+// connection that has not shown a valid credential or token within
+// Limits.CredentialTimeout: it puts devicecred.NewConn into the context of each
+// connection, and whoever verified a credential calls devicecred.MarkConn with the
+// context of the request.
+type DeviceMode uint8
+
+// The values of DeviceMode.
+const (
+	DevicesOff DeviceMode = iota
+	DevicesAllow
+	DevicesOnly
+)
+
+// String returns the value of the listeners.doh[].devices setting.
+func (m DeviceMode) String() string {
+	switch m {
+	case DevicesOff:
+		return config.DevicesOff
+	case DevicesAllow:
+		return config.DevicesAllow
+	case DevicesOnly:
+		return config.DevicesOnly
+	}
+	return "unknown"
 }
 
 // Name identifies the listener in readiness output, e.g. "doq:0.0.0.0:853".
@@ -126,7 +190,19 @@ func (s Spec) validate() error {
 	if s.Address == "" {
 		return fmt.Errorf("dnsserver: %s listener needs an address", s.Protocol)
 	}
-	if s.Protocol.TLS() && (s.CertFile == "" || s.KeyFile == "") {
+	if s.Protocol != ProtoDoH && s.Protocol != ProtoDoH3 && (s.Devices != DevicesOff || s.Certificates != nil || s.Fallback != nil) {
+		return fmt.Errorf("dnsserver: %s listener %s: devices, certificates and a fallback handler require a DoH/DoH3 listener", s.Protocol, s.Address)
+	}
+	if s.Devices > DevicesOnly {
+		return fmt.Errorf("dnsserver: %s listener %s: unknown device mode %d", s.Protocol, s.Address, s.Devices)
+	}
+	if s.Devices != DevicesOff && strings.HasSuffix(s.Path, "/") {
+		return fmt.Errorf("dnsserver: %s listener %s: the path of a listener with devices must not end with /", s.Protocol, s.Address)
+	}
+	if s.Certificates != nil && (s.CertFile != "" || s.KeyFile != "") {
+		return fmt.Errorf("dnsserver: %s listener %s has both certificate files and a certificate function", s.Protocol, s.Address)
+	}
+	if s.Protocol.TLS() && s.Certificates == nil && (s.CertFile == "" || s.KeyFile == "") {
 		return fmt.Errorf("dnsserver: %s listener %s needs tls.certFile and tls.keyFile", s.Protocol, s.Address)
 	}
 	if s.Path != "" && !strings.HasPrefix(s.Path, "/") {
@@ -190,6 +266,15 @@ type Limits struct {
 	// excess connections are closed with DOQ_EXCESSIVE_LOAD /
 	// H3_EXCESSIVE_LOAD. Zero means unlimited.
 	QUICMaxConns int
+	// HTTPMaxConns caps concurrent TCP connections per DoH listener; further ones
+	// wait in the kernel's queue until one ends. Zero means unlimited, as before
+	// managed devices; the devices listener sets 4096. With DevicesOnly a new
+	// connection takes the place of the oldest one without a credential, here and
+	// for QUICMaxConns.
+	HTTPMaxConns int
+	// CredentialTimeout is how long a connection of a DoH or DoH3 listener with
+	// DevicesOnly lives without a valid credential or token. Default 30s.
+	CredentialTimeout time.Duration
 	// MaxBodyBytes caps a DoH request body or decoded ?dns= parameter.
 	// Default and maximum 65535, the largest DNS message.
 	MaxBodyBytes int
@@ -208,6 +293,7 @@ const (
 	DefaultWriteTimeout       = 2 * time.Second
 	DefaultStreamWriteTimeout = 30 * time.Second
 	DefaultIdleTimeout        = 10 * time.Second
+	DefaultCredentialTimeout  = 30 * time.Second
 	DefaultQUICIdleTimeout    = 30 * time.Second
 	DefaultQUICMaxStreams     = 256
 	DefaultQUICWorkers        = 1024
@@ -226,6 +312,7 @@ func (l Limits) withDefaults() Limits {
 	def(&l.WriteTimeout, DefaultWriteTimeout)
 	def(&l.StreamWriteTimeout, DefaultStreamWriteTimeout)
 	def(&l.IdleTimeout, DefaultIdleTimeout)
+	def(&l.CredentialTimeout, DefaultCredentialTimeout)
 	def(&l.QUICIdleTimeout, DefaultQUICIdleTimeout)
 	def(&l.ProxyHeaderTimeout, proxyproto.DefaultHeaderTimeout)
 	def(&l.ShutdownTimeout, DefaultShutdownTimeout)
@@ -237,6 +324,9 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.QUICMaxConns < 0 {
 		l.QUICMaxConns = 0
+	}
+	if l.HTTPMaxConns < 0 {
+		l.HTTPMaxConns = 0
 	}
 	if l.MaxBodyBytes <= 0 || l.MaxBodyBytes > maxDNSMessage {
 		l.MaxBodyBytes = maxDNSMessage

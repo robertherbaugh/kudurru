@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -168,6 +169,16 @@ func validLoginCode(code string) bool {
 	return true
 }
 
+// loginSaveError names the file of the CLI and what the system says about it, for example in
+// a container whose file system is read-only. Other text of the error may hold the token.
+func loginSaveError(path string, err error) error {
+	reason := "it cannot be written"
+	if errno, ok := errors.AsType[syscall.Errno](err); ok {
+		reason = errno.Error()
+	}
+	return fmt.Errorf("save login context in %s: %s; name another file with --cli-config. The server has created a token already, which works until somebody revokes it or it expires", path, reason)
+}
+
 // loginStageError covers all local credential-chain stages, including GETs.
 // It never formats or retains untrusted transport/server diagnostic text.
 func loginStageError(stage string, err error) error {
@@ -193,6 +204,14 @@ func loginStageError(stage string, err error) error {
 			message = "invalid username or password or authenticator code"
 		}
 		return fmt.Errorf("%s: %w", stage, &apiclient.Error{StatusCode: response.StatusCode, Message: message})
+	}
+	switch {
+	case errors.Is(err, apiclient.ErrUntrustedServer):
+		return fmt.Errorf("%s: %w. For the certificate that kudurru made itself, pass its copy with --ca-file; the original is keys/api.crt in the data directory of the node", stage, apiclient.ErrUntrustedServer)
+	case errors.Is(err, apiclient.ErrServerName):
+		return fmt.Errorf("%s: %w. Use a name that the certificate has, or give the server a certificate for this one (listeners.api.tls.certFile)", stage, apiclient.ErrServerName)
+	case errors.Is(err, apiclient.ErrServerValidity), errors.Is(err, apiclient.ErrNotConnected):
+		return fmt.Errorf("%s: %w", stage, err)
 	}
 	return fmt.Errorf("%s: response unavailable or invalid; outcome may be unknown; no automatic retry", stage)
 }

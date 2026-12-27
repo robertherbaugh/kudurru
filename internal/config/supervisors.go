@@ -54,6 +54,7 @@ type Edge struct {
 	DnstapIdentity            string   `koanf:"dnstapIdentity" json:"dnstapIdentity"`
 	ClientIDDomain            string   `koanf:"clientIDDomain" json:"clientIDDomain"`
 	ClientIDs                 bool     `koanf:"clientIDs" json:"clientIDs"`
+	Devices                   string   `koanf:"devices" json:"devices"`
 	Threads                   int      `koanf:"threads" json:"threads"`
 	DNSDistBin                string   `koanf:"dnsdistBin" json:"dnsdistBin"`
 	DNSDistUser               string   `koanf:"dnsdistUser" json:"dnsdistUser"`

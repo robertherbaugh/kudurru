@@ -391,8 +391,11 @@ spec:
                         description: Client networks allowed to query DNS, for example
                           192.168.1.0/24 or fd00::/64. Empty allows all clients; loopback
                           always passes this network check. Other clients receive
-                          REFUSED before local, cached or upstream answers. At most
-                          1024 IPv4 or IPv6 CIDRs; changes take effect without restart.
+                          REFUSED before local, cached or upstream answers. A managed
+                          device with a valid credential is not checked against this
+                          list, and clients in these networks need no credential.
+                          At most 1024 IPv4 or IPv6 CIDRs; changes take effect without
+                          restart.
                         items:
                           maxLength: 8192
                           type: string
@@ -441,6 +444,159 @@ spec:
                               keeps its own querylog.db too. Needs querylog.sink sqlite.
                             type: boolean
                         type: object
+                    type: object
+                  devices:
+                    properties:
+                      credentialMaxAge:
+                        description: 'Replace the credential of every agent after
+                          this long, e.g. 2160h (90 days); at least 24h. 0s (the default)
+                          never replaces it: a credential is a long random secret,
+                          and each replacement is a write to the store. Set it when
+                          a rule of your organization asks for it.'
+                        maxLength: 8192
+                        type: string
+                      defaultGroup:
+                        description: Client group, as namespace/name, of a device
+                          that is enrolled without naming one, e.g. default/laptops.
+                          The group decides which policies apply and how the agent
+                          behaves.
+                        maxLength: 8192
+                        type: string
+                      enabled:
+                        description: 'Manage laptops and other devices that use this
+                          server from every network: each has a credential of its
+                          own and gets the policy of its client group wherever it
+                          is. Turning it on starts the devices listener (listeners.devices).
+                          Needs a license with the devices feature to enroll devices;
+                          those already enrolled keep working without one.'
+                        type: boolean
+                      endpoints:
+                        description: 'Addresses at which devices reach this server,
+                          at most 8, in the order to try: usually one in the home
+                          or office network and one reachable from the Internet. Without
+                          one, no device can be enrolled. Devices learn a change with
+                          their next contact and keep the old list until one address
+                          of the new one works.'
+                        items:
+                          properties:
+                            addresses:
+                              description: Optional IP addresses of the host name
+                                in the DNS address, at most 8, for devices in a network
+                                whose DNS does not know the name. Leave it empty for
+                                a name whose address changes.
+                              items:
+                                maxLength: 8192
+                                type: string
+                              maxItems: 10000
+                              type: array
+                            api:
+                              description: https URL of the agent API, only when it
+                                is on another host or port than the DNS address, e.g.
+                                https://dns-api.example.com behind an ingress; /kudurru-agent/v1
+                                is added to an address without a path. Empty means
+                                the host and port of the DNS address.
+                              maxLength: 8192
+                              type: string
+                            dns:
+                              description: https URL of DNS over HTTPS as a device
+                                sees it, e.g. https://192.168.1.10:8443/dns-query.
+                              maxLength: 8192
+                              type: string
+                            id:
+                              description: 'Short name of the endpoint, unique in
+                                the list, e.g. home or away: at most 32 lower-case
+                                letters, digits and hyphens. The agent reports by
+                                this name.'
+                              maxLength: 8192
+                              type: string
+                            scope:
+                              description: 'Where the address works: lan or public.
+                                Without a public address, devices that are away use
+                                the DNS of the network they are in.'
+                              enum:
+                              - lan
+                              - public
+                              maxLength: 8192
+                              type: string
+                            trust:
+                              description: 'How devices prove that the server at this
+                                address is yours: auto (the default), pin or webpki.'
+                              enum:
+                              - auto
+                              - pin
+                              - webpki
+                              maxLength: 8192
+                              type: string
+                          required:
+                          - id
+                          - dns
+                          - scope
+                          type: object
+                        maxItems: 10000
+                        type: array
+                      enrollment:
+                        properties:
+                          browser:
+                            description: 'Let people enroll their own device without
+                              a link that holds a secret: the agent opens the dashboard,
+                              the person signs in and confirms a code. Meant for companies
+                              with single sign-on. Needs the address of the dashboard.'
+                            type: boolean
+                          dashboardURL:
+                            description: https address of the dashboard that the agent
+                              opens for a person who enrolls with sign-in, e.g. https://dns.example.com:8080.
+                              Empty uses blockPage.dashboardURL.
+                            maxLength: 8192
+                            type: string
+                          group:
+                            description: Client group, as namespace/name, of a device
+                              enrolled with sign-in, e.g. default/staff. Empty uses
+                              devices.defaultGroup.
+                            maxLength: 8192
+                            type: string
+                          requireApproval:
+                            description: A device enrolled with sign-in waits until
+                              somebody with the permission devices.approve approves
+                              it; somebody who holds that permission approves the
+                              device with the code. Off lets every person with devices.own
+                              add a device, which uses a license seat.
+                            type: boolean
+                        type: object
+                      instance:
+                        description: 'Identity of this server or cluster that every
+                          enrolled device remembers, 8 to 64 letters, digits and hyphens.
+                          Empty uses the cluster ID of the store; turning devices
+                          on in the dashboard saves that ID here, so that devices
+                          still find a server moved to another store. Changing it
+                          cuts off every enrolled device until it gets a new link.
+                          Required with cluster.role: static.'
+                        maxLength: 8192
+                        type: string
+                      rateLimit:
+                        properties:
+                          burst:
+                            description: Queries one device may send at once before
+                              devices.rateLimit.qps applies, e.g. 1000; a laptop that
+                              wakes up asks many names together. 0 removes the limit.
+                            format: int64
+                            maximum: 1000000
+                            minimum: 0
+                            type: integer
+                          qps:
+                            description: Most queries per second one device may send
+                              over time, e.g. 100; it replaces the limits by address
+                              (ratelimit) for a verified device. 0 removes the limit.
+                            format: int64
+                            maximum: 1000000
+                            minimum: 0
+                            type: integer
+                        type: object
+                      recordAddress:
+                        description: Keep the network address a device last used,
+                          in its status and in the query log as far as querylog.privacy
+                          allows. Off keeps names without addresses, so the log does
+                          not tell where a person was.
+                        type: boolean
                     type: object
                   dnssec:
                     properties:

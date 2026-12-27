@@ -13,7 +13,7 @@ The Docker commands use the container and the volume from [First steps](first-st
 
 | Data | Where it is |
 |---|---|
-| Objects, users, tokens, audit log and query log | The data directory `/var/lib/kudurru`, which is the volume `kudurru-data` |
+| Objects, users, tokens, managed devices, audit log and query log | The data directory `/var/lib/kudurru`, which is the volume `kudurru-data` |
 | Encryption key | `secrets/encryption_key` |
 | Configuration files | `kudurru.yaml` and `objects.d` |
 
@@ -56,7 +56,7 @@ kudurru backup --out objects.yaml
 ```
 
 The file contains the zones, records, lists, client groups and policies.
-It does not contain users, tokens, settings, the audit log or the query log.
+It does not contain users, tokens, managed devices, settings, the audit log or the query log.
 
 | Option | Use it to |
 |---|---|
@@ -82,7 +82,7 @@ Put the backup into a new volume. Do not write it over the old files.
      tar -xzf /backup/kudurru-data.tgz -C /data
    ```
 
-3. Start the container with the command from [Start a node](first-steps/install.md#start-kudurru). Use `kudurru-restored:/var/lib/kudurru` for the volume.
+3. Start the container with the command from [Start a node](first-steps/install.md#start-kudurru). Use `kudurru-restored:/var/lib/kudurru` for the volume. For laptops with the agent, also add `-p 8443:8443`.
 4. Use the encryption key and the kudurru version from the time of the backup.
 
 CAUTION: Do not start a copy of a cluster member while the original runs. Follow the [cluster procedures](../deploy/sqlite-join.md).
@@ -101,6 +101,9 @@ Without a key, kudurru refuses each policy other than `default`.
 1. Check that the node is ready: `docker exec kudurru kudurru health --ready`.
 2. Sign in and open **System** > **Diagnosis**.
 3. Test a blocked name and a local name with [Tools](dashboard/tools.md).
+4. If you have laptops with the agent, open **Filtering** > **Devices**. [Revoke or add laptops again](../deploy/devices-maintenance.md#back-up-and-restore) if necessary.
+
+NOTE: An old backup also brings back the devices that you revoked after you made it.
 
 <a id="recover-a-lost-admin-password"></a>
 
@@ -163,7 +166,7 @@ Change the key if somebody else could read it. For Kubernetes, use the [runbook]
 CAUTION: Do not replace the key without the old key, and do not remove the old key too early.
 If a stored authenticator or TSIG key still needs the old key, the node answers all DNS queries with `SERVFAIL`.
 
-1. [Back up all data](#copy-all-data).
+1. [Back up all data](#copy-all-data). If you have [laptops with the agent](devices/README.md), read [what they need](../deploy/devices-maintenance.md#change-the-encryption-key) first.
 2. Keep the old key and make a new one:
 
    ```sh
@@ -186,8 +189,9 @@ If a stored authenticator or TSIG key still needs the old key, the node answers 
    ```
 
 6. Wait 12 hours, or the time in `auth.session.lifetime`. The old sessions then have ended.
-7. Create the container again without the option from step 3.
-8. Check that the node is ready:
+7. If you have laptops with the agent, wait until each laptop used the server with the new key.
+8. Create the container again without the option from step 3.
+9. Check that the node is ready:
 
    ```sh
    docker exec kudurru kudurru health --ready

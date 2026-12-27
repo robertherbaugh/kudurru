@@ -4,6 +4,7 @@ import type { ApiClient, Query } from './client';
 import type { ExternalUser, ExternalUserCommand, ExternalUserPage } from './types';
 import type { DomainRegexImpact } from './types';
 import type { InventoryBody, InventoryQuery } from './types';
+import { deviceEndpoints } from './devices';
 import { dhcpEndpoints } from './dhcp';
 import type {
   BrandingInfo,
@@ -128,6 +129,7 @@ export function objectPath(kind: ObjectKind, name: string, namespace?: string): 
 export function endpoints(c: ApiClient) {
   return {
     dhcp: dhcpEndpoints(c),
+    devices: deviceEndpoints(c),
     imports: {
       preview: (request: MigrationRequest) => c.post<MigrationPlan>('/imports/preview', request),
       apply: (plan: MigrationPlan) => c.post<MigrationResult>('/imports/apply', plan),
@@ -348,6 +350,8 @@ export function endpoints(c: ApiClient) {
 
     license: {
       get: () => c.get<LicenseInfo>('/license'),
+      /** Checks the key and keeps it on the answering node only; the answer is its new license. */
+      put: (key: string) => c.put<LicenseInfo>('/license', { key }),
     },
 
     cluster: {

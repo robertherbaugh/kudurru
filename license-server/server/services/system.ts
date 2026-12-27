@@ -1,9 +1,9 @@
-// The read-only System page and the catalog (design spec §7 /system, §8
+// The System page and the catalog (design spec §7 /system, §8
 // GET /api/v1/system and GET /api/v1/catalog): what the portal runs with,
 // from the configuration and the signing state decided at startup, plus
-// how many keys each kid signed and who approves personal keys. No
-// secrets: the signing seed, the client secret, SMTP_URL and the database
-// URLs never appear.
+// the portal's settings (settings.ts), how many keys each kid signed and
+// who approves personal keys. No secrets: the signing seed, the client
+// secret, SMTP_URL and the database URLs never appear.
 
 import type { Catalog, SystemInfo } from '../../shared/api';
 import { FEATURES, PLANS, POLICY } from '../../shared/catalog';
@@ -13,6 +13,7 @@ import { toInt, type Queryable } from '../db/sql';
 import { trustedKids, type SigningState } from '../licensing/types';
 import type { Mailer } from '../mail/types';
 import { approvalRecipients } from './approvals';
+import { readSettings } from './settings';
 
 /** The kid's .pub is in the trusted dir and matches the loaded key. */
 function signerTrusted(signing: SigningState): boolean {
@@ -21,7 +22,7 @@ function signerTrusted(signing: SigningState): boolean {
 }
 
 /** GET /api/v1/catalog. */
-export function catalog(config: Pick<Config, 'personal'>, signing: SigningState, mailer: Mailer, now: Date): Catalog {
+export async function catalog(q: Queryable, signing: SigningState, mailer: Mailer, now: Date): Promise<Catalog> {
   const s = signing.signer;
   return {
     plans: [...PLANS],
@@ -35,7 +36,7 @@ export function catalog(config: Pick<Config, 'personal'>, signing: SigningState,
     },
     mail: { configured: mailer.configured },
     today: todayUtc(now),
-    approvalRequired: !config.personal.autoApprove,
+    approvalRequired: !(await readSettings(q)).personalAutoApprove,
   };
 }
 
@@ -79,11 +80,10 @@ export async function systemInfo(q: Queryable, config: Config, signing: SigningS
       origins: [...config.publicForm.origins],
       limitPerIpPerHour: config.publicForm.limitPerIpPerHour,
       limitPerEmailPerDay: config.publicForm.limitPerEmailPerDay,
-      personalAutoApprove: config.personal.autoApprove,
-      personalAutoApproveMaxPerDay: config.personal.autoApproveMaxPerDay,
     },
     issuing: { maxPerActorPerDay: config.issuing.maxPerActorPerDay },
-    approval: { required: !config.personal.autoApprove, recipients: approvers.recipients, fromAdmins: approvers.fromAdmins },
+    settings: await readSettings(q),
+    approval: approvers,
     policy: { ...POLICY },
     build: { version: config.build.version, commit: config.build.commit, builtAt: config.build.builtAt },
   };

@@ -53,6 +53,7 @@ type RuntimeOwner struct {
 	cli                 func(servingauth.ProviderRef, string) (*providerresources.CLI, error)
 	edgeBlocks          edgeblock.State
 	clusterID           string
+	devices             DeviceObjects
 }
 
 // EdgeBlocks returns the operator edge block set of this complete image and
@@ -208,7 +209,7 @@ func (b *Builder) Prepare(ctx context.Context, candidate serving.Candidate) (_ s
 		component("blocking", owners.blocking, nil),
 		component("inventory", inventory, nil),
 		component("auth", owners.auth, owners.auth.Release),
-		component("runtime", &RuntimeOwner{migrations: owners.migrations, unblockRequests: owners.unblockRequests, primary: primary, zones: zones, keys: deps.Keys, keyringIdentity: deps.KeyringIdentity, tsig: deps.TSIG, current: owners.current, transferCurrent: owners.transferCurrent, dependenciesCurrent: owners.dependenciesCurrent, dnsDependencies: owners.dnsDependenciesCurrent, browser: deps.Browser, cli: deps.CLI, edgeBlocks: edgeBlocks, clusterID: base.Term.ClusterID}, deps.Release),
+		component("runtime", &RuntimeOwner{migrations: owners.migrations, unblockRequests: owners.unblockRequests, primary: primary, zones: zones, keys: deps.Keys, keyringIdentity: deps.KeyringIdentity, tsig: deps.TSIG, current: owners.current, transferCurrent: owners.transferCurrent, dependenciesCurrent: owners.dependenciesCurrent, dnsDependencies: owners.dnsDependenciesCurrent, browser: deps.Browser, cli: deps.CLI, edgeBlocks: edgeBlocks, clusterID: base.Term.ClusterID, devices: owners.devices}, deps.Release),
 		component("control", owners.control, nil),
 		component("logging", owners.logging, owners.logging.Release),
 	}

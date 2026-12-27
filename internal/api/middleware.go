@@ -20,6 +20,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/robertherbaugh/kudurru/internal/audit"
+	"github.com/robertherbaugh/kudurru/internal/devicecred"
 )
 
 // HeaderRequestID carries the request id; an incoming value from a
@@ -203,7 +204,7 @@ func recoverMW(logger *slog.Logger) func(http.Handler) http.Handler {
 					if v == http.ErrAbortHandler { //nolint:errorlint // sentinel compared by identity, as net/http does
 						panic(v)
 					}
-					logger.ErrorContext(r.Context(), "api: panic", "panic", fmt.Sprint(v), "path", r.URL.Path, "stack", string(debug.Stack()))
+					logger.ErrorContext(r.Context(), "api: panic", "panic", fmt.Sprint(v), "path", recordedPath(r.URL.Path), "stack", string(debug.Stack()))
 					writeError(w, r, newError(http.StatusInternalServerError, KeyInternal, "internal error", "the server logged the failure with the request id"))
 				}
 			}()
@@ -216,7 +217,7 @@ func recoverMW(logger *slog.Logger) func(http.Handler) http.Handler {
 func requestIDMW(trusted *trustedProxies) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			st := &reqState{start: time.Now(), method: r.Method, path: r.URL.Path, userAgent: truncate(r.UserAgent(), 256)}
+			st := &reqState{start: time.Now(), method: r.Method, path: recordedPath(r.URL.Path), userAgent: truncate(r.UserAgent(), 256)}
 			id := r.Header.Get(HeaderRequestID)
 			if id == "" || len(id) > 64 || !trusted.trusts(remoteAddr(r)) || strings.ContainsAny(id, "\r\n\" ") {
 				id = newRequestID()
@@ -226,6 +227,19 @@ func requestIDMW(trusted *trustedProxies) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(withState(r.Context(), st)))
 		})
 	}
+}
+
+// recordedPath is a request path for the log and the audit trail. A device can show its
+// credential as a path segment. When its profile names the port of this API by mistake, or
+// a proxy sends all paths here, only the route is wrong and the secret is real.
+func recordedPath(p string) string {
+	segments := strings.Split(p, "/")
+	for i, s := range segments {
+		if _, shaped, _ := devicecred.FromLabel(s); shaped {
+			segments[i] = "kdd-<redacted>"
+		}
+	}
+	return strings.Join(segments, "/")
 }
 
 // truncate cuts s to at most n bytes on a UTF-8 boundary.
@@ -345,7 +359,7 @@ func accessLogMW(logger *slog.Logger, m *metrics) func(http.Handler) http.Handle
 				level = slog.LevelWarn
 			}
 			logger.LogAttrs(r.Context(), level, "api request",
-				slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("route", route),
+				slog.String("method", r.Method), slog.String("path", st.path), slog.String("route", route),
 				slog.Int("status", code), slog.Int64("bytes", sw.bytes), slog.Duration("duration", d),
 				slog.String("client", st.clientIP.String()), slog.String("request_id", st.id))
 		})
