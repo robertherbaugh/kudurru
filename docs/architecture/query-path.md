@@ -40,7 +40,7 @@ Two checks occur before the first stage:
 |---|---|---|---|
 | 1 | Entry checks | Applies the UDP rate limit. Refuses incorrect messages and the type `ANY`. Answers the health name. | `blocked_rate_limit`, `dropped`, `refused_acl`, `special_domain` |
 | 2 | Identity | Checks the credential of a managed device. Finds the client groups and the policy. It does not answer. | none |
-| 3 | Global controls | Refuses clients outside the permitted networks, devices with an incorrect credential, and query types that you block. | `refused_acl`, `dropped` |
+| 3 | Global controls | Refuses clients outside the permitted networks, devices with an incorrect credential, and query types that you block. Answers the version and host name queries. | `refused_acl`, `dropped`, `special_domain` |
 | 4 | Local zones | Answers from your zones and from DHCP leases. | `authoritative`, `local_record`, `refused_acl`, `servfail_unsynced` |
 | 5 | Blocking | Compares the name with the lists of the policy. Applies safe search and RPZ feeds. | `blocked_...`, `local_record` |
 | 6 | Rewrites | Applies the rewrites of the policy and DNS64. | `local_record` |

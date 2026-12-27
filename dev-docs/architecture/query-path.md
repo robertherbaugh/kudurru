@@ -154,8 +154,8 @@ answer until the node published again, so a secondary's transfer right after
 a sync saw the connection close or time out. The store records which commits
 were neutral (`Store.TransferNeutral`), and any other commit, or any
 superseded dependency, still withholds the transfer at once.
-Ingress-only node-health and CHAOS identity replies also retain the original
-complete route during a failed settings preparation; their internal status
+Node-health replies of ingress and CHAOS identity replies of the control stage
+also retain the original complete route during a failed settings preparation; their internal status
 establishes provenance, not a canonical zone-data grant. These retained
 responses cannot start a transfer continuation.
 API dig keeps the complete generation check. Native recursion starts and runs
@@ -373,7 +373,7 @@ flowchart TD
     RL -- "yes" --> SLIP["50 %: empty TC=1 answer<br/>50 %: silence"]
     RL -- "no" --> SAN{"supported opcode and shape,<br/>EDNS version 0?"}
     SAN -- "no" --> ERR["NOTIMP / FORMERR /<br/>BADVERS / REFUSED"]
-    SAN -- "yes" --> SPEC{"CHAOS or<br/>health.kudurru.internal.?"}
+    SAN -- "yes" --> SPEC{"health.kudurru.internal.?"}
     SPEC -- "yes" --> SPA["answer directly<br/>special_domain"]
     SPEC -- "no" --> ID["identify: device credential,<br/>groups + policy"]
     ID --> CTL{"malformed?"}
@@ -382,7 +382,11 @@ flowchart TD
     ADM -- "no" --> REF
     ADM -- "yes" --> OP{"QUERY?"}
     OP -- "NOTIFY / UPDATE" --> HANDLER["authorized protocol handler"]
-    OP -- "yes" --> ZONE{"longest matching zone"}
+    OP -- "yes" --> CHA{"CHAOS version or<br/>host name?"}
+    CHA -- "yes" --> CHAON{"control.answerIdentity?"}
+    CHAON -- "true" --> SPA
+    CHAON -- "false" --> REF
+    CHA -- "no" --> ZONE{"longest matching zone"}
     ZONE -- "primary / secondary zone" --> ACL{"queryAccess<br/>allows client?"}
     ACL -- "no" --> REF["REFUSED"]
     ACL -- "yes" --> SYNC{"snapshot synced<br/>(and fresh)?"}

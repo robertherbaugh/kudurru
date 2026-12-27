@@ -129,7 +129,7 @@ A client whose effective policy sets `queryLog: false` is excluded like one in
 live tail, statistic or rollup. The Prometheus DNS metrics, which carry no
 client label, still count them. The log observer reads the policy decision of
 the request. The ingress stage answers some queries before the identify stage
-runs (rate-limited, malformed, `ANY` and CHAOS queries); for those the observer
+runs (rate-limited, malformed and `ANY` queries); for those the observer
 asks the identify stage for the decision, from the same captured owners. It
 only marks the event. The collector drops a marked event after it has recorded
 it in the `DedupIndex`, because a [dnstap listener](#dnstap-listen) would
