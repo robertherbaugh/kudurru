@@ -22,6 +22,7 @@ func TestCentralDiagnosis(t *testing.T) {
 		{"ready", central.State{Ready: true, Since: now.Add(-time.Hour)}, ""},
 		{"briefly away", central.State{LastError: "connection refused", Since: now.Add(-10 * time.Second)}, ""},
 		{"away", central.State{LastError: "connection refused", Since: now.Add(-2 * time.Minute)}, "CentralUnreachable"},
+		{"migrating", central.State{Migrating: true, Since: now.Add(-2 * time.Minute)}, "CentralMigrating"},
 		{"incompatible", central.State{Incompatible: true, SchemaVersion: 7, CompatVersion: 5, Since: now}, "CentralIncompatible"},
 	} {
 		h := newHarness(t, func(o *Options) {

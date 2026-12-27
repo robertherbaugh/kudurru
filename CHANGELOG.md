@@ -44,6 +44,10 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   request form of the website. A form with devices cannot be sent before the terms for
   devices are published.
 
+- `kudurru database migrate` changes the tables of the central database for the new version and
+  waits until they are ready. It is optional: use it before you start the nodes, or to measure the
+  time on a copy of the database (D451).
+
 ### Changed
 
 - The roles `viewer` and `zone-admin` may see and add their own devices (`devices.own`). It does
@@ -82,6 +86,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   were not tested with the real services.
 
 ### Fixed
+
+- The upgrade of a large central database completes. One attempt had a limit of 30 seconds, and
+  each statement a limit of 15 seconds. With some millions of queries it never finished: each
+  attempt loaded the database again, and the central history and statistics stayed off. An attempt
+  now has 6 hours, the other nodes wait for it, and **Diagnosis** shows `CentralMigrating` (D451).
 
 - Signing in again after a session ended works at once. The old cookie of the browser made the
   sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first

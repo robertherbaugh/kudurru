@@ -475,7 +475,8 @@ const centralUnreachableAfter = time.Minute
 
 // centralMessage is the diagnosis of the central database: an error when a
 // newer kudurru migrated it past what this binary can use, a warning when
-// it has been unreachable for a minute. DNS never depends on it, so it is
+// it has been unreachable for a minute, a note while its schema is
+// migrated. DNS never depends on it, so it is
 // never a readiness failure.
 func centralMessage(st central.State, now time.Time) (DiagnosisMessage, bool) {
 	switch {
@@ -483,6 +484,10 @@ func centralMessage(st central.State, now time.Time) (DiagnosisMessage, bool) {
 		return DiagnosisMessage{Severity: "error", Source: "central", Reason: "CentralIncompatible",
 			Message: fmt.Sprintf("the central database was migrated by a newer kudurru (schema %d, needs schema %d or newer); this node does not use it", st.SchemaVersion, st.CompatVersion),
 			Hint:    "upgrade this node; it keeps its audit events and query log locally until then"}, true
+	case st.Migrating:
+		return DiagnosisMessage{Severity: "info", Source: "central", Reason: "CentralMigrating",
+			Message: "the tables of the central database are being changed for this version; this can need many minutes in a large database",
+			Hint:    "do not restart the nodes: a restart starts the work again; this node keeps its audit events and query log locally and sends them afterwards"}, true
 	case !st.Ready && now.Sub(st.Since) >= centralUnreachableAfter:
 		return DiagnosisMessage{Severity: "warning", Source: "central", Reason: "CentralUnreachable",
 			Message: "the central database is unreachable: " + st.LastError,

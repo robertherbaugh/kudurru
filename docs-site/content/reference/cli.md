@@ -620,6 +620,26 @@ Switch the current CLI context.
 kudurru config use-context <name>
 ```
 
+## kudurru database
+
+Manage the central database.
+
+### kudurru database migrate
+
+Change the tables of the central database (database.dsn) for this version, and wait until the change is complete. A node does the same in the background when it starts, so this command is optional: use it to do the work before you start the nodes, or to measure it on a copy of the database.
+
+Back up the database first. Nodes with an older version can refuse the changed tables. The change is one transaction: when it stops, the tables stay as they were. The command connects to the database directly and does not need a server.
+
+```text
+kudurru database migrate [flags]
+```
+
+Flags:
+
+```text
+      --timeout duration   limit for the complete change (default 6h0m0s)
+```
+
 ## kudurru delete
 
 Delete objects by name or by manifest.
