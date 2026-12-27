@@ -66,6 +66,8 @@ existing tag by hand, run `publish` with `workflow_dispatch` and the tag: use
 Confirm this pairing before dispatching. The manual workflow checks the tag
 format and the two allowed branch names separately; it does not enforce the
 pairing. The branch is part of the signing identity checked in section 5.
+This works only while the GitHub release is missing or a draft. A published one is
+immutable: GoReleaser refuses it, and a fix needs a new candidate or version.
 
 The workflows push the tags with `GITHUB_TOKEN`; such tags start no other
 workflow, which is why the branch workflows call `publish.yml` themselves.
@@ -403,7 +405,7 @@ What a release holds, all made by the workflows:
 |---|---|---|
 | `kudurru-agent_<version>_linux_<arch>.tar.gz`, `_darwin_<arch>.tar.gz`, `_windows_<arch>.zip` | GoReleaser in `publish.yml` | `checksums.txt` |
 | `kudurru-agent` deb and rpm for amd64 and arm64 | GoReleaser in `publish.yml` | `checksums.txt` |
-| `kudurru-agent_<version>_windows_x64_unsigned.msi` and `_arm64_unsigned.msi`; without `_unsigned` once signing is on | `agent-installers.yml`, after the release exists | `checksums-installers.txt` |
+| `kudurru-agent_<version>_windows_x64_unsigned.msi` and `_arm64_unsigned.msi`; without `_unsigned` once signing is on | `agent-installers.yml`, while the release is a draft | `checksums-installers.txt` |
 
 **Before the first release with devices**
 
@@ -483,7 +485,7 @@ well: containers and virtual machines have proven it, no laptop has.
       `release.yml` tags `v<VERSION>`.
 - [ ] `publish.yml` runs for the tag: `make test`, `make helm-check`, then
       `goreleaser release --clean` (its before hook builds the dashboard
-      bundle into dashboard/dist), which publishes the GitHub release with archives,
+      bundle into dashboard/dist), which makes a draft of the GitHub release with archives,
       deb/rpm/apk, `checksums.txt` (cosign keyless signature and
       certificate), SBOMs, `crds.yaml` and `install.yaml`, and pushes the ko
       images, built on `ghcr.io/robertherbaugh/kudurru-base:<version>` and
@@ -526,7 +528,11 @@ well: containers and virtual machines have proven it, no laptop has.
       `KUDURRU_IMAGE=ghcr.io/robertherbaugh/kudurru:<version>`: the ko
       image's binary with `cap_net_bind_service=+ep`, for the chart's
       `hostNetwork.enabled`. It cosign-signs the digest.
-
+- [ ] `agent-installers` adds the Windows installers to the draft, and
+      `publish-release`, after the installers and all image jobs, publishes it
+      (`hack/publish-release.sh`, which refuses a draft with missing files).
+      Releases are immutable: nothing can be added or replaced afterward. When
+      a job before it fails, the release stays a draft; re-run the failed jobs.
 - [ ] Candidates only: the `scan` job (after the image jobs) runs Trivy on
       the images just pushed, pulled from ghcr.io
       (`make trivy-published PUBLISHED_TAG=v<VERSION>-rc.<N>`): kudurru,

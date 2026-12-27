@@ -2216,12 +2216,13 @@ enrollment does. Removing it restores the settings. A deb or rpm on a machine wi
 `kudurru-agent install` takes over: it removes that copy and its unit and keeps
 the enrollment.
 
-Linux does not wait for the installers. `publish.yml` makes the release with all
-archives, deb and rpm. Its last job calls `agent-installers.yml`, which takes the
-Windows programs out of that release, checks their signature, builds the MSI files
-and adds them a few minutes later. They have a list of checksums of their own,
-`checksums-installers.txt`, whose signature carries the identity of
-`agent-installers.yml` and not that of `publish.yml`.
+Releases are immutable: GitHub takes no more files once one is published. So
+`publish.yml` makes a draft with all archives, deb and rpm, and hands the Windows
+programs to `agent-installers.yml` as an artifact of the run. That checks their
+signature, builds the MSI files and adds them to the draft. The last job,
+`publish-release`, publishes the draft when it is complete (D450). The installers
+have a list of checksums of their own, `checksums-installers.txt`, whose signature
+carries the identity of `agent-installers.yml` and not that of `publish.yml`.
 
 ### 15.2 MSI
 

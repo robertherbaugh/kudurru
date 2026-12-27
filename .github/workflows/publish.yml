@@ -4,8 +4,10 @@
 # pre-release, no `latest`) and release.yml (v<VERSION>, `latest`) after they
 # push the tag; workflow_dispatch re-publishes an existing tag by hand. A
 # release candidate's pushed images are then scanned with Trivy (the scan
-# job), and the Kudurru Agent's installers for Windows are added to the release
-# (agent-installers.yml, which also names what signing them needs).
+# job). The GitHub release is a draft until the Kudurru Agent's installers for
+# Windows are in it (agent-installers.yml, which also names what signing them
+# needs) and the images exist; the publish-release job publishes it, and from
+# then on it is immutable.
 # dev-docs/release-checklist.md, "Release pipeline".
 name: publish
 on:
@@ -237,6 +239,18 @@ jobs:
             dist/*.rpm
             dist/*.apk
             dist/checksums.txt
+      # For agent-installers.yml, whose jobs cannot read the draft release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-programs
+          path: |
+            dist/checksums.txt
+            dist/checksums.txt.sig
+            dist/checksums.txt.pem
+            dist/kudurru-agent_*_windows_*.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Push the Helm charts to oci://ghcr.io/robertherbaugh/charts
         env:
           TAG: ${{ inputs.tag }}
@@ -505,6 +519,30 @@ jobs:
           subject-name: ghcr.io/robertherbaugh/kudurru-${{ matrix.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+  publish-release:
+    # Everything that belongs to the release exists: turn the draft into the
+    # release. It is immutable afterward, so no job may add files after this
+    # one. The scan is not waited for: a finding fails the run, which is what
+    # stops the promotion. The condition is spelled out because
+    # agent-installers.yml always skips a job (signed or preview), and a
+    # skipped job would skip this one too; the script checks that the
+    # installers are there.
+    needs: [release, agent-installers, hostnetwork-image, supervisor-manifests]
+    if: ${{ !cancelled() && !failure() && needs.release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # publish the GitHub release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: hack/publish-release.sh "${TAG}"
   scan:
     # Release candidates only: Trivy on the images the jobs above pushed, as
     # pulled from ghcr.io (`make trivy-published`), not the Dockerfile builds

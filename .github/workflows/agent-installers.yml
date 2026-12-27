@@ -1,9 +1,11 @@
 # The installers of the Kudurru Agent for Windows (dev-docs/device-agent.md 15.2
-# and 15.3), added to a release that publish.yml has just made: GoReleaser builds
-# the programs, this workflow signs them, builds the MSI files on Linux and signs
-# those (hack/agent-installers.sh). Linux does not wait for it: deb, rpm and all
-# archives are in the release already. macOS has no installer yet, only the
-# archive of the preview (14.1).
+# and 15.3), added to the draft release that publish.yml has just made: GoReleaser
+# builds the programs, this workflow signs them, builds the MSI files on Linux and
+# signs those (hack/agent-installers.sh). publish.yml publishes the release after
+# that, because nothing can be added to a published one: releases are immutable.
+# The programs come as the artifact agent-programs of the same run and not from
+# the draft, which only a token that may write can see. macOS has no installer yet,
+# only the archive of the preview (14.1).
 #
 # Signing is off until the repository variable AGENT_SIGNING_ENABLED is "true".
 # Until then the installers are previews: their names end in _unsigned, and
@@ -22,7 +24,7 @@ on:
   workflow_call:
     inputs:
       tag:
-        description: Git tag of the published release (v<version> or v<version>-rc.<N>)
+        description: Git tag of the draft release (v<version> or v<version>-rc.<N>)
         type: string
         required: true
 permissions:
@@ -40,11 +42,14 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.5
-      - name: Take the programs from the release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-programs
+          path: ${{ runner.temp }}/programs
+      - name: Check the programs against the signed checksums
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: hack/agent-installers.sh fetch "$TAG" "$RUNNER_TEMP/programs"
+        run: hack/agent-installers.sh verify "$TAG" "$RUNNER_TEMP/programs"
       - name: Build the installers without a signature
         env:
           TAG: ${{ inputs.tag }}
@@ -72,11 +77,14 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.5
-      - name: Take the programs from the release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-programs
+          path: ${{ runner.temp }}/programs
+      - name: Check the programs against the signed checksums
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: hack/agent-installers.sh fetch "$TAG" "$RUNNER_TEMP/programs"
+        run: hack/agent-installers.sh verify "$TAG" "$RUNNER_TEMP/programs"
       - name: Sign the programs, build the installers, sign them
         env:
           AGENT_SIGNING_ENABLED: "true"
@@ -166,7 +174,7 @@ jobs:
           subject-path: |
             ${{ runner.temp }}/installers/*.msi
             ${{ runner.temp }}/installers/checksums-installers.txt
-      - name: Add the files to the release
+      - name: Add the files to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}

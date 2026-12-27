@@ -6,6 +6,7 @@
 /.github/                                @robertherbaugh
 /hack/release-tag.sh                     @robertherbaugh
 /hack/candidate-published.sh             @robertherbaugh
+/hack/publish-release.sh                 @robertherbaugh
 /.goreleaser.yaml                        @robertherbaugh
 /hack/agent-*                            @robertherbaugh
 
