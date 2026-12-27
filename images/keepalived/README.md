@@ -37,8 +37,9 @@ through keepalived.conf, `track_file`, the notify FIFO and signals.
    `--priority-index`, `--hmac-key-file`, `--legacy` for 2.3.x),
 2. runs `keepalived -t -f /etc/keepalived/keepalived.candidate.conf`, then
    renames it over `keepalived.conf` (previous kept as `keepalived.conf.prev`),
-3. starts `keepalived --dont-fork --log-console --vrrp --use-file
-   /etc/keepalived/keepalived.conf` as its child; re-renders (peers file
+3. starts `keepalived --dont-fork --log-console --use-file
+   /etc/keepalived/keepalived.conf` as its child, with its PID files in
+   `/run/kudurru`; re-renders (peers file
    changes) are checked the same way and applied with SIGHUP; a VRID never
    changes on re-render,
 4. keepalived runs `/usr/local/bin/kudurru vip fifo --node <node>

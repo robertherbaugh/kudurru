@@ -131,6 +131,22 @@ var chartCases = []chartCase{
 		if c := r.container(t, mapOf(dig(ds, "spec", "template")), "dnsdist"); dig(c, "securityContext", "runAsUser") != 0 {
 			t.Errorf("the hostNetwork edge must start dnsdist as root and drop to 953")
 		}
+		if dig(ds, "spec", "updateStrategy", "type") != "RollingUpdate" || dig(ds, "spec", "updateStrategy", "rollingUpdate", "maxUnavailable") != 1 {
+			t.Errorf("updateStrategy = %v", dig(ds, "spec", "updateStrategy"))
+		}
+		r.wantObject(t, "PodDisruptionBudget", "kudurru-edge")
+	}},
+	{name: "edge-daemonset-on-delete", values: "edge: {enabled: true, mode: daemonset, updateStrategy: {type: OnDelete}, podDisruptionBudget: {enabled: false}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		ds := r.wantEdge(t, "DaemonSet")
+		if s := mapOf(dig(ds, "spec", "updateStrategy")); len(s) != 1 || s["type"] != "OnDelete" {
+			t.Errorf("updateStrategy = %v, want only type OnDelete", s)
+		}
+		r.wantNoObject(t, "PodDisruptionBudget", "kudurru-edge")
+	}},
+	{name: "readiness-delay", values: "probes: {readiness: {initialDelaySeconds: 60}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		if got := dig(r.container(t, r.pod(t), "kudurru"), "readinessProbe", "initialDelaySeconds"); got != 60 {
+			t.Errorf("readinessProbe.initialDelaySeconds = %v, want 60", got)
+		}
 	}},
 	{name: "edge-ebpf", values: "edge: {enabled: true, dynblocks: {enabled: true}, ebpf: {enabled: true}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
 		d := r.wantEdge(t, "Deployment")
@@ -210,13 +226,18 @@ var chartCases = []chartCase{
 			t.Fatal("keepalived container missing")
 		}
 		caps := list(dig(k, "securityContext", "capabilities", "add"))
-		for _, c := range []string{"NET_ADMIN", "NET_RAW", "NET_BROADCAST", "SETUID", "SETGID"} {
+		for _, c := range []string{"NET_ADMIN", "NET_RAW", "NET_BROADCAST", "SETUID", "SETGID", "KILL", "CHOWN", "DAC_OVERRIDE"} {
 			if !slices.Contains(caps, any(c)) {
 				t.Errorf("keepalived lacks %s", c)
 			}
 		}
-		if len(caps) != 5 || !slices.Equal(list(dig(k, "securityContext", "capabilities", "drop")), []any{"ALL"}) {
+		if len(caps) != 8 || !slices.Equal(list(dig(k, "securityContext", "capabilities", "drop")), []any{"ALL"}) {
 			t.Error("keepalived capabilities must stay limited to networking and its unprivileged script identity")
+		}
+		for probe, path := range map[string]string{"readinessProbe": "/healthz/ready", "livenessProbe": "/healthz/live"} {
+			if dig(k, probe, "httpGet", "path") != path || dig(k, probe, "httpGet", "port") != "vip-health" {
+				t.Errorf("keepalived %s = %v", probe, k[probe])
+			}
 		}
 		if !slices.Contains(list(k["args"]), any("--vip=dns=10.0.0.53/24@eth0#53")) {
 			t.Errorf("keepalived args = %v", k["args"])
@@ -592,6 +613,11 @@ var chartCases = []chartCase{
 			t.Errorf("NetworkPolicy does not admit the block page port")
 		}
 	}},
+	{name: "dhcp-without-node-ports", values: "dhcp: {enabled: true, serverAddress: 192.0.2.67, service: {allocateLoadBalancerNodePorts: false}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		if got := dig(r.object(t, "Service", "kudurru-dhcp"), "spec", "allocateLoadBalancerNodePorts"); got != false {
+			t.Errorf("allocateLoadBalancerNodePorts = %v, want false", got)
+		}
+	}},
 	{name: "dhcp-high-dns-port", values: "listen: {port: 5353}\ndhcp: {enabled: true, serverAddress: 192.0.2.67, service: {annotations: {metallb.io/loadBalancerIPs: 192.0.2.67}}}\nnetworkPolicy: {enabled: true}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
 		// DNS on 5353 needs no low port, but DHCP binds UDP 67 as uid 65532.
 		if dig(r.pod(t), "spec", "securityContext", "sysctls", 0, "name") != "net.ipv4.ip_unprivileged_port_start" {
@@ -601,6 +627,9 @@ var chartCases = []chartCase{
 		if dig(svc, "spec", "loadBalancerIP") != "192.0.2.67" || dig(svc, "spec", "externalTrafficPolicy") != "Local" ||
 			dig(svc, "spec", "selector", "kudurru.io/dhcp-active") != "true" || dig(svc, "spec", "ports", 0, "protocol") != "UDP" {
 			t.Errorf("DHCP Service: %v", dig(svc, "spec"))
+		}
+		if dig(svc, "spec", "allocateLoadBalancerNodePorts") != true {
+			t.Errorf("DHCP Service: allocateLoadBalancerNodePorts must keep the default of Kubernetes")
 		}
 		if cfg := r.config(t); !cfg.DHCP.Enabled || cfg.DHCP.ServerIP != "192.0.2.67" || cfg.DHCP.Interface != "eth0" {
 			t.Errorf("node dhcp settings = %+v", cfg.DHCP)

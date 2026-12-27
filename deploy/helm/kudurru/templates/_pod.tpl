@@ -195,6 +195,9 @@ spec:
         httpGet:
           path: /healthz/ready
           port: ops
+        {{- with .Values.probes.readiness.initialDelaySeconds }}
+        initialDelaySeconds: {{ . }}
+        {{- end }}
         periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
         failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
       livenessProbe:

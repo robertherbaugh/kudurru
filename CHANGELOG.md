@@ -34,6 +34,8 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   Kubernetes replicas write it themselves and keep serving enrolled devices while the
   API server is away, and static twins read devices from files
   (`kudurru devices provision --offline`).
+- Helm: `dhcp.service.allocateLoadBalancerNodePorts`, `probes.readiness.initialDelaySeconds` and
+  `edge.updateStrategy` (for an edge DaemonSet). The defaults change nothing.
 - License keys can carry a number of devices. A free personal key covers 100, also one
   that exists already. Existing business, enterprise and trial keys gain none. Devices that are
   enrolled keep working when a key ends (D438).
@@ -46,6 +48,8 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Changed
 
+- Helm: the keepalived container has a readiness and a liveness probe, so a rollout waits for
+  keepalived on each node. `edge.podDisruptionBudget` also applies to an edge DaemonSet.
 - The roles `viewer` and `zone-admin` may see and add their own devices (`devices.own`). It does
   nothing until an administrator turns on enrollment in the browser. `auditor` reads the list
   of devices, `operator` manages them.
@@ -108,6 +112,13 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 - Preserve pending query-log rollup repairs across restarts so late previous-hour
   writes stay visible to summaries and client counts (#122).
+
+- The VIP of keepalived works again: `kudurru vip run` started keepalived with `--vrrp`. The
+  `kudurru-keepalived` image does not have this option, so keepalived stopped at once with
+  `Unexpected argument(s)`. This applied to the Helm chart and to Compose HA. In the chart, keepalived
+  also could not write its PID files; they are now in `/run/kudurru`.
+- Helm: the keepalived container has the capabilities `KILL`, `CHOWN` and `DAC_OVERRIDE`. Without
+  them it could not stop a health check that hangs, and `kudurru vip` did not see the changes of a VIP.
 
 - The elected writer no longer repeats an unchanged provider authority
   admission every second. Each one held the publication and SQLite writers

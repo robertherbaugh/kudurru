@@ -249,13 +249,23 @@ edge:
       memory: 128Mi
     limits:
       memory: 512Mi
+  # -- Also for mode daemonset: a drain ignores DaemonSet pods, but the budget
+  # limits other evictions.
   podDisruptionBudget:
     enabled: true
     minAvailable: 1
+  # -- updateStrategy of the DaemonSet (mode daemonset). {type: OnDelete}
+  # replaces a pod only when you delete it, so you choose when a VIP moves.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
   nodeSelector: {}
   tolerations: []
   affinity: {}
   podAnnotations: {}
+  # -- More arguments for kudurru edge run, for example
+  # --managed-cache-bypass to keep the packet cache off.
   extraArgs: []
 
 # VIP handling (D19). kube-vip and metallb only annotate the dns Service;
@@ -389,6 +399,9 @@ probes:
     # -- 60 x 5 s, sized for blocklist compile (§5.2).
     failureThreshold: 60
   readiness:
+    # -- Seconds before the first check of a new pod. A delay keeps the pod
+    # out of the Services while it still loads large block lists.
+    initialDelaySeconds: 0
     periodSeconds: 5
     failureThreshold: 2
   liveness:
@@ -598,6 +611,9 @@ dhcp:
     # -- Must be Local: trusted relays are matched by their source address,
     # which Cluster replaces with a node address.
     externalTrafficPolicy: Local
+    # -- false opens no NodePort for DHCP on the nodes. Use it when the load
+    # balancer sends to the pods directly, as MetalLB does.
+    allocateLoadBalancerNodePorts: true
     # -- Annotations, e.g. metallb.io/loadBalancerIPs naming serverAddress.
     annotations: {}
 
