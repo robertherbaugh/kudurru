@@ -12,6 +12,12 @@
 //     StatusRefusedACL and, when the query carried EDNS, EDE 18
 //     (Prohibited).
 //
+// A query that passes these rules and asks for a CHAOS identity name
+// (version.bind, version.server, hostname.bind, id.server) is answered here, or
+// refused with Options.RefuseIdentity (identity.go). The health names are not:
+// the ingress stage answers them for every client, because an edge or a VIP
+// probe outside AllowedNetworks would lose its backends otherwise.
+//
 // A query with the credential of a managed device is not judged by its
 // network: Options.Devices admits or refuses it, with the RCODE and the text
 // of dev-docs/device-agent.md 5.8. AllowedNetworks therefore names the
@@ -49,6 +55,15 @@ type Options struct {
 	// KeepMalformed answers malformed queries normally instead of dropping
 	// them (debugging only).
 	KeepMalformed bool
+	// RefuseIdentity refuses the CHAOS identity names for every client.
+	RefuseIdentity bool
+	// RefuseNonRecursive marks each request (pipeline.Request.RefuseNonRecursive),
+	// so that the authoritative stage refuses a query with RD=0 that only another
+	// server can answer.
+	RefuseNonRecursive bool
+	// Identity answers the CHAOS identity names; nil passes them on. Like Devices
+	// it belongs to the Stage, not to a View.
+	Identity *Identity
 	// Devices decides about queries that came with a device credential
 	// (pipeline.Client.Device), after the check for malformed queries and in place
 	// of AllowedNetworks (dev-docs/device-agent.md 6.3). nil refuses every such
@@ -92,13 +107,14 @@ type Stage struct {
 	// Capture reads only the request's original complete serving component.
 	Capture func(*pipeline.Request) (*View, error)
 
+	identity     *Identity
 	devices      *devicegate.Gate
 	deviceExempt func(*pipeline.Request) (bool, error)
 }
 
 // New returns the stage. Prefixes are masked; invalid ones are ignored.
 func New(opts Options) *Stage {
-	s := &Stage{devices: opts.Devices, deviceExempt: opts.DeviceExempt}
+	s := &Stage{identity: opts.Identity, devices: opts.Devices, deviceExempt: opts.DeviceExempt}
 	s.live.Store(viewOf(opts))
 	return s
 }
@@ -223,18 +239,27 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 	case DropSilently:
 		return nil, pipeline.ErrDrop
 	case Refuse:
-		rcode, ede := dns.RcodeRefused, &dns.EDNS0_EDE{InfoCode: dns.ExtendedErrorCodeProhibited}
-		if refusal != "" {
-			rcode, ede.InfoCode = refusal.Answer()
-			ede.ExtraText = string(refusal)
-		}
-		r := pipeline.Reply(req, rcode, pipeline.StatusRefusedACL)
-		if opt := req.Msg.IsEdns0(); opt != nil {
-			r.Msg.SetEdns0(ednsUDPSize, opt.Do())
-			ro := r.Msg.IsEdns0()
-			ro.Option = append(ro.Option, ede)
-		}
+		return refuse(req, refusal), nil
+	}
+	if r := s.identify(v, req); r != nil {
 		return r, nil
 	}
+	req.RefuseNonRecursive = v.opts.RefuseNonRecursive
 	return next(req)
+}
+
+// refuse answers a query that a rule refuses, or with refusal the device gate.
+func refuse(req *pipeline.Request, refusal deviceproto.Refusal) *pipeline.Response {
+	rcode, ede := dns.RcodeRefused, &dns.EDNS0_EDE{InfoCode: dns.ExtendedErrorCodeProhibited}
+	if refusal != "" {
+		rcode, ede.InfoCode = refusal.Answer()
+		ede.ExtraText = string(refusal)
+	}
+	r := pipeline.Reply(req, rcode, pipeline.StatusRefusedACL)
+	if opt := req.Msg.IsEdns0(); opt != nil {
+		r.Msg.SetEdns0(ednsUDPSize, opt.Do())
+		ro := r.Msg.IsEdns0()
+		ro.Option = append(ro.Option, ede)
+	}
+	return r
 }

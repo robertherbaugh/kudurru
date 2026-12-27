@@ -61,12 +61,12 @@ func doctor(ctx context.Context, c *call) error {
 	case err != nil:
 		return err
 	}
-	findings = append(findings, browsers(c.GOOS, c.Homes)...)
+	findings = append(findings, Browsers(c.GOOS, c.Homes)...)
 	for i := range findings {
 		f := &findings[i]
 		f.Message, f.Fix, f.Program = ipc.PlainText(f.Message, 1000, false), ipc.PlainText(f.Fix, 1000, false), ipc.PlainText(f.Program, 200, false)
 	}
-	result, fix, wrong := verdict(findings)
+	result, fix, wrong := Verdict(findings)
 	if wrong && code == ExitOK {
 		code = ExitOther
 	}
@@ -110,9 +110,9 @@ func (c *call) finding(f platform.Finding) {
 	}
 }
 
-// verdict is the one sentence and the one fix at the end: the state when it is a bad one,
+// Verdict is the one sentence and the one fix at the end: the state when it is a bad one,
 // else the worst finding, and the first fix among the worst.
-func verdict(all []platform.Finding) (result, fix string, wrong bool) {
+func Verdict(all []platform.Finding) (result, fix string, wrong bool) {
 	for _, s := range []platform.Severity{platform.SeverityError, platform.SeverityWarning} {
 		for _, f := range all {
 			if f.Severity != s {

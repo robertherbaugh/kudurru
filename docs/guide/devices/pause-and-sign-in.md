@@ -13,6 +13,9 @@ finds such a page by itself.
 2. Open a page in your browser. The sign-in page appears.
 3. Complete the sign-in.
 
+If the page does not appear on Windows or macOS, open **Kudurru Agent** and click
+**Sign in to this network…**.
+
 The agent shows **This network wants you to sign in. Protection returns
 afterwards.** While you sign in, the laptop uses the DNS of that network. After
 the sign-in the agent shows **Protected by** again. This takes a few seconds.
@@ -25,7 +28,19 @@ different network, for example the hotspot of your phone.
 ## Pause the agent
 
 A pause turns off your rules on this laptop for a short time. Use it if a site
-does not work and you want to know if a rule is the reason.
+does not work and you want to know if a rule is the reason. You need no
+administrator rights.
+
+On Windows and macOS:
+
+1. Open **Kudurru Agent**.
+2. Select a time in **Pause for**.
+3. Enter the **Removal code** if the window shows this field. Your administrator has it.
+4. Click **Pause**.
+5. Do your test.
+6. Click **End the pause**.
+
+On each system, in a terminal:
 
 1. Open a terminal on the laptop.
 2. Pause for 10 minutes:
@@ -41,9 +56,8 @@ does not work and you want to know if a rule is the reason.
    kudurru-agent resume
    ```
 
-You need no administrator rights. Without a number the pause takes 5 minutes. The
-icon near the clock has the same functions: **Pause for 5 minutes** and **End
-the pause**.
+Without a number the pause takes 5 minutes. The menu of the icon has the same
+functions: **Pause for 5 minutes** and **End the pause**.
 
 A pause ends by itself. Your administrator sees each pause on the page of the
 device, under **Times without protection**.
@@ -81,4 +95,5 @@ The laptop gets a change when it asks your server for the next name.
 ## Check the result
 
 Run `kudurru-agent pause 1`, then `kudurru-agent status`. The first line shows
-**Paused until** and a time. After 1 minute it shows **Protected by** again.
+**Paused until** and a time. The window on Windows and macOS shows the same.
+After 1 minute both show **Protected by** again.

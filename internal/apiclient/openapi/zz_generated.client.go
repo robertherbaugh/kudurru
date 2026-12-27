@@ -7404,12 +7404,22 @@ type VIPOwnerObservation struct {
 // VersionOutputBody defines model for VersionOutputBody.
 type VersionOutputBody struct {
 	// Api API version (the /api/v1 contract).
-	Api      string `json:"api"`
-	Commit   string `json:"commit"`
-	Date     string `json:"date"`
-	Go       string `json:"go"`
-	Node     string `json:"node"`
-	Platform string `json:"platform"`
+	Api string `json:"api"`
+
+	// Commit Only with a login.
+	Commit *string `json:"commit,omitempty"`
+
+	// Date Only with a login.
+	Date *string `json:"date,omitempty"`
+
+	// Go Only with a login.
+	Go *string `json:"go,omitempty"`
+
+	// Node Name of this node. Only with a login.
+	Node *string `json:"node,omitempty"`
+
+	// Platform Only with a login.
+	Platform *string `json:"platform,omitempty"`
 
 	// TookMs Server-side duration of the request in milliseconds.
 	TookMs  float64 `json:"took_ms"`
@@ -10166,7 +10176,7 @@ type ClientInterface interface {
 
 	// PreviewMigrationWithBody Preview an API migration from Pi-hole v6 or Technitium
 	//
-	// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+	// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -10175,7 +10185,7 @@ type ClientInterface interface {
 
 	// PreviewMigration Preview an API migration from Pi-hole v6 or Technitium
 	//
-	// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+	// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -14428,7 +14438,7 @@ func (c *Client) ListExistingImports(ctx context.Context, reqEditors ...RequestE
 
 // PreviewMigrationWithBody Preview an API migration from Pi-hole v6 or Technitium
 //
-// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
 //
 // Takes any type of body and a specified content type.
 //
@@ -14447,7 +14457,7 @@ func (c *Client) PreviewMigrationWithBody(ctx context.Context, contentType strin
 
 // PreviewMigration Preview an API migration from Pi-hole v6 or Technitium
 //
-// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -30259,7 +30269,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewMigrationWithBodyWithResponse Preview an API migration from Pi-hole v6 or Technitium
 	//
-	// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+	// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -30268,7 +30278,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewMigrationWithResponse Preview an API migration from Pi-hole v6 or Technitium
 	//
-	// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+	// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56008,7 +56018,7 @@ func (c *ClientWithResponses) ListExistingImportsWithResponse(ctx context.Contex
 
 // PreviewMigrationWithBodyWithResponse Preview an API migration from Pi-hole v6 or Technitium
 //
-// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -56023,7 +56033,7 @@ func (c *ClientWithResponses) PreviewMigrationWithBodyWithResponse(ctx context.C
 
 // PreviewMigrationWithResponse Preview an API migration from Pi-hole v6 or Technitium
 //
-// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+// Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

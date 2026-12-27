@@ -15,9 +15,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   credential of its own, so it keeps its policy behind any router, is one client
   in the query log, and can be disabled or revoked at once, on an open connection
   too. Off by default ([guide](docs/deploy/devices.md),
-  [how it works](docs/architecture/devices.md), D431 to D448).
+  [how it works](docs/architecture/devices.md), D431 to D448 and D452).
 - The **Kudurru Agent** for Linux (deb, rpm, archive), and as a preview for Windows
-  (installer, not signed yet) and macOS (archive, command line). It steers the DNS of the
+  (installer, not signed yet) and macOS (archive). On Windows and macOS it has an icon and a
+  window that connect the computer, show its state, pause the protection and check the
+  connection; on Linux an icon with a menu. The command line does the same everywhere. It steers the DNS of the
   system, follows the laptop between networks and says "Protected" only when the
   server has confirmed this device. When the server is away the client group decides
   between the DNS of the network with a warning (the default) and no DNS at all
@@ -34,6 +36,8 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   Kubernetes replicas write it themselves and keep serving enrolled devices while the
   API server is away, and static twins read devices from files
   (`kudurru devices provision --offline`).
+- Helm: `dhcp.service.allocateLoadBalancerNodePorts`, `probes.readiness.initialDelaySeconds` and
+  `edge.updateStrategy` (for an edge DaemonSet). The defaults change nothing.
 - License keys can carry a number of devices. A free personal key covers 100, also one
   that exists already. Existing business, enterprise and trial keys gain none. Devices that are
   enrolled keep working when a key ends (D438).
@@ -44,8 +48,27 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   request form of the website. A form with devices cannot be sent before the terms for
   devices are published.
 
+- `kudurru database migrate` changes the tables of the central database for the new version and
+  waits until they are ready. It is optional: use it before you start the nodes, or to measure the
+  time on a copy of the database (D451).
+- `control.answerIdentity: false` refuses the DNS queries for the version and the host name
+  (`version.bind`, `version.server`, `hostname.bind`, `id.server`). The default answers them as
+  before ([guide](docs/deploy/dns-controls.md#version-and-host-name), D453, #319).
+- `control.nonRecursiveQueries: refuse` refuses queries without the flag "recursion desired" (RD=0)
+  for names that are not local, also when the answer is in the cache. The default `resolve` answers
+  them as before ([guide](docs/deploy/dns-controls.md#queries-without-recursion), D454, #322).
+
 ### Changed
 
+- Helm: the keepalived container has a readiness and a liveness probe, so a rollout waits for
+  keepalived on each node. `edge.podDisruptionBudget` also applies to an edge DaemonSet.
+- The import from Pi-hole or Technitium in the dashboard, and `POST /api/v1/imports/preview`, no
+  longer connect to an address that is local to the node, such as `http://127.0.0.1` or
+  `http://localhost`. For a server on the same computer, enter the LAN address of the computer, or
+  run `kudurru import pihole` or `kudurru import technitium` there. Private networks work as before
+  (D455, #323).
+- `GET /api/v1/version` shows only `version` and `api` without a login. `commit`, `date`, `go`,
+  `platform` and `node` need a login, and are optional in the OpenAPI document (D453, #319).
 - The roles `viewer` and `zone-admin` may see and add their own devices (`devices.own`). It does
   nothing until an administrator turns on enrollment in the browser. `auditor` reads the list
   of devices, `operator` manages them.
@@ -83,6 +106,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Fixed
 
+- The upgrade of a large central database completes. One attempt had a limit of 30 seconds, and
+  each statement a limit of 15 seconds. With some millions of queries it never finished: each
+  attempt loaded the database again, and the central history and statistics stayed off. An attempt
+  now has 6 hours, the other nodes wait for it, and **Diagnosis** shows `CentralMigrating` (D451).
+
 - Signing in again after a session ended works at once. The old cookie of the browser made the
   sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first
   sign-in (nodes with SQLite).
@@ -108,6 +136,13 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 - Preserve pending query-log rollup repairs across restarts so late previous-hour
   writes stay visible to summaries and client counts (#122).
+
+- The VIP of keepalived works again: `kudurru vip run` started keepalived with `--vrrp`. The
+  `kudurru-keepalived` image does not have this option, so keepalived stopped at once with
+  `Unexpected argument(s)`. This applied to the Helm chart and to Compose HA. In the chart, keepalived
+  also could not write its PID files; they are now in `/run/kudurru`.
+- Helm: the keepalived container has the capabilities `KILL`, `CHOWN` and `DAC_OVERRIDE`. Without
+  them it could not stop a health check that hangs, and `kudurru vip` did not see the changes of a VIP.
 
 - The elected writer no longer repeats an unchanged provider authority
   admission every second. Each one held the publication and SQLite writers
@@ -148,6 +183,15 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Security
 
+- RPZ feeds apply to queries without the flag "recursion desired" too. Before, a client got the
+  address of a blocked name with `dig +norecurse`. Block lists were not affected (D454, #322).
+- `control.allowedNetworks` and `control.blockedQTypes` apply to the queries for the version and the
+  host name. Before, clients outside the networks got an answer. The health name
+  `health.kudurru.internal` still gives the node name to every client, because DNS edges and VIP
+  checks need it (D453, #319).
+- The import through the API refuses loopback, link-local, multicast and cloud metadata addresses, so
+  a stolen session or a token with only `settings.write` cannot reach the services of the node
+  itself (D455, #323).
 - Refresh the dependencies for the release. Trivy (all severities) and
   `bun audit` report no findings in the repository's lockfiles, and
   `govulncheck` reports none for the product, the AD protocol spike or the

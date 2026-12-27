@@ -213,7 +213,7 @@ func startSecondaryServingRuntime(t *testing.T, config *memory.Store, dbPath str
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = forward.Set().Close() })
-	chain := pipeline.MustNew(&ingress.Stage{NodeID: "secondary-interop", Version: "test"}, stage, forward)
+	chain := pipeline.MustNew(&ingress.Stage{NodeID: "secondary-interop"}, stage, forward)
 	registry, err := dnsserver.NewRegistry(dnsserver.Options{
 		Handler: &dnsserver.Handler{Chain: chain, Logger: logger}, Logger: logger, TSIG: ring, Sockets: 1,
 	})

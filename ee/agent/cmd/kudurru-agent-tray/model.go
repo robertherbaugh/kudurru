@@ -2,11 +2,11 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"net/url"
 	"slices"
 	"strings"
 
+	"github.com/robertherbaugh/kudurru/ee/agent/cli"
 	"github.com/robertherbaugh/kudurru/ee/agent/ipc"
 	"github.com/robertherbaugh/kudurru/ee/agent/platform"
 )
@@ -31,6 +31,7 @@ const (
 	slotProblem
 	slotCode
 	slotLine1
+	slotOpen
 	slotSignIn
 	slotPortal
 	slotPause
@@ -47,17 +48,19 @@ const (
 func (s slot) line() bool { return s == slotLine1 || s == slotLine2 }
 
 // acts reports whether a click on the slot does something; the others only say something.
-func (s slot) acts() bool { return s >= slotSignIn && s <= slotRecords }
+func (s slot) acts() bool { return s >= slotOpen && s <= slotRecords }
 
-// view is what the icon shows. A slot without a text is not in the menu.
+// view is what the icon and the window show. A slot without a text is not in the menu.
 type view struct {
 	mood   mood
 	tip    string
 	menu   [slots]string
 	hidden bool // the managed policy wants no icon
+	window window
 
 	signIn  string // the address behind slotSignIn
 	minutes int    // behind slotPause
+	most    int    // the longest pause that is allowed now, also with the removal code
 	records string // behind slotRecords
 }
 
@@ -72,20 +75,29 @@ var moods = map[ipc.State]mood{
 	ipc.StateProtected: green, ipc.StateTrusted: green, ipc.StateDegraded: yellow, ipc.StatePortal: yellow, ipc.StateBypassed: yellow, ipc.StateBlocked: red,
 }
 
-// look makes the view of a status. err is why there is none. connect says that this
-// program can start an enrollment (11.10, rule 7), which only the one for Windows can.
-func look(s ipc.Status, err error, connect bool) view {
-	v := view{}
+// enrolled reports whether the computer has a server, or waits for the word of one.
+func enrolled(s ipc.State) bool { return s != ipc.StateUnenrolled && s != ipc.StateRevoked }
+
+// look makes the menu for a status. err is why there is none. window says that this
+// program has a window and can start an enrollment (11.10, rule 7), as on Windows and
+// macOS.
+func look(s ipc.Status, err error, window bool) view {
+	v := view{hidden: s.HideIcon}
 	v.menu[slotLine1], v.menu[slotLine2] = "-", "-"
+	if window {
+		v.menu[slotOpen] = "Open " + productName
+	}
 	if err != nil {
 		v.tip = "The Kudurru Agent service is not running."
 		if !errors.Is(err, ipc.ErrNotRunning) {
 			v.tip = "The Kudurru Agent service does not answer."
 		}
-		v.menu[slotState], v.menu[slotLine1], v.menu[slotLine2] = v.tip, "", ""
+		v.menu[slotState], v.menu[slotLine2] = v.tip, ""
+		if !window {
+			v.menu[slotLine1] = ""
+		}
 		return v
 	}
-	v.hidden = s.HideIcon
 	v.mood = moods[s.State]
 	// The service has cleaned its texts already; this program has other rights and trusts
 	// nobody (rule 9).
@@ -95,7 +107,7 @@ func look(s ipc.Status, err error, connect bool) view {
 		v.menu[slotDevice] = "This computer: " + d
 	}
 	v.menu[slotProblem] = ipc.PlainText(s.EnrollError, maxText, false)
-	enrolled := s.State != ipc.StateUnenrolled && s.State != ipc.StateRevoked
+	has := enrolled(s.State)
 	if u := webAddress(s.SignInURL); u != "" {
 		v.signIn = u
 		v.menu[slotSignIn] = "Sign in at " + ipc.PlainText(host(u), 80, false) + "…"
@@ -106,24 +118,27 @@ func look(s ipc.Status, err error, connect bool) view {
 	if s.State == ipc.StatePortal {
 		v.menu[slotPortal] = "Sign in to this network…"
 	}
-	switch v.minutes = min(pauseMinutes, s.PauseMaxMinutes); {
+	switch {
 	case s.State == ipc.StatePaused:
 		v.menu[slotResume] = "End the pause"
-	// In a protected group a pause needs the removal code, and this menu has no place for
-	// one; the command line does.
-	case v.minutes > 0 && !s.Protected && enrolled && s.State != ipc.StatePending:
-		v.menu[slotPause] = fmt.Sprintf("Pause for %d minutes", v.minutes)
+	case s.PauseMaxMinutes > 0 && has && s.State != ipc.StatePending:
+		v.most, v.minutes = s.PauseMaxMinutes, min(pauseMinutes, s.PauseMaxMinutes)
+		// In a protected group a pause needs the removal code. This menu has no place for
+		// one; the window and the command line do.
+		if !s.Protected {
+			v.menu[slotPause] = "Pause for " + minutes(v.minutes)
+		}
 	}
-	if enrolled {
+	if has {
 		v.menu[slotCheck] = "Check the connection"
-	} else if connect && !s.Enrolling {
+	} else if window && (!s.Enrolling || s.EnrollError != "") { // another link takes the place of one that does not work
 		v.menu[slotConnect] = "Connect to a server…"
 	}
 	v.records = ipc.Records(s.Logging)
 	if n := ipc.PlainText(s.Notice, 1000, true); n != "" {
 		v.records = strings.TrimSpace(v.records + "\n\nNotice of the administrator:\n" + n)
 	}
-	if v.records != "" {
+	if v.records != "" && !window { // the window has it in full
 		v.menu[slotRecords] = "What your server records"
 	}
 	if s.Version != "" {
@@ -131,7 +146,7 @@ func look(s ipc.Status, err error, connect bool) view {
 	} else {
 		v.menu[slotLine2] = ""
 	}
-	if !slices.ContainsFunc(v.menu[slotSignIn:slotLine2], func(s string) bool { return s != "" }) {
+	if !slices.ContainsFunc(v.menu[slotOpen:slotLine2], func(s string) bool { return s != "" }) {
 		v.menu[slotLine1] = ""
 	}
 	return v
@@ -160,15 +175,9 @@ func host(address string) string {
 	return u.Host
 }
 
-// diagnosis is what "Check the connection" shows: the worst that was found and what to do
-// about it.
+// diagnosis is what "Check the connection" says without a window: the worst that was found
+// and what to do about it.
 func diagnosis(all []platform.Finding) string {
-	for _, s := range []platform.Severity{platform.SeverityError, platform.SeverityWarning} {
-		for _, f := range all {
-			if f.Severity == s {
-				return strings.TrimSpace(ipc.PlainText(f.Message, 500, false) + "\n" + ipc.PlainText(f.Fix, 500, false))
-			}
-		}
-	}
-	return "Everything works."
+	result, fix, _ := cli.Verdict(all)
+	return strings.TrimSpace(ipc.PlainText(result, 500, false) + "\n" + ipc.PlainText(fix, 500, false))
 }

@@ -13,12 +13,29 @@ import (
 type Control struct {
 	AllowedNetworks []string `koanf:"allowedNetworks" json:"allowedNetworks"`
 	BlockedQTypes   []string `koanf:"blockedQTypes" json:"blockedQTypes"`
+	// AnswerIdentity answers the CHAOS names version.bind, version.server,
+	// hostname.bind and id.server; false refuses them.
+	AnswerIdentity bool `koanf:"answerIdentity" json:"answerIdentity"`
+	// NonRecursiveQueries is NonRecursiveResolve or NonRecursiveRefuse; empty
+	// is NonRecursiveResolve.
+	NonRecursiveQueries string `koanf:"nonRecursiveQueries" json:"nonRecursiveQueries"`
 }
+
+// Values of control.nonRecursiveQueries: what a query with RD=0 gets for a name
+// that kudurru does not answer from local data.
+const (
+	NonRecursiveResolve = "resolve"
+	NonRecursiveRefuse  = "refuse"
+)
 
 // ControlRules contains detached, canonical typed control configuration.
 type ControlRules struct {
 	AllowedNetworks []netip.Prefix
 	BlockedQTypes   []uint16
+	// RefuseIdentity and RefuseNonRecursive are the values that differ from the
+	// defaults, so that zero rules limit nothing.
+	RefuseIdentity     bool
+	RefuseNonRecursive bool
 }
 
 // Rules validates all inputs before an immutable serving view can be adopted.
@@ -55,6 +72,14 @@ func (c Control) Rules() (ControlRules, error) {
 			return ControlRules{}, fmt.Errorf("control.blockedQTypes[%d]: expected a DNS type mnemonic or TYPE1 through TYPE65535", i)
 		}
 		rules.BlockedQTypes = append(rules.BlockedQTypes, qtype)
+	}
+	rules.RefuseIdentity = !c.AnswerIdentity
+	switch c.NonRecursiveQueries {
+	case "", NonRecursiveResolve:
+	case NonRecursiveRefuse:
+		rules.RefuseNonRecursive = true
+	default:
+		return ControlRules{}, fmt.Errorf("control.nonRecursiveQueries: expected %s or %s", NonRecursiveResolve, NonRecursiveRefuse)
 	}
 	return rules, nil
 }

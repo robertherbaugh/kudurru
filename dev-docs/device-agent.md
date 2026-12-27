@@ -7,8 +7,8 @@ machines with Windows Server 2025 and macOS 15; **no laptop and no Windows 10 or
 11 has run them yet** (16.4). The macOS system extension is deferred (14.2). This text follows the code; where the two
 differ, the code is right and this text has a mistake. The wire protocol in
 section 5 is the contract between the server and the agent, and a change of it
-needs a new format number (5.4). The decisions are rows D431 to D448 of the
-[design record](design-record.md#16-decision-log);
+needs a new format number (5.4). The decisions are rows D431 to D448 and D452
+of the [design record](design-record.md#16-decision-log);
 [how it works](architecture/devices.md) has the diagrams.
 
 In this document "the server" is a kudurru node or cluster that the owner
@@ -79,7 +79,7 @@ an environment variable or a file keeps doing that
 |---|---|---|---|
 | 1 | Dashboard, **Devices** | Clicks **Add a device**. The dialog already holds the server's address in the home network, which the user can change (8.2). Clicks **Create link**. | If devices are off, the same click turns them on, saves the LAN endpoint and fixes the server's instance (8.3). The listener starts without a restart. A token for one use and one hour is created in the default group. |
 | 2 | Laptop | Installs the agent: double-click the installer on Windows, `apt install ./…` or `dnf install ./…` on Linux, one command on macOS. The dialog links to the vendor's download page. | The service starts and changes nothing. |
-| 3 | Laptop | Windows: clicks the kudurru icon, **Connect to a server…**; the link is read from the clipboard. Linux and macOS: pastes one command. The agent shows the server's address and asks once. | The agent enrolls, proves the connection and only then takes over DNS. |
+| 3 | Laptop | Windows and macOS: opens **Kudurru Agent**, **Connect to a server…**; the link is read from the clipboard. Linux: pastes one command. The agent shows the server's address and asks once. | The agent enrolls, proves the connection and only then takes over DNS. |
 
 The dialog then shows the device with its protection state. No step asks about
 a protocol, a port, a certificate or a group. An advanced section holds the
@@ -159,8 +159,9 @@ fails there and nothing is sent to it.
 An icon and one sentence (11.3). "Protected by dns1." is green. Yellow means
 the network's DNS is in use without filtering. Red means names are refused.
 The menu offers a pause within the group's limit, the sign-in page of the
-current Wi-Fi, a connection check, and "What your server records", which states
-the server's real query log mode.
+current Wi-Fi and a connection check. On Windows and macOS there is also a
+window with the same functions, the server's address and its notice. Window and
+menu state the server's real query log mode.
 
 ### 2.4 Leaving
 
@@ -1139,7 +1140,8 @@ address.
 `control.allowedNetworks` therefore means "networks that may ask without a
 device credential". Blocked query types, ingress checks and the rules for
 malformed queries still apply to devices. Ingress must verify a device before
-it answers `version.bind`, a health name or ANY.
+it answers a health name or ANY. The control stage answers `version.bind` after
+its rules (D453).
 
 Limits: a token bucket per device, `devices.rateLimit.qps` (100) with
 `devices.rateLimit.burst` (1000), charged once per request; and 30 failed
@@ -1715,7 +1717,7 @@ Budget: 12,000,000 bytes per binary; probe builds had 5.6 to 6.4 MB.
 ```text
 ee/agent/
   cmd/kudurru-agent/        main and service host
-  cmd/kudurru-agent-tray/   main, Windows and Linux only
+  cmd/kudurru-agent-tray/   main: icon and menu; a window on Windows and macOS
   cli/                      commands, texts, output
   engine/                   run loop, state, health, race, enroll, config, status,
                             portal, trusted networks, steering and its proof, doctor
@@ -1739,8 +1741,9 @@ From this repository the agent imports only `ee/agent/...`,
 server never imports `ee/agent`. A Go test holds both rules for all three
 operating systems and holds third-party modules to a reviewed list:
 `miekg/dns`, `golang.org/x/sys`, `golang.org/x/net`, `godbus/dbus/v5`,
-`Microsoft/go-winio`, `tailscale/wf` with `go4.org/netipx`, and
-`fyne.io/systray` for the Linux tray. No third-party source file is copied.
+`Microsoft/go-winio`, `tailscale/wf` with `go4.org/netipx`,
+`fyne.io/systray` for the Linux tray, and `ebitengine/purego` for the macOS one,
+which calls AppKit without cgo. No third-party source file is copied.
 GPL and EUPL code is neither copied nor ported.
 
 The DoH client is the agent's own, on `net/http` with HTTP/2. The feasibility
@@ -1803,7 +1806,27 @@ and returning to protection, sign-in page, approval, revocation; at most one
 per state and network in 10 minutes. When every endpoint has the scope `lan`
 and none answers, the reason is `lan_only`: one notification per network, no
 more. Away from the networks in which the server answered before, that is so also when
-another machine answers at the address with its own key.
+another machine answers at the address with its own key. macOS shows no
+notifications yet (17).
+
+**The window** of Windows and macOS shows what `kudurru-agent status` prints: the
+sentence with its color, since when, the name of this computer, the server's
+address, what the server records while names go to it, and the administrator's notice. It has a button
+for everything that a person without administrator rights may do: sign in, open
+the page of the network, pause for a time up to the group's limit, end the
+pause, and check the connection, with each finding of `doctor` and what to do
+about it. In a protected group it asks for the removal code before a pause; the
+menu has no place for one and offers no pause there. A computer without a server
+gets three steps and **Connect to a server…** (11.10, rule 7). There are no
+settings in it: the group decides them on the server.
+
+Content, order and layout are decided once, in `window.go`, which knows no
+system and is tested without a desktop. `window_windows.go` and
+`window_darwin.go` draw the pieces with the system's own controls, so keyboard,
+screen reader, large print and dark mode (macOS) come from the system. Both are
+in the one program `kudurru-agent-tray`. Without an argument it opens the
+window, also that of the instance that already runs; with `icon`, which is how
+the system starts it at a login, only the icon.
 
 ### 11.4 Queries
 
@@ -2042,7 +2065,9 @@ rules hold on every system, and each has a test (16.1, 16.2).
    started it; the bytes cross the endpoint.
 4. **Other programs.** The service starts only a fixed list of programs of the
    operating system, by absolute path, with an argument list and an empty
-   environment, never through a shell. Windows libraries are loaded only from
+   environment, never through a shell. What `enroll --clipboard` starts on macOS
+   follows the same rule. The icon uses absolute paths as well; the only shell is
+   the one of the constant text in rule 7. Windows libraries are loaded only from
    the system folder. The restore script on Linux copies saved bytes back; it
    never sources or evaluates the journal.
 5. **Foreign values.** Names, addresses and suffixes from the server, DHCP or a
@@ -2059,7 +2084,15 @@ rules hold on every system, and each has a test (16.1, 16.2).
    link to a program with more rights. **Connect to a server…** starts
    `kudurru-agent enroll --clipboard` with administrator rights; that process
    reads the clipboard once, shows server address and key in a message box of
-   its own, and asks. What the administrator confirms is what is used.
+   its own, and asks. What the administrator confirms is what is used. On macOS
+   the icon starts it with `osascript` and `with administrator privileges`, a
+   constant text without a value in it. macOS runs it outside of the person's
+   session, where there is no clipboard and no screen. So it starts `pbpaste` and
+   the question in the session of the person who owns `/dev/console`, with that
+   person's rights (`launchctl asuser` and `sudo -u`). Only a clear "Yes" counts;
+   "No" is the default. That person's other programs could answer the question,
+   as they could type into any window of that session, but only after the
+   administrator's password.
 8. **Browser.** The service never opens one. A sign-in address from the server
    must be https; the user's own process shows it as text and opens it after a
    click, as an argument to the system's URL opener and never through a shell.
@@ -2119,13 +2152,15 @@ rules hold on every system, and each has a test (16.1, 16.2).
   nothing if no address is free. What remains is the second in which a crashed
   service restarts.
 - Tray program `kudurru-agent-tray.exe` per user, own code on the Windows API,
-  no GUI toolkit. **Connect to a server…** starts the enrollment with
-  administrator rights (11.10, rule 7).
+  no GUI toolkit: an icon with a menu, and a window (11.3). A click on the icon
+  opens the window, a right click the menu. Windows starts the program at a
+  sign-in with the argument `icon`, the Start menu without one. **Connect to a
+  server…** starts the enrollment with administrator rights (11.10, rule 7).
 
 The system test proves the service, the rule, the permits, strict mode and the change
 of the address on Windows Server 2025, with a firewall block of port 53 in the place
-of a VPN (16.4). Not proven there: the tray program, and the events of real adapters
-and of sleep. A restart and a real VPN with a full tunnel are still to be tried (16.3).
+of a VPN (16.4). Not proven there: the tray program on a desktop that somebody sees, and
+the events of real adapters and of sleep. A restart and a real VPN with a full tunnel are still to be tried (16.3).
 
 ## 13. Linux
 
@@ -2180,15 +2215,30 @@ the DNS server of each active network service and restores the previous values
 from the journal. Installed with `kudurru-agent install --preview`, which says:
 "Preview: for testing, not for managed computers." The program goes to
 `/Library/Kudurru Agent`, not to `/usr/local`, which belongs to the user on many
-Macs. Known gaps: a VPN's own DNS wins, no strict mode, no icon. On the runner
+Macs. Known gaps: a VPN's own DNS wins, no strict mode, no notifications, no
+installer. On the runner
 (macOS 15) the program of a normal user could not listen on `127.0.0.1:53`, but
 on port 53 of all addresses it could. Such a program may answer in the second
 between a crash of the agent and its next start.
 
+`install` also makes an application from `kudurru-agent-tray`, which the archive
+holds beside the agent:
+
+| Place | What |
+|---|---|
+| `/Library/Kudurru Agent/Kudurru Agent.app` | The application: the program, an `Info.plist` and the icon. Only root can change it, because launchd starts it for every user (11.10, rule 1). The program is copied only when it is a regular file of the same owner as the agent beside it |
+| `/Library/LaunchAgents/io.kudurru.agent.icon.plist` | Starts it with `icon` at each login. `install` starts it at once for the person at the screen |
+| `/Applications/Kudurru Agent.app` | A link to it, so that people find it in the Finder. `install` leaves alone what is there already. Spotlight does not find a link |
+
+It has an icon in the menu bar and none in the Dock (`LSUIElement`). A failure
+of this part is a warning: the service protects without it. `uninstall` removes
+all three. The application is not signed; its program has only the ad-hoc
+signature that Go writes for Apple silicon.
+
 ### 14.2 Product, deferred
 
-A signed and notarized package with a menu bar app and a system extension
-(`NEDNSProxyProvider`) that hosts the Go core through a C bridge, for macOS 15
+A signed and notarized package with the menu bar app of 14.1 or one in Swift, and a
+system extension (`NEDNSProxyProvider`) that hosts the Go core through a C bridge, for macOS 15
 and later. The system hands DNS flows to the extension; there is no loopback
 listener. Bundle IDs `io.kudurru.agent` and `io.kudurru.agent.dnsproxy`. It
 needs the Apple developer account of Kudurru Security, LLC, the DNS proxy
@@ -2206,7 +2256,7 @@ It never comes from the owner's server.
 
 | File | Built by | Signed by |
 |---|---|---|
-| `kudurru-agent_<version>_<os>_<arch>.tar.gz`, `.zip` for Windows | GoReleaser, build id `kudurru-agent`; the tray for Windows and Linux is a second id `kudurru-agent-tray` | cosign over `checksums.txt` |
+| `kudurru-agent_<version>_<os>_<arch>.tar.gz`, `.zip` for Windows | GoReleaser, build id `kudurru-agent`; the tray is a second id `kudurru-agent-tray` | cosign over `checksums.txt` |
 | `kudurru-agent` as `.deb` and `.rpm` for amd64 and arm64, with the usual file names of each format | nfpm in GoReleaser. No apk: there is no OpenRC service file yet | cosign over `checksums.txt` |
 | `kudurru-agent_<version>_windows_{x64,arm64}.msi`, with `_unsigned` before the ending until signing is on (15.3) | `agent-installers.yml`: wixl on Linux, from the programs of the release | Azure Artifact Signing through jsign; cosign over `checksums-installers.txt` |
 | `kudurru-agent_<version>_macos.pkg` (later) | Apple's tools on a macOS runner | Developer ID, notarized |
@@ -2216,12 +2266,13 @@ enrollment does. Removing it restores the settings. A deb or rpm on a machine wi
 `kudurru-agent install` takes over: it removes that copy and its unit and keeps
 the enrollment.
 
-Linux does not wait for the installers. `publish.yml` makes the release with all
-archives, deb and rpm. Its last job calls `agent-installers.yml`, which takes the
-Windows programs out of that release, checks their signature, builds the MSI files
-and adds them a few minutes later. They have a list of checksums of their own,
-`checksums-installers.txt`, whose signature carries the identity of
-`agent-installers.yml` and not that of `publish.yml`.
+Releases are immutable: GitHub takes no more files once one is published. So
+`publish.yml` makes a draft with all archives, deb and rpm, and hands the Windows
+programs to `agent-installers.yml` as an artifact of the run. That checks their
+signature, builds the MSI files and adds them to the draft. The last job,
+`publish-release`, publishes the draft when it is complete (D450). The installers
+have a list of checksums of their own, `checksums-installers.txt`, whose signature
+carries the identity of `agent-installers.yml` and not that of `publish.yml`.
 
 ### 15.2 MSI
 
@@ -2229,8 +2280,9 @@ Per machine, no dialogs, fixed upgrade code, upgrades keep the enrollment.
 Properties: `ENROLL_LINK`, `REENROLL=1`, `HIDE_TRAY=1`, `ALLOW_SERVER=1`,
 `REMOVAL_CODE`. The installer does not use the network; the service enrolls.
 `HIDE_TRAY` and `ALLOW_SERVER` are remembered in `HKLM\SOFTWARE\Kudurru\Agent`, so
-an upgrade need not repeat them. A Start menu entry shows the icon at once after
-an installation; by itself it comes with the next sign-in. The package cannot be
+an upgrade need not repeat them. A Start menu entry opens the window and with it
+the icon at once after an installation; by itself the icon comes with the next
+sign-in, without the window. The package cannot be
 advertised (`AllowAdvertise="no"`): `msiexec /i … ADVERTISE=ALL` would take the
 service away from an installed agent without any action, so without the code and
 with DNS still pointing at the agent. With the attribute Windows makes a complete
@@ -2376,14 +2428,20 @@ virtual machines of GitHub (16.2):
 |---|---|
 | `TestWindows`, Windows Server 2025 x64 | Installation, the rights of a normal user, enrollment, the rule, its volatile key, the filters beside a block of port 53, rules of others in the place of the group policy, also one for all names, `restore` while the service does not run, a rule that somebody takes away, a pause, a kill, a crash loop, the port taken by another program, a closed and strict group, the removal code, and DNS settings as before |
 | `TestWindowsInstaller`, the same machine | The MSI: installation, a repair with a foreign link, an upgrade, an upgrade that fails, removal with and without a code, what a normal user can do, and no link or code in a log |
-| `TestMac`, macOS 15 on Apple silicon | The preview: installation, rights, enrollment, settings that somebody changes, a kill, a crash loop, strict mode refused, the removal code, and DNS settings as before |
+| `TestMac`, macOS 15 on Apple silicon | The preview: installation, the application with its link, its icon that launchd starts, its rights and its removal, rights, enrollment, settings that somebody changes, a kill, a crash loop, strict mode refused, the removal code, and DNS settings as before |
+| `TestDesktop` of the tray program, both machines | The window with the controls of the system and a stand-in for the service: its texts, a pause with the code, a check, closing and opening it again, and on macOS the icon that a policy hides |
+
+Nobody has looked at the window there. Its look was checked on Linux only, in each
+state: the Windows program under Wine and the macOS code on GNUstep. Every message
+to AppKit was compared with the declarations of Apple.
 
 **Never run:**
 
 - Windows 10 and 11, Windows on ARM and an Intel Mac; a laptop with Windows or macOS, and
   with it sleep, a restart, a change of the Wi-Fi and a real VPN. The rest of the lists in
   the [release checklist](release-checklist.md#the-kudurru-agent).
-- The status icon on a real desktop, on any system.
+- The status icon and the window on a real desktop, on any system, and with them the
+  enrollment that starts there.
 - Enrollment through Intune, Group Policy or another device management.
 - Signing, and `agent-installers.yml`, which starts with a release.
 - A real Kubernetes cluster, ingress controller or load balancer in front of a real
@@ -2401,7 +2459,7 @@ missing.
 
 | Gate | Requirement | State |
 |---|---|---|
-| DG1 | A home user with a license key adds a laptop with the three steps of 2.1 and without choosing a protocol, port, certificate or group. | Proven by `TestHome` and `dashboard/e2e/devices.spec.ts`. Open: a person with a laptop, on Windows (the icon, `enroll --clipboard`) and macOS (the pasted command) |
+| DG1 | A home user with a license key adds a laptop with the three steps of 2.1 and without choosing a protocol, port, certificate or group. | Proven by `TestHome` and `dashboard/e2e/devices.spec.ts`. Open: a person with a laptop, on Windows and macOS (the window, `enroll --clipboard`) |
 | DG2 | The device keeps its policy at home, on a foreign network and behind an address that is itself an IP, MAC or network match of another group. | Proven by `TestHome`, `TestEdge` and `TestDeviceTierBeatsEveryOther` |
 | DG3 | Revoke, disable and a group change apply to the next query after the change reached the node, on an open connection too; a connected follower has it after its next pull. | Proven by `TestHome`, `TestDeviceRevokedOnAnOpenConnection`, `TestCluster` and `TestRunServeDevicesFollower` |
 | DG4 | The credential and the token appear in no log, audit event, trace, metric, export, database, process list, diagnosis bundle or installer log, except the token in the command lines of an unattended MSI installation while it runs. | Proven by `TestHome`, `TestCredentials`, `TestNoSecretsAnywhere`, `TestDeviceSecretsAreNotLogged`, `TestLinux` for the process list and the log of `sudo`, and `TestWindowsInstaller` for the log of the installer and the event log, also of an action that fails |
@@ -2424,7 +2482,8 @@ still to do.
 
 | Item | Why, and what is prepared |
 |---|---|
-| macOS app and system extension (14.2) | Needs the Apple account, the entitlement and a real Mac. The core has the seam |
+| macOS system extension and a signed app (14.2) | Needs the Apple account, the entitlement and a real Mac. The core has the seam |
+| Notifications on macOS | `UNUserNotificationCenter` takes an Objective-C block, and blocks made by `purego` 0.11.3 can corrupt memory (its issue 581). It also wants an application with a seal. The icon and the window say the same. Go 1.28 needs a newer `purego` in any case (its issue 574): update that first |
 | Self-update for Windows and macOS | Needs signed releases first. Design: vendor manifest at an address compiled into the agent, offline root key, staged rollout, rollback. The server only ever names a channel |
 | DoH3 in the agent | Would link the patched QUIC library. `http3` is in the config |
 | Client certificates or signed requests instead of a bearer secret | The credential list and its `form` leave room |

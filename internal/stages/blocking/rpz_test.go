@@ -302,7 +302,7 @@ func TestRPZCoverageBoundaryAndBypassGuards(t *testing.T) {
 			out.Close()
 		})
 	}
-	for _, guard := range []string{"disabled", "toggle", "RD", "class", "opcode", "transfer", "no policy"} {
+	for _, guard := range []string{"disabled", "toggle", "class", "opcode", "transfer", "no policy"} {
 		t.Run(guard, func(t *testing.T) {
 			s := rpzStage(t, nil, Options{RPZ: func(*pipeline.Request) (*rpz.Selection, error) { t.Fatal("guard captured RPZ"); return nil, nil }})
 			req := rpzRequest(t)
@@ -313,8 +313,6 @@ func TestRPZCoverageBoundaryAndBypassGuards(t *testing.T) {
 				if _, err := s.Toggle().Disable(time.Minute); err != nil {
 					t.Fatal(err)
 				}
-			case "RD":
-				req.Msg.RecursionDesired = false
 			case "class":
 				req.Msg.Question[0].Qclass = dns.ClassCHAOS
 			case "opcode":
@@ -331,6 +329,39 @@ func TestRPZCoverageBoundaryAndBypassGuards(t *testing.T) {
 			}
 			out.Close()
 		})
+	}
+}
+
+// kudurru recurses for a query with RD=0, so a feed applies to it as to one with
+// RD=1: by the name, by an address in the answer, and with a local alias.
+func TestRPZIgnoresRecursionDesired(t *testing.T) {
+	for _, tc := range []struct {
+		name, rule string
+		rcode      int
+		answers    int
+	}{
+		{"name", "bad.test.policy.test. IN CNAME .", dns.RcodeNameError, 0},
+		{"response address", "32.77.2.0.192.rpz-ip.policy.test. IN CNAME .", dns.RcodeNameError, 0},
+		{"alias", "bad.test.policy.test. IN CNAME target.test.", dns.RcodeSuccess, 2},
+	} {
+		for _, rd := range []bool{true, false} {
+			s := rpzStage(t, rpz.NewSelection(rpzFeed(t, "default/feed", rpzEpoch.Add(time.Minute), tc.rule)), Options{})
+			req := rpzRequest(t)
+			req.Msg.RecursionDesired = rd
+			out, err := s.Serve(req, func(r *pipeline.Request) (*pipeline.Response, error) {
+				if r.Question().Name == "target.test." {
+					if !r.Msg.RecursionDesired {
+						t.Errorf("%s, RD=%v: the target was asked without recursion", tc.name, rd)
+					}
+					return rpzRaw(t, r, "target.test. 300 IN A 192.0.2.9"), nil
+				}
+				return rpzRaw(t, r, "bad.test. 300 IN A 192.0.2.77"), nil
+			})
+			if err != nil || out.Status != pipeline.StatusBlockedRPZ || out.Msg.Rcode != tc.rcode || len(out.Msg.Answer) != tc.answers || out.Msg.RecursionDesired != rd {
+				t.Errorf("%s, RD=%v: %+v, %v", tc.name, rd, out, err)
+			}
+			out.Close()
+		}
 	}
 }
 

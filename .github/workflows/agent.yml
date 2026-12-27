@@ -214,15 +214,17 @@ jobs:
       - name: System test
         if: ${{ !cancelled() }}
         run: |
-          go build -o "$RUNNER_TEMP/kudurru-agent" ./ee/agent/cmd/kudurru-agent
+          mkdir "$RUNNER_TEMP/agent"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agent" ./ee/agent/cmd/...
           go test -c -o "$RUNNER_TEMP/system.test" ./ee/agent/systemtest
           cd ee/agent/systemtest
-          sudo env KUDURRU_AGENT_SYSTEM_TESTS=1 KUDURRU_AGENT_PROGRAM="$RUNNER_TEMP/kudurru-agent" \
+          sudo env KUDURRU_AGENT_SYSTEM_TESTS=1 KUDURRU_AGENT_PROGRAM="$RUNNER_TEMP/agent/kudurru-agent" \
             "$RUNNER_TEMP/system.test" -test.v -test.timeout 40m
       - name: Put DNS back
         if: always()
         run: |
           sudo launchctl bootout system/io.kudurru.agent 2>/dev/null || true
+          launchctl bootout "gui/$(id -u)/io.kudurru.agent.icon" 2>/dev/null || true
           sudo networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//' | while read -r service; do
             if networksetup -getdnsservers "$service" | grep -q '^127\.'; then sudo networksetup -setdnsservers "$service" empty; fi
           done

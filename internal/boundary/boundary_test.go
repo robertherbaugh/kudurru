@@ -129,6 +129,7 @@ func TestEEImportersAreReviewed(t *testing.T) {
 // names each of them; none may be GPL or EUPL.
 var agentModules = map[string]string{
 	"fyne.io/systray":               "Apache-2.0",
+	"github.com/ebitengine/purego":  "Apache-2.0",
 	"github.com/Microsoft/go-winio": "MIT",
 	"github.com/godbus/dbus/v5":     "BSD-2-Clause",
 	"github.com/miekg/dns":          "BSD-3-Clause",

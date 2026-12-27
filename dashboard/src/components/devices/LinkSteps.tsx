@@ -108,15 +108,20 @@ export function LinkSteps({ created, device, reach, renewal }: LinkStepsProps) {
       </Step>
 
       <Step n={2} title="Connect it">
-        {system === 'windows' ? (
+        {system === 'linux' ? (
           <>
-            <CopyText key="link" text={created.link} name="Link" label="Copy link" variant="primary" testId="device-link" />
-            <Text as="p">Then open “Kudurru Agent” in the Start menu, click its icon near the clock and choose “Connect to a server…”. It finds the copied link by itself and asks once.</Text>
+            <CopyText key="command" text={created.commands.linux} name="Command" label="Copy command" variant="primary" testId="device-command" />
+            <Text as="p">Paste it into the Terminal app on the laptop and press Enter. It asks for the password of the laptop, shows the address of this server and asks once.</Text>
           </>
         ) : (
           <>
-            <CopyText key={system} text={created.commands[system]} name="Command" label="Copy command" variant="primary" testId="device-command" />
-            <Text as="p">Paste it into the Terminal app on the laptop and press Enter. It asks for the password of the laptop, shows the address of this server and asks once.</Text>
+            <CopyText key="link" text={created.link} name="Link" label="Copy link" variant="primary" testId="device-link" />
+            <Text as="p">
+              Then open “Kudurru Agent” in the {system === 'windows' ? 'Start menu' : 'Applications folder'} and click “Connect to a server…”. It asks for administrator rights, finds the copied link by itself, shows the address of this server and asks once.
+            </Text>
+            {device ? (
+              <Text as="p">If the window does not show this button, the laptop still has its old connection. Then use the {system === 'windows' ? 'PowerShell' : 'Terminal'} command under “Other ways to bring the link to the laptop”.</Text>
+            ) : null}
           </>
         )}
         <Text type="supporting" as="p">
@@ -124,7 +129,7 @@ export function LinkSteps({ created, device, reach, renewal }: LinkStepsProps) {
         </Text>
         <Collapsible trigger={<Text>Other ways to bring the link to the laptop</Text>} defaultIsOpen={false} chevronPosition="start">
           <VStack gap={4} paddingBlock={2}>
-            {system !== 'windows' ? <CopyText text={created.link} name="Link" label="Copy link" testId="device-link" /> : null}
+            {system === 'linux' ? <CopyText text={created.link} name="Link" label="Copy link" testId="device-link" /> : null}
             <VStack gap={1}>
               <Text weight="semibold">QR code</Text>
               <Text type="supporting" as="p">
@@ -132,6 +137,12 @@ export function LinkSteps({ created, device, reach, renewal }: LinkStepsProps) {
               </Text>
               <QRCode text={created.link} label="QR code of the link" />
             </VStack>
+            {system === 'macos' ? (
+              <VStack gap={1}>
+                <Text weight="semibold">Terminal</Text>
+                <CopyText text={created.commands.macos} name="Command" label="Copy command" testId="device-command" />
+              </VStack>
+            ) : null}
             {system === 'windows' ? (
               <>
                 <VStack gap={1}>

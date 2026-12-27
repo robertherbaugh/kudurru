@@ -145,7 +145,7 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 	}
 	q := m.Question[0]
 	if q.Qclass != dns.ClassINET {
-		return next(req)
+		return s.leave(req, next)
 	}
 
 	var set zone.Set
@@ -170,7 +170,7 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 				return response, nil
 			}
 		}
-		return next(req)
+		return s.leave(req, next)
 	}
 	req.Zone = z
 	if !queryAllowed(req, z) {
@@ -198,7 +198,7 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 		}
 		req.UpstreamGroup = z.UpstreamGroup()
 		req.DNSSECValidation = z.DNSSECValidation()
-		return next(req)
+		return s.leave(req, next)
 	}
 	if z.Type() == v1alpha1.ZoneTypeStub {
 		if gate != zone.GateOpen {
@@ -467,6 +467,24 @@ func (s *Stage) reply(req *pipeline.Request, z *zone.Zone, res *zone.Result, ans
 		origin = pipeline.OriginFailure
 	}
 	return &pipeline.Response{Msg: m, Status: pipeline.StatusAuthoritative, Upstream: upstreamName(z), Origin: origin, Modified: modified, Security: pipeline.Security{State: pipeline.ValidationUnknown}}
+}
+
+// leave passes a question that no local data answers to the stages that ask the
+// cache and other servers. A client that did not ask for recursion is refused here
+// when the control stage marked the request: before the cache too, so that RD=0 does
+// not show what is in it. The error is the one RFC 8914 names for this case.
+func (s *Stage) leave(req *pipeline.Request, next pipeline.Next) (*pipeline.Response, error) {
+	if !req.RefuseNonRecursive || req.Msg.RecursionDesired {
+		return next(req)
+	}
+	r := pipeline.Reply(req, dns.RcodeRefused, pipeline.StatusRefusedACL)
+	r.Origin = pipeline.OriginFailure
+	r.Msg.RecursionAvailable = s.RecursionAvailable
+	s.finish(req, r.Msg)
+	if opt := r.Msg.IsEdns0(); opt != nil {
+		opt.Option = append(opt.Option, &dns.EDNS0_EDE{InfoCode: dns.ExtendedErrorCodeNotAuthoritative})
+	}
+	return r, nil
 }
 
 // unsynced is the answer while the zone cache cannot vouch for the data

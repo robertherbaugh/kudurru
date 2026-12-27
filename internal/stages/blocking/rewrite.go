@@ -100,7 +100,7 @@ func failedRewriteTarget(req *pipeline.Request, synthetic, dependency *pipeline.
 	out.Msg.Question = append([]dns.Question(nil), req.Msg.Question...)
 	out.Msg.Answer, out.Msg.Ns = nil, nil
 	out.Msg.Authoritative, out.Msg.AuthenticatedData = false, false
-	out.Msg.CheckingDisabled = req.Msg.CheckingDisabled
+	out.Msg.RecursionDesired, out.Msg.CheckingDisabled = req.Msg.RecursionDesired, req.Msg.CheckingDisabled
 	out.Origin, out.Modified, out.Cacheable = pipeline.OriginFailure, true, false
 	out.List, out.Rule = synthetic.List, synthetic.Rule
 	return &out
@@ -134,6 +134,9 @@ func (s *Stage) targetRequest(req *pipeline.Request, target string) (*pipeline.R
 	sub := *req
 	sub.Msg = req.Msg.Copy()
 	sub.Msg.Question[0].Name = target
+	// kudurru makes this question, whatever the client asked for: with RD=0 the
+	// alias would come back without its target.
+	sub.Msg.RecursionDesired = true
 	sub.Ctx = context.WithValue(ctx, rewriteContextKey{}, trace)
 	if s.opts.ResolveTarget != nil {
 		sub.Zone, sub.DNSSECValidation, sub.UpstreamGroup = nil, nil, ""

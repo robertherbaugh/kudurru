@@ -46,8 +46,8 @@ builds:
       - -X github.com/robertherbaugh/kudurru/internal/version.Date={{ .CommitDate }}
     mod_timestamp: "{{ .CommitTimestamp }}"
   # The Kudurru Agent for laptops and desktops (dev-docs/device-agent.md 15.1) and
-  # its status icon, which macOS does not have. A Windows program without a console
-  # window needs its own linker flag.
+  # its status icon with the window. A Windows program without a console window needs
+  # its own linker flag.
   - id: kudurru-agent
     main: ./ee/agent/cmd/kudurru-agent
     binary: kudurru-agent
@@ -69,7 +69,7 @@ builds:
     env:
       - CGO_ENABLED=0
       - GOPROXY=off
-    goos: [linux, windows]
+    goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags:
@@ -102,7 +102,6 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    allow_different_binary_count: true
     name_template: "kudurru-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
@@ -359,7 +358,12 @@ release:
     owner: robertherbaugh
     name: kudurru
   prerelease: auto
-  draft: false
+  # Releases are immutable: GitHub takes no files after the publication. So this
+  # stays a draft until agent-installers.yml has added its files, and the last
+  # job of publish.yml publishes it (hack/publish-release.sh). A second run
+  # starts over with a new draft.
+  draft: true
+  replace_existing_draft: true
   extra_files:
     - glob: ./bin/release/crds.yaml
     - glob: ./bin/release/install.yaml
@@ -368,7 +372,7 @@ release:
     Helm: `helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version {{ .Version }}`, then
     `helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version {{ .Version }}`.
     Kudurru Agent for laptops and desktops: the files named `kudurru-agent`. Those for Windows and macOS are preview builds.
-    The Windows installers come a few minutes later with `checksums-installers.txt`, which `agent-installers.yml` signs, not `publish.yml`.
+    The Windows installers have their own list, `checksums-installers.txt`, which `agent-installers.yml` signs, not `publish.yml`.
     Verify: `cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig --certificate-identity-regexp '^https://github\.com/robertherbaugh/kudurru/\.github/workflows/publish\.yml@refs/heads/release(-candidate)?$' --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt`.
 
 changelog:

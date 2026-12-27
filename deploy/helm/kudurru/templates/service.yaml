@@ -140,6 +140,7 @@ spec:
   type: {{ .service.type }}
   {{- if eq .service.type "LoadBalancer" }}
   loadBalancerIP: {{ .serverAddress }}
+  allocateLoadBalancerNodePorts: {{ .service.allocateLoadBalancerNodePorts }}
   {{- with .service.loadBalancerClass }}
   loadBalancerClass: {{ . }}
   {{- end }}

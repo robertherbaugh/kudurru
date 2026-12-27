@@ -197,7 +197,8 @@ describe('add a device', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'macOS (preview)' }));
     expect(dialog).toHaveTextContent(warning);
     expect(screen.getByTestId('device-install')).toHaveTextContent('sudo ./kudurru-agent install --preview');
-    expect(screen.getByTestId('device-command')).toHaveTextContent("'/Library/Kudurru Agent/kudurru-agent' enroll -");
+    expect(screen.getByTestId('device-link')).toHaveTextContent('kudurru-agent://enroll#');
+    expect(screen.getByText(/“Kudurru Agent” in the Applications folder and click “Connect to a server…”/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Windows (preview)' }));
     expect(dialog).toHaveTextContent(warning);
     expect(screen.queryByTestId('device-install')).toBeNull();
@@ -206,10 +207,22 @@ describe('add a device', () => {
     expect(dialog).toHaveTextContent('The file checksums-installers.txt on the download page');
     expect(screen.queryByTestId('device-command')).toBeNull();
     expect(screen.getByTestId('device-link')).toHaveTextContent('kudurru-agent://enroll#');
-    expect(screen.getByText(/Connect to a server…/)).toBeInTheDocument();
+    expect(screen.getByText(/“Kudurru Agent” in the Start menu and click “Connect to a server…”/)).toBeInTheDocument();
     fireEvent.click(button('Other ways to bring the link to the laptop'));
     expect(await screen.findByRole('img', { name: 'QR code of the link' })).toBeInTheDocument();
     expect(screen.getByText(/msiexec/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'macOS (preview)' }));
+    expect(await screen.findByTestId('device-command')).toHaveTextContent("'/Library/Kudurru Agent/kudurru-agent' enroll -");
+  });
+
+  it('does not say that the link is copied when it was the command', async () => {
+    await open('empty');
+    fireEvent.click(await screen.findByRole('button', { name: 'Create link' }));
+    // jsdom has no clipboard, so the button selects the text.
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy command' }));
+    expect(screen.getByTestId('device-command')).toHaveTextContent('to copy the selected text.');
+    fireEvent.click(screen.getByRole('radio', { name: 'Windows (preview)' }));
+    expect(screen.getByTestId('device-link')).not.toHaveTextContent('to copy the selected text.');
   });
 
   it('shows the laptop as soon as it connects', async () => {
@@ -823,6 +836,11 @@ describe('the page of a device', () => {
     const arrival = await within(dialog).findByTestId('device-arrival');
     expect(sent('POST', '/devices/tokens').map((c) => c.body)).toEqual([{ device: 'p3xw6rbn2kfa' }]);
     expect(dialog).toHaveTextContent('Skip this step if the kudurru agent is still on it.');
+    // The window of the agent has no way to a server while the laptop still has one.
+    const hint = 'Then use the Terminal command under “Other ways to bring the link to the laptop”.';
+    expect(dialog).not.toHaveTextContent(hint);
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'macOS (preview)' }));
+    expect(dialog).toHaveTextContent(hint);
     expect(arrival).toHaveTextContent('Waiting for the laptop');
     enrollWith('j6r3connecta');
     await waitFor(() => expect(arrival).toHaveTextContent("Sam's MacBook"));

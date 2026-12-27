@@ -401,6 +401,16 @@ spec:
                           type: string
                         maxItems: 10000
                         type: array
+                      answerIdentity:
+                        description: Answer version.bind, version.server, hostname.bind
+                          and id.server (class CHAOS) with the kudurru version and
+                          the host name. The allowed networks and blocked query types
+                          apply first. Off refuses these names for every client. The
+                          health name health.kudurru.internal always answers with
+                          the node name, also outside the allowed networks, because
+                          edges and VIP checks need it. Changes take effect without
+                          restart.
+                        type: boolean
                       blockedQTypes:
                         description: DNS query types refused for every client, including
                           loopback, for example ANY or HINFO. Empty blocks none. At
@@ -413,6 +423,20 @@ spec:
                           type: string
                         maxItems: 10000
                         type: array
+                      nonRecursiveQueries:
+                        description: 'Queries without the recursion desired flag (RD=0),
+                          for example from dig +norecurse, for a name that is in a
+                          forward zone or in no zone: resolve answers them like other
+                          queries, with all filters; refuse answers REFUSED without
+                          a cache lookup or an upstream query, so clients cannot test
+                          what is in the cache. Local zones, stub referrals, DHCP
+                          names and health names always answer. Changes take effect
+                          without restart.'
+                        enum:
+                        - resolve
+                        - refuse
+                        maxLength: 8192
+                        type: string
                     type: object
                   database:
                     properties:

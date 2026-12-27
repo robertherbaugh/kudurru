@@ -2038,7 +2038,7 @@ export interface paths {
         put?: never;
         /**
          * Preview an API migration from Pi-hole v6 or Technitium
-         * @description Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
+         * @description Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur.
          */
         post: operations["previewMigration"];
         delete?: never;
@@ -7599,11 +7599,16 @@ export interface components {
         VersionOutputBody: {
             /** @description API version (the /api/v1 contract). */
             api: string;
-            commit: string;
-            date: string;
-            go: string;
-            node: string;
-            platform: string;
+            /** @description Only with a login. */
+            commit?: string;
+            /** @description Only with a login. */
+            date?: string;
+            /** @description Only with a login. */
+            go?: string;
+            /** @description Name of this node. Only with a login. */
+            node?: string;
+            /** @description Only with a login. */
+            platform?: string;
             /**
              * Format: double
              * @description Server-side duration of the request in milliseconds.

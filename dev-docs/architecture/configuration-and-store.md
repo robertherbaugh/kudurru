@@ -136,13 +136,17 @@ converter locally; `--apply` starts the same background job and `--wait` polls
 its report. `POST /imports/apply` remains available for synchronous callers.
 A preview never writes destination state. These REST routes require `settings.write`,
 because administrators intentionally connect to private source networks.
-This permission grants SSRF-equivalent network access: even a role with
-only `settings.write` can send credentialed requests to caller-selected
-HTTP(S) targets, including loopback, link-local metadata addresses and
-internal services. Source HTTP failure status codes are visible; error
-response bodies are not. Grant the permission only to trusted administrators
-and use network egress controls to restrict which destinations the server
-can reach.
+Even a role with only `settings.write` can thus send credentialed requests to
+caller-selected HTTP(S) targets in private networks, Kubernetes Pod and Service
+addresses included. Addresses local to the node are refused (D455):
+`importers.PreviewFromNode` puts `listfetcher.GuardTransport`, the guard of the
+block lists, around its client, so loopback, link-local, unspecified, multicast
+and known metadata addresses fail before a connection, on the resolved address.
+`blocking.allowLocalListURLs` does not apply. The CLI calls `importers.Preview`,
+which has no guard, because it connects from the user's computer. Source HTTP
+failure status codes are visible; error response bodies are not. Grant the
+permission only to trusted administrators and use network egress controls to
+restrict which destinations the server can reach.
 
 Source credentials exist only during the request: Technitium uses a bearer
 token, Pi-hole an application password and a temporary session that is closed
@@ -942,7 +946,8 @@ sequenceDiagram
 
 ### Global DNS controls
 
-`control.allowedNetworks` and `control.blockedQTypes` are cluster-scope hot
+`control.allowedNetworks`, `control.blockedQTypes`, `control.answerIdentity` and
+`control.nonRecursiveQueries` are cluster-scope hot
 settings. Validation compiles bounded CIDR/type lists before adoption. The
 complete SQLite publisher owns a detached immutable `control` component from
 its exact settings image; DNS captures it through `BindDNS`. Held requests and

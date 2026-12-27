@@ -17,9 +17,10 @@ import (
 // environment has no say.
 func TestSource(t *testing.T) {
 	const tray = "../../cmd/kudurru-agent-tray/"
-	starts := map[string]string{ // who may start programs, and how
-		"../osdarwin/run_darwin.go": "exec.CommandContext(ctx, program, args)",
-		tray + "tray_linux.go":      "exec.Command(opener, address)",
+	starts := map[string][]string{ // who may start programs, and how
+		"../osdarwin/run_darwin.go": {"exec.CommandContext(ctx, program, args)"},
+		tray + "tray_linux.go":      {"exec.Command(opener, address)"},
+		tray + "tray_darwin.go":     {"exec.Command(opener, address)", `exec.Command(osascript, "-e", enrollment)`},
 	}
 	var paths []string
 	for _, pattern := range []string{"*.go", "../oswin/*.go", "../osdarwin/*.go", tray + "*.go", "../../ipc/*_windows.go", "../../store/*_windows.go", "../../cmd/kudurru-agent/*_windows.go"} {
@@ -42,7 +43,7 @@ func TestSource(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, i := range file.Imports {
-			if name, _ := strconv.Unquote(i.Path.Value); name == "plugin" || name == "C" || (name == "os/exec" && starts[path] == "") {
+			if name, _ := strconv.Unquote(i.Path.Value); name == "plugin" || name == "C" || (name == "os/exec" && starts[path] == nil) {
 				t.Errorf("%s imports %s", path, name)
 			}
 		}
@@ -64,15 +65,18 @@ func TestSource(t *testing.T) {
 			}
 			var args []string
 			for _, a := range call.Args {
-				if x, ok := a.(*ast.Ident); ok {
-					args = append(args, x.Name)
-				} else {
+				switch a := a.(type) {
+				case *ast.Ident:
+					args = append(args, a.Name)
+				case *ast.BasicLit:
+					args = append(args, a.Value)
+				default:
 					args = append(args, "?")
 				}
 			}
 			switch name := called(call); {
 			case strings.HasPrefix(name, "exec."):
-				if got := name + "(" + strings.Join(args, ", ") + ")"; got != starts[path] {
+				if got := name + "(" + strings.Join(args, ", ") + ")"; !slices.Contains(starts[path], got) {
 					t.Errorf("%s: %s", set.Position(n.Pos()), got)
 				}
 			case strings.HasSuffix(name, "NewLazySystemDLL"):

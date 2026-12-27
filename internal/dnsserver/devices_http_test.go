@@ -95,8 +95,8 @@ func (p *devicePath) start(t *testing.T, o fixtureOpts) *fixture {
 	t.Helper()
 	id := identify.New(p, nil)
 	o.stages = []pipeline.Stage{
-		&ingress.Stage{NodeID: "node-a", Version: "1.2.3", Device: id.DeviceVerified}, id,
-		control.New(control.Options{Devices: p.gate, DeviceExempt: id.RateLimitExempt}), localAnswer{},
+		&ingress.Stage{NodeID: "node-a", Device: id.DeviceVerified}, id,
+		control.New(control.Options{Identity: &control.Identity{NodeID: "node-a", Version: "1.2.3"}, Devices: p.gate, DeviceExempt: id.RateLimitExempt}), localAnswer{},
 	}
 	o.handler = func(h *Handler) { h.Chain.Observe(p) }
 	return startFixture(t, o)
@@ -349,6 +349,9 @@ func TestBuiltInNamesOfDevices(t *testing.T) {
 			if got := ask(t, client, http.MethodPost, url, q, bearer(unknown)); refusalOf(got.msg) != deviceproto.RefusalUnknown || len(got.msg.Answer) != 0 {
 				t.Errorf("%s: %s for an unknown credential: %v", version, q.Question[0].Name, got.msg)
 			}
+		}
+		if got := text(ask(t, client, http.MethodPost, url, deviceQuestion("version.bind.", dns.TypeTXT, dns.ClassCHAOS), bearer(header)).msg); got != "kudurru 1.2.3" {
+			t.Errorf("%s: version for a device %q", version, got)
 		}
 		if got := text(ask(t, client, http.MethodPost, url, health).msg); got != "node-a 0" {
 			t.Errorf("%s: anonymous health text %q", version, got)

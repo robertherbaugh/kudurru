@@ -94,14 +94,24 @@ func (g guardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return g.base.RoundTrip(req)
 }
 
-// guardedClient returns the default list client: DefaultHTTPTimeout, the
-// proxy from the environment, and a dialer that refuses local addresses
+// guardedClient returns the default list client: DefaultHTTPTimeout and
+// GuardTransport.
+func guardedClient() *http.Client {
+	return &http.Client{Timeout: DefaultHTTPTimeout, Transport: GuardTransport(http.DefaultTransport.(*http.Transport).Clone())}
+}
+
+// GuardTransport takes over tr, keeps its TLS and proxy settings, and returns it
+// with a guard: requests to a local address fail with ErrLocalAddress. The import
+// of a DNS server through the API uses it too (internal/importers), without the
+// setting that turns the guard off for lists.
+//
+// The proxy is the one from the environment. The dialer refuses local addresses
 // at connect time. The check runs on the resolved address of every
 // connection (redirect targets and DNS-rebinding answers included); dials
 // to a configured HTTP(S) proxy are allowed, and every request URL (the
 // first and each redirect target) is checked for a literal local host
 // first, which covers fetches through the proxy.
-func guardedClient() *http.Client {
+func GuardTransport(tr *http.Transport) http.RoundTripper {
 	proxies := proxyAddrs()
 	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	guarded := &net.Dialer{Timeout: d.Timeout, KeepAlive: d.KeepAlive, ControlContext: func(_ context.Context, _, address string, _ syscall.RawConn) error {
@@ -114,14 +124,13 @@ func guardedClient() *http.Client {
 		}
 		return nil
 	}}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if proxies[strings.ToLower(addr)] {
 			return d.DialContext(ctx, network, addr)
 		}
 		return guarded.DialContext(ctx, network, addr)
 	}
-	return &http.Client{Timeout: DefaultHTTPTimeout, Transport: guardTransport{base: tr}}
+	return guardTransport{base: tr}
 }
 
 // proxyAddrs lists the host:port of the HTTP(S) proxies named by the

@@ -36,7 +36,7 @@ func ViewFromConfig(c config.Control) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewView(Options{AllowedNetworks: rules.AllowedNetworks, BlockedQTypes: rules.BlockedQTypes})
+	return NewView(Options{AllowedNetworks: rules.AllowedNetworks, BlockedQTypes: rules.BlockedQTypes, RefuseIdentity: rules.RefuseIdentity, RefuseNonRecursive: rules.RefuseNonRecursive})
 }
 
 func viewOf(opts Options) *View {

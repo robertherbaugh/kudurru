@@ -33,13 +33,13 @@ func TestLook(t *testing.T) {
 	base := ipc.Status{State: ipc.StateProtected, Message: "Protected by dns1.", Device: "Danas Laptop", PauseMaxMinutes: 30, Version: "1.2.3", Logging: deviceproto.Logging{Mode: deviceproto.LogFull}}
 	with := func(f func(*ipc.Status)) ipc.Status { s := base; f(&s); return s }
 	for name, c := range map[string]struct {
-		s       ipc.Status
-		err     error
-		connect bool
-		mood    mood
-		menu    string
+		s      ipc.Status
+		err    error
+		window bool
+		mood   mood
+		menu   string
 	}{
-		"protected": {base, nil, true, green, `Protected by dns1.
+		"protected": {base, nil, false, green, `Protected by dns1.
 This computer: Danas Laptop
 --
 [Pause for 5 minutes]
@@ -48,7 +48,7 @@ This computer: Danas Laptop
 --
 Kudurru Agent 1.2.3
 `},
-		"a short pause is the longest": {with(func(s *ipc.Status) { s.PauseMaxMinutes, s.Logging = 2, deviceproto.Logging{} }), nil, true, green, `Protected by dns1.
+		"a short pause is the longest": {with(func(s *ipc.Status) { s.PauseMaxMinutes, s.Logging = 2, deviceproto.Logging{} }), nil, false, green, `Protected by dns1.
 This computer: Danas Laptop
 --
 [Pause for 2 minutes]
@@ -56,14 +56,14 @@ This computer: Danas Laptop
 --
 Kudurru Agent 1.2.3
 `},
-		"no pause allowed": {with(func(s *ipc.Status) { s.PauseMaxMinutes, s.Logging = 0, deviceproto.Logging{} }), nil, true, green, `Protected by dns1.
+		"no pause allowed": {with(func(s *ipc.Status) { s.PauseMaxMinutes, s.Logging = 0, deviceproto.Logging{} }), nil, false, green, `Protected by dns1.
 This computer: Danas Laptop
 --
 [Check the connection]
 --
 Kudurru Agent 1.2.3
 `},
-		"protected group": {with(func(s *ipc.Status) { s.Protected, s.Logging = true, deviceproto.Logging{} }), nil, true, green, `Protected by dns1.
+		"protected group": {with(func(s *ipc.Status) { s.Protected, s.Logging = true, deviceproto.Logging{} }), nil, false, green, `Protected by dns1.
 This computer: Danas Laptop
 --
 [Check the connection]
@@ -72,7 +72,7 @@ Kudurru Agent 1.2.3
 `},
 		"paused": {with(func(s *ipc.Status) {
 			s.State, s.Message, s.Logging = ipc.StatePaused, "Paused until 14:30.", deviceproto.Logging{}
-		}), nil, true, gray, `Paused until 14:30.
+		}), nil, false, gray, `Paused until 14:30.
 This computer: Danas Laptop
 --
 [End the pause]
@@ -82,7 +82,7 @@ Kudurru Agent 1.2.3
 `},
 		"sign-in page of the network": {with(func(s *ipc.Status) {
 			s.State, s.Message, s.PauseMaxMinutes, s.Logging = ipc.StatePortal, "Sign in.", 0, deviceproto.Logging{}
-		}), nil, true, yellow, `Sign in.
+		}), nil, false, yellow, `Sign in.
 This computer: Danas Laptop
 --
 [Sign in to this network…]
@@ -90,8 +90,18 @@ This computer: Danas Laptop
 --
 Kudurru Agent 1.2.3
 `},
+		"with a window": {base, nil, true, green, `Protected by dns1.
+This computer: Danas Laptop
+--
+[Open Kudurru Agent]
+[Pause for 5 minutes]
+[Check the connection]
+--
+Kudurru Agent 1.2.3
+`},
 		"no server on Windows": {ipc.Status{State: ipc.StateUnenrolled, Message: "This computer is not connected to a server.", PauseMaxMinutes: 30, Version: "1"}, nil, true, gray, `This computer is not connected to a server.
 --
+[Open Kudurru Agent]
 [Connect to a server…]
 --
 Kudurru Agent 1
@@ -101,7 +111,7 @@ The link has expired.
 --
 Kudurru Agent 1
 `},
-		"sign-in at the server": {ipc.Status{State: ipc.StatePending, Message: "Sign in.", Enrolling: true, SignInURL: "https://dns.example.com:8443/device?x=1", SignInCode: "ABCD-1234", PauseMaxMinutes: 5, Version: "1"}, nil, true, gray, `Sign in.
+		"sign-in at the server": {ipc.Status{State: ipc.StatePending, Message: "Sign in.", Enrolling: true, SignInURL: "https://dns.example.com:8443/device?x=1", SignInCode: "ABCD-1234", PauseMaxMinutes: 5, Version: "1"}, nil, false, gray, `Sign in.
 Code: ABCD-1234
 --
 [Sign in at dns.example.com:8443…]
@@ -109,12 +119,13 @@ Code: ABCD-1234
 --
 Kudurru Agent 1
 `},
-		"no service":         {ipc.Status{}, errors.Join(errors.New("x"), ipc.ErrNotRunning), true, gray, "The Kudurru Agent service is not running.\n"},
-		"a strange service":  {ipc.Status{}, errors.New("x"), true, gray, "The Kudurru Agent service does not answer.\n"},
-		"names are refused":  {ipc.Status{State: ipc.StateBlocked, Message: "Internet names are blocked until your server can be reached."}, nil, true, red, "Internet names are blocked until your server can be reached.\n--\n[Check the connection]\n"},
-		"text of a stranger": {ipc.Status{State: ipc.StateDegraded, Message: "\x1b[31mred\x07 & <b>bold</b>\u202e\ntwo"}, nil, true, yellow, "red & <b>bold</b> two\n--\n[Check the connection]\n"},
+		"no service":         {ipc.Status{}, errors.Join(errors.New("x"), ipc.ErrNotRunning), false, gray, "The Kudurru Agent service is not running.\n"},
+		"no service, window": {ipc.Status{}, ipc.ErrNotRunning, true, gray, "The Kudurru Agent service is not running.\n--\n[Open Kudurru Agent]\n"},
+		"a strange service":  {ipc.Status{}, errors.New("x"), false, gray, "The Kudurru Agent service does not answer.\n"},
+		"names are refused":  {ipc.Status{State: ipc.StateBlocked, Message: "Internet names are blocked until your server can be reached."}, nil, false, red, "Internet names are blocked until your server can be reached.\n--\n[Check the connection]\n"},
+		"text of a stranger": {ipc.Status{State: ipc.StateDegraded, Message: "\x1b[31mred\x07 & <b>bold</b>\u202e\ntwo"}, nil, false, yellow, "red & <b>bold</b> two\n--\n[Check the connection]\n"},
 	} {
-		v := look(c.s, c.err, c.connect)
+		v := look(c.s, c.err, c.window)
 		if v.mood != c.mood || menu(v) != c.menu {
 			t.Errorf("%s: %d\n%s", name, v.mood, menu(v))
 		}

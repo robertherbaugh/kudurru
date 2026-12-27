@@ -297,7 +297,7 @@ func TestRunServeSQLiteControlSettingsRestart(t *testing.T) {
 				t.Fatal("control fixture did not warm native response cache")
 			}
 			var result api.SettingsBody
-			controlMountedRequest(t, client, base, http.MethodPatch, "/settings", login.CSRF, map[string]any{"control": config.Control{AllowedNetworks: []string{"198.51.100.0/24"}, BlockedQTypes: []string{"a"}}}, http.StatusOK, &result)
+			controlMountedRequest(t, client, base, http.MethodPatch, "/settings", login.CSRF, map[string]any{"control": map[string]any{"allowedNetworks": []string{"198.51.100.0/24"}, "blockedQTypes": []string{"a"}}}, http.StatusOK, &result)
 			if result.Persisted == nil || !*result.Persisted || len(result.RestartRequired) != 0 || !slices.Contains(result.Changed, "control.blockedQTypes") || !slices.Contains(result.Changed, "control.allowedNetworks") {
 				t.Fatal("control command did not acknowledge persisted hot settings")
 			}
@@ -354,7 +354,83 @@ func TestRunServeSQLiteControlSettingsRestart(t *testing.T) {
 		if restart == 1 {
 			controlMountedRequest(t, client, base, http.MethodPatch, "/settings", login.CSRF, map[string]any{"control": map[string]any{"blockedQTypes": []string{"NO-SUCH-TYPE"}}}, http.StatusBadRequest, nil)
 			query("seed.home.example.", dns.TypeA, dns.RcodeRefused)
+			controlMountedNodeQueries(t, cfg.Listeners.DNS[0].Address, &calls, func(control map[string]any) {
+				controlMountedRequest(t, client, base, http.MethodPatch, "/settings", login.CSRF, map[string]any{"control": control}, http.StatusOK, nil)
+			})
 		}
 		stop()
+	}
+}
+
+// control.answerIdentity and control.nonRecursiveQueries on a running node, each
+// changed through the API: the names of the node, local data, a cached name.
+func controlMountedNodeQueries(t *testing.T, address string, calls *atomic.Int64, patch func(map[string]any)) {
+	t.Helper()
+	ask := func(name string, class, qtype uint16, rd bool) *dns.Msg {
+		t.Helper()
+		q := new(dns.Msg)
+		q.SetQuestion(name, qtype)
+		q.Question[0].Qclass, q.RecursionDesired = class, rd
+		answer, _, err := (&dns.Client{Timeout: 2 * time.Second}).ExchangeContext(t.Context(), q, address)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return answer
+	}
+	// The command is acknowledged before its publication.
+	await := func(name string, class, qtype uint16, rcode int) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ask(name, class, qtype, false).Rcode != rcode; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: no %s after the change of the setting", name, dns.RcodeToString[rcode])
+			}
+		}
+	}
+	const cached = "cached-rd.example.org."
+	patch(map[string]any{"allowedNetworks": []string{}, "blockedQTypes": []string{}})
+	await("seed.home.example.", dns.ClassINET, dns.TypeA, dns.RcodeSuccess)
+	if m := ask("version.bind.", dns.ClassCHAOS, dns.TypeTXT, false); m.Rcode != dns.RcodeSuccess || len(m.Answer) != 1 {
+		t.Fatalf("version.bind by default: %v", m)
+	}
+	if m := ask(cached, dns.ClassINET, dns.TypeA, false); m.Rcode != dns.RcodeSuccess || len(m.Answer) != 1 {
+		t.Fatalf("RD=0 by default: %v", m)
+	}
+
+	patch(map[string]any{"answerIdentity": false, "nonRecursiveQueries": config.NonRecursiveRefuse})
+	await("version.bind.", dns.ClassCHAOS, dns.TypeTXT, dns.RcodeRefused)
+	// The new publication can ask again for the cached name. Warm it, then prove it.
+	for range 2 {
+		if m := ask(cached, dns.ClassINET, dns.TypeA, true); m.Rcode != dns.RcodeSuccess || len(m.Answer) != 1 {
+			t.Errorf("RD=1: %v", m)
+		}
+	}
+	before := calls.Load()
+	if m := ask(cached, dns.ClassINET, dns.TypeA, true); m.Rcode != dns.RcodeSuccess || calls.Load() != before {
+		t.Fatalf("the name is not in the cache: %v", m)
+	}
+	for _, name := range []string{cached, "uncached-rd.example.org."} {
+		if m := ask(name, dns.ClassINET, dns.TypeA, false); m.Rcode != dns.RcodeRefused || len(m.Answer) != 0 {
+			t.Errorf("RD=0 for %s: %v", name, m)
+		}
+	}
+	for _, name := range []string{"version.server.", "hostname.bind.", "id.server."} {
+		if m := ask(name, dns.ClassCHAOS, dns.TypeTXT, false); m.Rcode != dns.RcodeRefused {
+			t.Errorf("%s: %v", name, m)
+		}
+	}
+	if m := ask("seed.home.example.", dns.ClassINET, dns.TypeA, false); m.Rcode != dns.RcodeSuccess || len(m.Answer) != 1 {
+		t.Errorf("RD=0 for a local record: %v", m)
+	}
+	if m := ask("health.kudurru.internal.", dns.ClassINET, dns.TypeTXT, false); m.Rcode != dns.RcodeSuccess || len(m.Answer) != 1 {
+		t.Errorf("RD=0 for the health name: %v", m)
+	}
+	if calls.Load() != before {
+		t.Errorf("the upstream got %d queries", calls.Load()-before)
+	}
+
+	patch(map[string]any{"answerIdentity": true, "nonRecursiveQueries": config.NonRecursiveResolve})
+	await("version.bind.", dns.ClassCHAOS, dns.TypeTXT, dns.RcodeSuccess)
+	if m := ask(cached, dns.ClassINET, dns.TypeA, false); m.Rcode != dns.RcodeSuccess {
+		t.Errorf("RD=0 after the change back: %v", m)
 	}
 }

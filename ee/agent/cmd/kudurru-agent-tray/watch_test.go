@@ -44,6 +44,7 @@ func (p *paper) show(v view) {
 	p.mu.Unlock()
 	p.note("show " + v.tip)
 }
+func (p *paper) open()              { p.note("open") }
 func (p *paper) notify(text string) { p.note("notify " + text) }
 func (p *paper) tell(text string)   { p.note("tell " + text) }
 func (p *paper) browse(a string) error {
@@ -217,7 +218,7 @@ func TestClick(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newService(t)
 		p := &paper{}
-		i := &icon{screen: p, dial: s.dial, connect: true, portal: "http://portal.example/", retry: time.Second}
+		i := &icon{screen: p, dial: s.dial, portal: "http://portal.example/", retry: time.Second}
 		full := view{signIn: "https://dns.example.com/", minutes: 5, records: "Everything."}
 		for n := range full.menu {
 			full.menu[n] = "x"
@@ -230,6 +231,7 @@ func TestClick(t *testing.T) {
 		}{
 			{slotState, nil, ""},
 			{slotVersion, nil, ""},
+			{slotOpen, nil, "open"},
 			{slotSignIn, nil, "browse https://dns.example.com/"},
 			{slotPortal, []ipc.Op{ipc.OpPortal}, "browse http://portal.example/"},
 			{slotPause, []ipc.Op{ipc.OpPause}, ""},

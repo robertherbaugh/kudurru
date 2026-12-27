@@ -126,6 +126,8 @@ An installation that started with these objects in `default` continues to use th
 | A virtual IP on bare metal | `vip.provider=keepalived` |
 | DNS for the cluster itself | `priorityClassName=system-cluster-critical`, `persistence.local.enabled=true` |
 
+If a new pod gets queries before it loaded large block lists, set `probes.readiness.initialDelaySeconds`, for example to `60`.
+
 Keep `service.dns.externalTrafficPolicy: Local`. With `Cluster`, kudurru sees the address of a Kubernetes node and not the address of the client.
 
 To read the current owner of a MetalLB or kube-vip address with `kudurru api /edge`, set [`vip.observation`](../../docs-site/content/reference/configuration.md#vip.observation.provider) in `config.node`. The chart does not create the necessary read permissions.
@@ -152,6 +154,7 @@ Objects in `objects` come from the values, and you cannot change them in the das
 - Set `edge.proxyProtocolFrom` to the network of your pods. The default is all private networks.
 - `edge.mode=sidecar` runs dnsdist in the kudurru pod, for a cluster with one node.
 - `edge.ebpf.enabled` needs a namespace with the privileged level.
+- To keep the packet cache off, add `--managed-cache-bypass` to `edge.extraArgs`. Each query then gets to kudurru, also when its answer is the same for all clients.
 
 ### Virtual IP with keepalived
 
@@ -174,6 +177,7 @@ vip:
 - A VIP does not move back by itself. Use `kudurru vip rebalance`, or set `preemptDelay` for the VIP.
 - `vrrpInterface` must have the internal address of the Kubernetes node. Allow IP protocol 112 on it.
 - Write IPv6 addresses in the short form in lowercase. Helm does not find two different spellings of one address, but keepalived then does not start.
+- During an upgrade, Kubernetes replaces the pods one after the other, and the VIPs move. To select the time for each node, set `edge.updateStrategy.type` to `OnDelete` and delete the pods one at a time.
 - For the keys, see [VRRP keys](vrrp-keys.md).
 
 CAUTION: Remove the address from MetalLB or kube-vip before you give it to keepalived. Only one program can own an address.
