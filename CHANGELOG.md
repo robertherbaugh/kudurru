@@ -21,6 +21,13 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Fixed
 
+- A node with `externalDNS.crd.enabled: true` and no valid license key now
+  starts and answers DNS; before, `kudurru serve` stopped with an error. The
+  DNSEndpoint source stays inactive with a warning, keeps the records it
+  already derived, and starts again without a restart when a key arrives in a
+  file or a mounted Secret. The Helm chart passes the key as an environment
+  variable, so there a new key still needs a pod restart (#307).
+
 - Preserve pending query-log rollup repairs across restarts so late previous-hour
   writes stay visible to summaries and client counts (#122).
 
