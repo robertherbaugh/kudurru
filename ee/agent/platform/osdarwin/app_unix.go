@@ -23,6 +23,8 @@ const (
 	appLink = "/Applications/" + appName
 
 	trayFile = "kudurru-agent-tray" // its program, as in the archive of a release
+
+	unfinished = "." + appName + ".*" // the folder in which installApp works
 )
 
 // appFile is the program in an application.
@@ -90,7 +92,7 @@ func installApp(program io.Reader, folder, version string) (_ string, err error)
 	if err != nil {
 		return "", err
 	}
-	fresh, err := os.MkdirTemp(folder, "."+appName+".*")
+	fresh, err := os.MkdirTemp(folder, unfinished)
 	if err != nil {
 		return "", err
 	}
@@ -117,10 +119,36 @@ func installApp(program io.Reader, folder, version string) (_ string, err error)
 		}
 	}
 	dst := filepath.Join(folder, appName)
-	if err := os.Rename(dst, filepath.Join(fresh, "old")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := swap(app, dst, filepath.Join(fresh, "old")); err != nil {
 		return "", err
 	}
-	return dst, os.Rename(app, dst)
+	return dst, nil
+}
+
+// swap moves app to dst, and what was at dst to old. When that fails, dst is as before.
+func swap(app, dst, old string) error {
+	if err := os.Rename(dst, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	err := os.Rename(app, dst)
+	if err == nil {
+		return nil
+	}
+	if back := os.Rename(old, dst); !errors.Is(back, fs.ErrNotExist) {
+		err = errors.Join(err, back)
+	}
+	return err
+}
+
+// removeApp removes the application, its link, and what an installApp that was killed has
+// left. The folder of the program could not go with that in it.
+func removeApp(folder, link string) error {
+	app := filepath.Join(folder, appName)
+	left, err := filepath.Glob(filepath.Join(folder, unfinished))
+	for _, p := range append(left, app) {
+		err = errors.Join(err, os.RemoveAll(p))
+	}
+	return errors.Join(err, unlinkApp(app, link))
 }
 
 // linkApp puts the application into the folder where people look for it. What is there and

@@ -5,6 +5,7 @@ package osdarwin
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"image/png"
 	"io/fs"
 	"os"
@@ -75,6 +76,66 @@ func TestApp(t *testing.T) {
 	}
 	if info, err := os.Lstat(link); err != nil || !info.IsDir() {
 		t.Errorf("%v, %v", info, err)
+	}
+}
+
+// TestSwap: an update that fails leaves the application from before in its place.
+func TestSwap(t *testing.T) {
+	folder := t.TempDir()
+	app, dst, old := filepath.Join(folder, "new"), filepath.Join(folder, appName), filepath.Join(folder, "old")
+	if err := swap(app, dst, old); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("nothing to install: %v", err)
+	}
+	if err := os.WriteFile(dst, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := swap(app, dst, old); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("nothing to install over an old one: %v", err)
+	}
+	if b, err := os.ReadFile(dst); err != nil || string(b) != "one" { //nolint:gosec // G304: a file of this test
+		t.Errorf("the old one is gone: %q, %v", b, err)
+	}
+	if err := os.WriteFile(app, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := swap(app, dst, old); err != nil {
+		t.Error(err)
+	}
+	if b, err := os.ReadFile(dst); err != nil || string(b) != "two" { //nolint:gosec // G304: a file of this test
+		t.Errorf("%q, %v", b, err)
+	}
+}
+
+// TestRemoveApp: nothing stays, also after an installation that was killed, so that the
+// folder of the program can go too.
+func TestRemoveApp(t *testing.T) {
+	folder, link := filepath.Join(t.TempDir(), "Kudurru Agent"), filepath.Join(t.TempDir(), appName)
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	app, err := installApp(strings.NewReader("one"), folder, "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := linkApp(app, link); err != nil {
+		t.Fatal(err)
+	}
+	killed, err := os.MkdirTemp(folder, unfinished)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(killed, "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // also when there is nothing any more
+		if err := errors.Join(removeApp(folder, link), remove(folder)); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, p := range []string{folder, link} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", p, err)
+		}
 	}
 }
 

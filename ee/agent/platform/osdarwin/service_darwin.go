@@ -89,12 +89,11 @@ func atScreen() uint32 {
 // unregisterIcon removes what RegisterIcon made.
 func unregisterIcon(ctx context.Context) error {
 	daemon{run, pause}.endIcon(ctx, atScreen())
-	app := filepath.Join(programFolder, appName)
 	err := os.Remove(iconPlist)
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
-	return errors.Join(err, unlinkApp(app, appLink), os.RemoveAll(app))
+	return errors.Join(err, removeApp(programFolder, appLink))
 }
 
 // Stop ends the service. It starts again at the next boot. One that does not run, or does
