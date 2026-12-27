@@ -162,6 +162,10 @@ type Request struct {
 	// Traceparent is set when the query carried an EDNS TRACEPARENT option,
 	// whoever sent it. The option itself was removed before any stage ran.
 	Traceparent bool
+	// RefuseNonRecursive is set by the control stage (control.nonRecursiveQueries:
+	// refuse): the authoritative stage then refuses a query with RD=0 instead of
+	// passing it on. Subqueries that kudurru itself makes have RD=1.
+	RefuseNonRecursive bool
 	// TraceSpan is the span that work done now is a child of: the chain
 	// sets it around each stage, and copies of the request (subqueries)
 	// inherit it.

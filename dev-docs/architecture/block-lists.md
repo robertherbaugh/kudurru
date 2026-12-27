@@ -322,7 +322,7 @@ each node, so shared BlockList status cannot establish feed availability.
 
 The blocking-stage adapter evaluates only the feeds in the selected policy's
 list order. Explicit allow lists and allow-only run first. It resolves the
-original query once, preserves resolver failures, then evaluates QNAME, CNAME
+original query once (with RD=0 as with RD=1, D454), preserves resolver failures, then evaluates QNAME, CNAME
 targets and answer addresses together. Thus an earlier feed's answer-IP rule
 beats a later feed's QNAME rule. PASSTHRU stops RPZ evaluation and continues
 ordinary blocking. Local data, CNAME, NXDOMAIN/NODATA, DROP and TCP-only have
@@ -332,7 +332,7 @@ ownership, and feed expiry is checked again after target resolution.
 
 ```mermaid
 flowchart TD
-    Query["Selected recursive IN query"] --> Allow["Explicit allow / allow-only"]
+    Query["Selected IN query"] --> Allow["Explicit allow / allow-only"]
     Allow --> Required["Required feed availability"]
     Required --> Raw["Resolve original once"]
     Raw --> Failure{"Resolver failure?"}

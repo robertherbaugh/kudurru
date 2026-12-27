@@ -21,6 +21,7 @@ import (
 
 	"github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/domainlist"
+	"github.com/robertherbaugh/kudurru/internal/listfetcher"
 	"github.com/robertherbaugh/kudurru/internal/zone"
 )
 
@@ -115,6 +116,7 @@ func (p *Plan) Selected() (map[string]bool, map[string]any, error) {
 }
 
 type sourceClient struct {
+	source  string
 	base    *url.URL
 	http    *http.Client
 	headers http.Header
@@ -122,12 +124,24 @@ type sourceClient struct {
 
 const maxResponseBytes = 32 << 20
 
-// Preview reads a live API. Source network access is intentional (including
-// private LANs); callers must restrict it to administrators. Redirects are
-// refused so credentials cannot be forwarded to another endpoint.
-// The REST settings.write gate grants this network access even when a role
-// has no other administrator permissions; it is not a network sandbox.
+// Preview reads a live API from the computer of the user (the CLI), which may
+// reach any address, its own loopback included. Redirects are refused so
+// credentials cannot be forwarded to another endpoint.
 func Preview(ctx context.Context, req MigrationRequest) (*Plan, error) {
+	return preview(ctx, req, func(tr *http.Transport) http.RoundTripper { return tr })
+}
+
+// PreviewFromNode is Preview for a request that a kudurru node makes for a user
+// of its API. It refuses the addresses that a block list URL may not reach
+// (listfetcher.GuardTransport): the node's own services, link-local and cloud
+// metadata addresses. Private networks stay reachable, because most sources are
+// there. The caller must require settings.write: a role with only this permission
+// can make the node send credentialed requests to hosts of the private network.
+func PreviewFromNode(ctx context.Context, req MigrationRequest) (*Plan, error) {
+	return preview(ctx, req, listfetcher.GuardTransport)
+}
+
+func preview(ctx context.Context, req MigrationRequest, transport func(*http.Transport) http.RoundTripper) (*Plan, error) {
 	nameservers, err := Nameservers(req.Nameservers)
 	if err != nil {
 		return nil, err
@@ -161,8 +175,8 @@ func Preview(ctx context.Context, req MigrationRequest) (*Plan, error) {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: req.InsecureSkipVerify} //nolint:gosec // explicit source-only opt-in
 	defer tr.CloseIdleConnections()
-	c := &sourceClient{base: u, headers: make(http.Header), http: &http.Client{
-		Transport: tr, Timeout: 30 * time.Second,
+	c := &sourceClient{source: req.Source, base: u, headers: make(http.Header), http: &http.Client{
+		Transport: transport(tr), Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return errors.New("source redirects are disabled; use the final source URL")
 		},
@@ -209,6 +223,9 @@ func (c *sourceClient) request(ctx context.Context, method, path string, query u
 		req.Header.Set("Content-Type", "application/json")
 	}
 	res, err := c.http.Do(req)
+	if errors.Is(err, listfetcher.ErrLocalAddress) {
+		return nil, fmt.Errorf("the source address is local to the kudurru node (loopback, link-local, multicast or cloud metadata), and the node does not connect to it; run `kudurru import %s` on that computer, or use its LAN address", c.source)
+	}
 	// Do not echo transport errors, URLs or upstream error bodies: any of
 	// them can contain a source credential.
 	if err != nil {

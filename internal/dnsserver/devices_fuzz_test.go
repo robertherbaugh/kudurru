@@ -47,8 +47,8 @@ func FuzzDeviceRequest(f *testing.F) {
 	id := identify.New(p, nil)
 	var client pipeline.Client
 	seen := false
-	chain := pipeline.MustNew(&ingress.Stage{NodeID: "node-a", Version: "1.2.3", Device: id.DeviceVerified}, id,
-		control.New(control.Options{Devices: p.gate, DeviceExempt: id.RateLimitExempt}), localAnswer{})
+	chain := pipeline.MustNew(&ingress.Stage{NodeID: "node-a", Device: id.DeviceVerified}, id,
+		control.New(control.Options{Identity: &control.Identity{NodeID: "node-a", Version: "1.2.3"}, Devices: p.gate, DeviceExempt: id.RateLimitExempt}), localAnswer{})
 	chain.Observe(observerFunc(func(r *pipeline.Request) { client, seen = r.Client, true }))
 	handler := &Handler{Chain: chain, Logger: quietLogger}
 	f.Fuzz(func(t *testing.T, target, first, second string, wire []byte) {

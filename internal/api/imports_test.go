@@ -44,6 +44,7 @@ func TestMigrationPreviewRequiresSettingsWriteAndDoesNotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHarness(t, func(o *Options) { o.Authorizer = authz })
+	h.srv.previewSource = importers.Preview // the source of this test is on loopback
 	body := importers.MigrationRequest{Source: "technitium", URL: source.URL, Credential: "source-secret", Namespace: "dns"}
 	for _, user := range []string{"viewer", "operator", "zoneadmin"} {
 		h.do(http.MethodPost, "/api/v1/imports/preview", user, body).want(http.StatusForbidden)
@@ -52,10 +53,10 @@ func TestMigrationPreviewRequiresSettingsWriteAndDoesNotWrite(t *testing.T) {
 		t.Fatal("unauthorized preview contacted the source")
 	}
 	// This role intentionally has no object permissions, but settings.write
-	// still permits credentialed requests to the loopback source API.
+	// still permits credentialed requests to the source API.
 	r := h.do(http.MethodPost, "/api/v1/imports/preview", "settings-writer", body).want(http.StatusOK)
 	if calls == 0 {
-		t.Fatal("settings.write did not permit loopback source access")
+		t.Fatal("settings.write did not permit source access")
 	}
 	if strings.Contains(r.Body.String(), "source-secret") {
 		t.Fatal("source credential leaked into preview")
@@ -105,5 +106,26 @@ func TestMigrationApplyUsesExistingValidationAndSkipsSettingsAfterFailure(t *tes
 	h.do(http.MethodGet, "/api/v1/settings", "admin", nil).want(http.StatusOK).json(&settings)
 	if settings.Settings["cache"].(map[string]any)["maxEntries"] == float64(1234) {
 		t.Fatal("settings changed after a failed object")
+	}
+}
+
+// The route uses the guard of the block lists (#323); internal/importers tests
+// every address.
+func TestMigrationPreviewRefusesNodeLocalSource(t *testing.T) {
+	calls := 0
+	source := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
+	defer source.Close()
+	h := newHarness(t)
+	for _, kind := range []string{"pihole", "technitium"} {
+		for _, url := range []string{source.URL, "http://127.0.0.1:1", "http://localhost:1"} {
+			body := importers.MigrationRequest{Source: kind, URL: url, Credential: "source-secret"}
+			r := h.do(http.MethodPost, "/api/v1/imports/preview", "admin", body).want(http.StatusBadRequest)
+			if got := r.Body.String(); r.errKey() != "invalid" || !strings.Contains(got, "kudurru import "+kind) || strings.Contains(got, "source-secret") {
+				t.Errorf("%s from %s: %s", kind, url, got)
+			}
+		}
+	}
+	if calls != 0 {
+		t.Errorf("the source got %d requests", calls)
 	}
 }

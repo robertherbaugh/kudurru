@@ -51,11 +51,24 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 - `kudurru database migrate` changes the tables of the central database for the new version and
   waits until they are ready. It is optional: use it before you start the nodes, or to measure the
   time on a copy of the database (D451).
+- `control.answerIdentity: false` refuses the DNS queries for the version and the host name
+  (`version.bind`, `version.server`, `hostname.bind`, `id.server`). The default answers them as
+  before ([guide](docs/deploy/dns-controls.md#version-and-host-name), D453, #319).
+- `control.nonRecursiveQueries: refuse` refuses queries without the flag "recursion desired" (RD=0)
+  for names that are not local, also when the answer is in the cache. The default `resolve` answers
+  them as before ([guide](docs/deploy/dns-controls.md#queries-without-recursion), D454, #322).
 
 ### Changed
 
 - Helm: the keepalived container has a readiness and a liveness probe, so a rollout waits for
   keepalived on each node. `edge.podDisruptionBudget` also applies to an edge DaemonSet.
+- The import from Pi-hole or Technitium in the dashboard, and `POST /api/v1/imports/preview`, no
+  longer connect to an address that is local to the node, such as `http://127.0.0.1` or
+  `http://localhost`. For a server on the same computer, enter the LAN address of the computer, or
+  run `kudurru import pihole` or `kudurru import technitium` there. Private networks work as before
+  (D455, #323).
+- `GET /api/v1/version` shows only `version` and `api` without a login. `commit`, `date`, `go`,
+  `platform` and `node` need a login, and are optional in the OpenAPI document (D453, #319).
 - The roles `viewer` and `zone-admin` may see and add their own devices (`devices.own`). It does
   nothing until an administrator turns on enrollment in the browser. `auditor` reads the list
   of devices, `operator` manages them.
@@ -170,6 +183,15 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Security
 
+- RPZ feeds apply to queries without the flag "recursion desired" too. Before, a client got the
+  address of a blocked name with `dig +norecurse`. Block lists were not affected (D454, #322).
+- `control.allowedNetworks` and `control.blockedQTypes` apply to the queries for the version and the
+  host name. Before, clients outside the networks got an answer. The health name
+  `health.kudurru.internal` still gives the node name to every client, because DNS edges and VIP
+  checks need it (D453, #319).
+- The import through the API refuses loopback, link-local, multicast and cloud metadata addresses, so
+  a stolen session or a token with only `settings.write` cannot reach the services of the node
+  itself (D455, #323).
 - Refresh the dependencies for the release. Trivy (all severities) and
   `bun audit` report no findings in the repository's lockfiles, and
   `govulncheck` reports none for the product, the AD protocol spike or the

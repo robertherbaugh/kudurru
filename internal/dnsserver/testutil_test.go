@@ -181,7 +181,7 @@ func startFixture(t *testing.T, o fixtureOpts) *fixture {
 		if err != nil {
 			t.Fatal(err)
 		}
-		stages = []pipeline.Stage{&ingress.Stage{NodeID: "test-node", Version: "test"}, f.rec, fwd}
+		stages = []pipeline.Stage{&ingress.Stage{NodeID: "test-node"}, f.rec, fwd}
 	}
 	chain := pipeline.MustNew(stages...)
 	if o.logger == nil {

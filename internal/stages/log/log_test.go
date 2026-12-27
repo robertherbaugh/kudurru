@@ -275,8 +275,8 @@ func TestObserverMarksPolicyExclusion(t *testing.T) {
 	}
 }
 
-// TestObserverDecidesEarlyIngressAnswers: rate-limited, malformed, ANY and
-// CHAOS queries never reach the identify stage, so the observer resolves
+// TestObserverDecidesEarlyIngressAnswers: rate-limited, malformed and ANY
+// queries never reach the identify stage, so the observer resolves
 // their decision itself, once, and only for an event that would be logged.
 func TestObserverDecidesEarlyIngressAnswers(t *testing.T) {
 	off := false
@@ -284,14 +284,12 @@ func TestObserverDecidesEarlyIngressAnswers(t *testing.T) {
 	var decision *policy.Decision
 	rec := &rawRouteRecorder{enabled: true}
 	o := &Observer{Node: "n", Collector: rec, Decide: func(*pipeline.Request) *policy.Decision { decided++; return decision }}
-	stage := &ingress.Stage{NodeID: "n", Version: "test"}
+	stage := &ingress.Stage{NodeID: "n"}
 	chain := pipeline.MustNew(stage)
 	chain.Observe(o)
 	malformed := request("two.example.", dns.TypeA)
 	malformed.Msg.Question = append(malformed.Msg.Question, malformed.Msg.Question[0])
-	chaos := request("version.bind.", dns.TypeTXT)
-	chaos.Msg.Question[0].Qclass = dns.ClassCHAOS
-	early := []*pipeline.Request{request("any.example.", dns.TypeANY), malformed, chaos}
+	early := []*pipeline.Request{request("any.example.", dns.TypeANY), malformed}
 	for _, excluded := range []bool{true, false} {
 		decision, decided, rec.events = nil, 0, nil
 		if excluded {

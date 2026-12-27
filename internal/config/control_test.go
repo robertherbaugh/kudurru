@@ -71,10 +71,29 @@ func TestControlConfiguration(t *testing.T) {
 			t.Fatal("query type count bound incorrect")
 		}
 	}
-	for _, path := range []string{"control.allowedNetworks", "control.blockedQTypes"} {
+	for _, path := range []string{"control.allowedNetworks", "control.blockedQTypes", "control.answerIdentity", "control.nonRecursiveQueries"} {
 		key, ok := Lookup(path)
 		if !ok || key.Scope != ScopeCluster || key.HostOnly || key.RestartRequired {
 			t.Fatal("control key missing cluster hot-reload metadata")
 		}
+	}
+}
+
+func TestControlIdentityAndNonRecursiveQueries(t *testing.T) {
+	cfg, err := Load("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Control.AnswerIdentity || cfg.Control.NonRecursiveQueries != NonRecursiveResolve {
+		t.Fatalf("defaults: %+v", cfg.Control)
+	}
+	if rules, err := cfg.Control.Rules(); err != nil || rules.RefuseIdentity || rules.RefuseNonRecursive {
+		t.Fatalf("the defaults refuse queries: %+v, %v", rules, err)
+	}
+	if rules, err := (Control{NonRecursiveQueries: NonRecursiveRefuse}).Rules(); err != nil || !rules.RefuseIdentity || !rules.RefuseNonRecursive {
+		t.Fatalf("both off: %+v, %v", rules, err)
+	}
+	if _, err := (Control{NonRecursiveQueries: "drop"}).Rules(); err == nil {
+		t.Fatal("an unknown value was accepted")
 	}
 }

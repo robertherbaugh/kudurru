@@ -23,7 +23,7 @@ func builtin(name string, qtype, class uint16, d *pipeline.Device) *pipeline.Req
 func TestUnverifiedDeviceGetsNoBuiltInAnswer(t *testing.T) {
 	verify := func(*pipeline.Request) (bool, error) { return false, nil }
 	for name, hook := range map[string]func(*pipeline.Request) (bool, error){"refused": verify, "no hook": nil} {
-		st := &Stage{NodeID: "node-a", Version: "1.2.3", Device: hook, Lameduck: func() bool { return true }}
+		st := &Stage{NodeID: "node-a", Device: hook, Lameduck: func() bool { return true }}
 		for _, q := range []struct {
 			name         string
 			qtype, class uint16
@@ -49,7 +49,7 @@ func TestUnverifiedDeviceGetsNoBuiltInAnswer(t *testing.T) {
 
 func TestHealthTextOfDevices(t *testing.T) {
 	draining := false
-	st := &Stage{NodeID: "node-a", Version: "1.2.3", Epoch: func() uint64 { return 42 }, Lameduck: func() bool { return draining }, Device: func(r *pipeline.Request) (bool, error) {
+	st := &Stage{NodeID: "node-a", Epoch: func() uint64 { return 42 }, Lameduck: func() bool { return draining }, Device: func(r *pipeline.Request) (bool, error) {
 		return r.Client.Device.Verified(), nil
 	}}
 	device := func() *pipeline.Device {
@@ -73,9 +73,6 @@ func TestHealthTextOfDevices(t *testing.T) {
 	// The name of one node is for the health check of an edge, not for an agent.
 	if got := text(builtin(nodehealth.Target("node-a"), dns.TypeTXT, dns.ClassINET, device())); got != "node-a 42" {
 		t.Errorf("node name: %q", got)
-	}
-	if got := text(builtin("version.bind.", dns.TypeTXT, dns.ClassCHAOS, device())); got != "kudurru 1.2.3" {
-		t.Errorf("version: %q", got)
 	}
 	// A draining node says so to a device too, without a text of 5.8.
 	draining = true

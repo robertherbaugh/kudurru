@@ -7,7 +7,7 @@ For AdGuard Home, Blocky, CoreDNS and other sources, [convert the files offline]
 
 - You need the role Admin. In a cluster, use the dashboard of the primary.
 - [Back up kudurru](../maintenance.md#back-up).
-- The kudurru node can reach the old server.
+- The kudurru node can reach the old server. It does not connect to an address that is local to itself, such as `localhost` or `127.0.0.1`.
 - You have an API token of Technitium or an application password of Pi-hole.
 
 ## 1. Connect to the old server
@@ -28,6 +28,9 @@ For AdGuard Home, Blocky, CoreDNS and other sources, [convert the files offline]
 | **Local DNS suffixes** (Pi-hole) | kudurru must answer for these suffixes itself. A name that is not in the import then gets no answer from an upstream. |
 | **Update nameservers during import** | kudurru must replace the old name servers in the imported zones now. You can also do this later. |
 | **Trust a self-signed source certificate** | The old server has its own certificate and you know that it is correct. |
+
+If the old server is on the same computer as kudurru, enter the LAN address of the computer.
+Or run `kudurru import pihole` or `kudurru import technitium` on that computer: see the guides for [Pi-hole](../../../docs-site/content/migrate/pihole.md) and [Technitium](../../../docs-site/content/migrate/technitium.md).
 
 ## 2. Review and import
 

@@ -1003,12 +1003,15 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	if err != nil {
 		return err
 	}
-	controlStage := control.New(control.Options{Devices: deviceNode.gate, DeviceExempt: idStage.RateLimitExempt})
+	controlStage := control.New(control.Options{
+		Identity: &control.Identity{NodeID: cfg.Node.Name, Hostname: hostname, Version: info.Version},
+		Devices:  deviceNode.gate, DeviceExempt: idStage.RateLimitExempt,
+	})
 	if err := controlStage.Replace(controlView); err != nil {
 		return err
 	}
 	stages := []pipeline.Stage{
-		&ingress.Stage{NodeID: cfg.Node.Name, Hostname: hostname, Version: info.Version, Limiter: limiter, GroupExempt: idStage.RateLimitExempt, Device: idStage.DeviceVerified, Lameduck: checker.IsLameduck},
+		&ingress.Stage{NodeID: cfg.Node.Name, Limiter: limiter, GroupExempt: idStage.RateLimitExempt, Device: idStage.DeviceVerified, Lameduck: checker.IsLameduck},
 		idStage,
 		controlStage,
 		post,
