@@ -35,6 +35,7 @@
       "TestRootUpdateOutputActualCompletionAndFinalRefusals": 16,
       "TestRunServeDirectAnchorsFencedAndConflictRestart": 16,
       "TestRunServeDirectDNSEndpointLeaseLossAndPartition": 26,
+      "TestRunServeDirectDNSEndpointWithoutLicense": 22,
       "TestRunServeExternalZonesFromKubernetesSources": 39,
       "TestRunServeInlineFileReload": 19,
       "TestRunServeKubeBlockingTwoReplicasRestartAndOutage": 39,

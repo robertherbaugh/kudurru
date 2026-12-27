@@ -98,7 +98,7 @@ flowchart TD
     DEFP -- "no" --> NOF["no filtering at all"]
     ANY -- "yes" --> MERGE["merge in order"]
     MERGE --> R1["allowOnly: from the top policy only"]
-    MERGE --> R2["blockMode, blockTTL, upstreamGroup,<br/>safeSearch, safeSearchMode:<br/>first policy that sets a value wins"]
+    MERGE --> R2["blockMode, blockTTL, upstreamGroup,<br/>queryLog, safeSearch, safeSearchMode:<br/>first policy that sets a value wins"]
     MERGE --> R3["lists: allow lists of every active policy,<br/>then block lists and service lists of every<br/>active policy, de-duplicated; each list goes<br/>to the allow or block side by its own mode"]
 ```
 
@@ -107,7 +107,10 @@ crosses midnight and belongs to the start day; `start == end` means 24 hours;
 no weekdays means every day. A schedule that does not parse makes the policy
 **always active** (it fails closed) and raises a diagnosis.
 
-`queryLog` is merged into the decision but nothing reads it yet. `rewrites`
+An effective `queryLog: false` keeps the client's queries out of the query log
+and everything fed from it; unset means they are logged. The highest-priority
+active policy that sets it wins, so a `true` overrides a lower `false`. See
+[the query log pipeline](observability.md#the-query-log-pipeline). `rewrites`
 are compiled into the decision in policy priority order and answered by the
 `rewrite` stage with status `local_record`
 ([response processing](../../docs/deploy/response-processing.md)).

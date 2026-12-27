@@ -14,6 +14,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/devicecred"
 	"github.com/robertherbaugh/kudurru/internal/metrics"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
+	"github.com/robertherbaugh/kudurru/internal/policy"
 	"github.com/robertherbaugh/kudurru/internal/policy/devicetest"
 )
 
@@ -78,6 +79,35 @@ func TestRefusedDeviceIsNotLogged(t *testing.T) {
 		}
 		if n := testutil.CollectAndCount(m.Responses); n != 1 {
 			t.Errorf("%s: %d response series", name, n)
+		}
+	}
+}
+
+// The policy of its group can keep a device out of the log. Such an event is marked for
+// the collector, also when the ingress stage answered the query, and holds no address
+// that devices.recordAddress hides. A refused credential is not even asked about.
+func TestDeviceOfAnExcludedGroup(t *testing.T) {
+	off := false
+	none := &policy.Decision{Policy: "default/private", QueryLog: &off}
+	for _, early := range []bool{true, false} {
+		rec, decided := &rawRouteRecorder{enabled: true}, 0
+		o := &Observer{Node: "node-a", Collector: rec, Decide: func(*pipeline.Request) *policy.Decision { decided++; return none }}
+		req := deviceRequest(&pipeline.Device{Checked: true, Identity: &pipeline.DeviceIdentity{Name: "laptop", LogName: "device:laptop"}})
+		if !early {
+			req.Policy = none
+		}
+		o.Observe(req, &pipeline.Response{Msg: reply(req, dns.RcodeSuccess), Status: pipeline.StatusForwarded}, nil, time.Millisecond)
+		if len(rec.events) != 1 || (decided == 1) != early {
+			t.Fatalf("early %v: %d events, %d decisions", early, len(rec.events), decided)
+		}
+		if ev := rec.events[0]; !ev.Excluded || ev.Wire != nil || ev.Client != netip.IPv4Unspecified() || ev.ClientPort != 0 {
+			t.Errorf("early %v: event %+v", early, ev)
+		}
+		decided = 0
+		req = deviceRequest(&pipeline.Device{Checked: true, Denied: pipeline.DeviceUnknown})
+		o.Observe(req, &pipeline.Response{Msg: reply(req, dns.RcodeRefused), Status: pipeline.StatusRefusedACL}, nil, time.Millisecond)
+		if len(rec.events) != 1 || decided != 0 {
+			t.Errorf("a refused device: %d events, %d decisions", len(rec.events), decided)
 		}
 	}
 }

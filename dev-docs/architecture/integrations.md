@@ -1154,6 +1154,19 @@ signal authorizing cleanup. Disabling the controller stops reconciliation and
 retains generated data; normal Kubernetes garbage collection still follows source
 owner references. DNS serving does not depend on a live license check.
 
+Without a valid license key that covers integrations, the source is inactive and
+the node still starts and answers DNS (D449). It logs a warning at startup, and the
+elected controller logs one more when it pauses, not one for each check. While
+paused, the controller reads and writes nothing: derived records stay and are
+still answered, and changes to `DNSEndpoint` objects wait. Kubernetes garbage
+collection still removes the children of a deleted source. The controller checks
+again every ten seconds. A new or renewed key in a file or a mounted Secret is
+read within a minute and activates the source without a restart; a key from
+`--license-key` or `KUDURRU_LICENSE_KEY` needs a restart. The Helm chart passes
+the key as `KUDURRU_LICENSE_KEY`, so with the chart's `license.*` values, restart
+the pods after a key change. A key that lapses while the node runs pauses the
+source in the same way.
+
 This follows Kubernetes controller convergence: source, zone and child are separate
 API objects, so their checks and writes are not one atomic transaction. Cancellation
 prevents undispatched work; an already accepted write may still commit.

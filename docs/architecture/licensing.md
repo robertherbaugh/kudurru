@@ -68,7 +68,7 @@ The 30 days are a technical period. They do not extend a commercial subscription
 | Statistics older than 24 hours | Not available. kudurru continues to collect them | Available |
 | Access requests from the block page | Off | On |
 | Edge and virtual IP address (dnsdist, keepalived) | The first start is refused | On |
-| Integrations and the external-dns webhook | Off | On |
+| Integrations, the external-dns webhook and the `DNSEndpoint` source | Off | On |
 | Custom branding | Off. The saved values stay | Only with an Enterprise key that includes branding |
 | [Managed devices](devices.md) | You cannot add a device. Your devices continue to work | The number in the key |
 
@@ -99,8 +99,9 @@ The license terms apply to such a policy too.
 5. After you install a new key, the functions and their data are available again.
    The external-dns webhook looks at the key only at the start of the node, so restart the node for it.
 
-CAUTION: On Kubernetes, a node with `externalDNS.crd.enabled: true` does not start without a key that covers integrations.
-A key in its 30-day period is sufficient. Renew the key in time, or turn off this setting before you restart the node.
+On Kubernetes, `externalDNS.crd.enabled` also needs a key that covers integrations. Without one, the node starts and answers DNS,
+and it writes a warning to its log. The records from `DNSEndpoint` objects stay, but kudurru does not read changes of these objects.
+After the node reads a valid key, it reads the objects again.
 
 The edge is different, because it is in the path of the queries. A key that expires never stops an edge that runs.
 An edge with an expired key also starts again, with a warning.

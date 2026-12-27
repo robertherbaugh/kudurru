@@ -164,6 +164,7 @@ Your server records the names that a laptop asks for on every network, and the a
 
 - To keep the address out of the status and the query log, set `devices.recordAddress` to `false`.
 - The modes of `querylog.privacy` apply to devices as to all clients.
+- To keep the queries of laptops out of the log, turn off **Log these clients' queries** in the [policy](../guide/dashboard/policies.md) of their client group.
 - `kudurru-agent status` tells each user of the laptop what the server records, and shows your **Notice**.
 - The agent sends its reports only to your server. When it cannot reach the server, it opens the test address of the operating system to find a sign-in page.
 

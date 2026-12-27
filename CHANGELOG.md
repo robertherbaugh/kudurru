@@ -90,6 +90,22 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 - License portal: a personal key request that waited is closed when the same person asks again
   and gets an automatic key, so approving it later cannot sign a second key.
 
+- A policy with `queryLog: false` (dashboard: **Log these clients' queries**,
+  off) now keeps its clients out of the query log, the live tail, the
+  statistics and every additional sink, raw dnstap included, as
+  `querylog.exclude.clients` does. Before, the setting had no effect, also for
+  clients imported from AdGuard Home with `ignore_querylog: true`. It covers
+  queries refused before the policy stage and the answers a front end reports
+  to `listeners.dnstap`. Queries already stored stay until retention or a purge
+  removes them (#306).
+
+- A node with `externalDNS.crd.enabled: true` and no valid license key now
+  starts and answers DNS; before, `kudurru serve` stopped with an error. The
+  DNSEndpoint source stays inactive with a warning, keeps the records it
+  already derived, and starts again without a restart when a key arrives in a
+  file or a mounted Secret. The Helm chart passes the key as an environment
+  variable, so there a new key still needs a pod restart (#307).
+
 - Preserve pending query-log rollup repairs across restarts so late previous-hour
   writes stay visible to summaries and client counts (#122).
 
@@ -113,6 +129,22 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   records and drops its own expired events even when its lease is lost and
   won again more often than every 10 minutes, or Kudurru keeps restarting.
   Each Integration still runs this at most once per interval (#132).
+
+- The Helm value `externalDNS.webhook.enabled: true` now turns on the
+  external-dns webhook listener. Before, it only opened the port, and
+  external-dns got a refused connection unless
+  `config.node.externalDNS.webhook.enabled` was also set (#308). If you
+  already set the Helm value, check these effects before you upgrade:
+  - With a license that includes integrations, the listener starts on
+    `:8888` (`externalDNS.webhook.port`). It has no authentication unless
+    `config.node.externalDNS.webhook.tokenFile` is set, so any client that can
+    reach the port can write records. The chart's NetworkPolicy is off by
+    default, and when it is on, an empty `networkPolicy.apiFrom` allows all
+    sources.
+  - Without such a license, the node logs a warning and keeps serving without
+    the listener.
+  - With `cluster.role: static`, kudurru refuses to start, because that role
+    does not allow the webhook. Set the Helm value to `false`.
 
 ### Security
 

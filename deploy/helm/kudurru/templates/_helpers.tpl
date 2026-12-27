@@ -281,7 +281,7 @@ D106) and hot-reloads it, so settings changes do not roll the pods.
 {{- $_ := set $base "objectsDir" "" -}}
 {{- end -}}
 {{- if .Values.externalDNS.webhook.enabled -}}
-{{- $_ := set $base "externalDNS" (dict "webhook" (dict "listen" (printf ":%d" (int .Values.externalDNS.webhook.port)))) -}}
+{{- $_ := set $base "externalDNS" (dict "webhook" (dict "enabled" true "listen" (printf ":%d" (int .Values.externalDNS.webhook.port)))) -}}
 {{- end -}}
 {{- $auth := dict -}}
 {{- with .Values.auth.oidc.providers -}}

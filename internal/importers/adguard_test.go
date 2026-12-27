@@ -1,10 +1,23 @@
 package importers
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/miekg/dns"
+	"github.com/prometheus/client_golang/prometheus"
+
+	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
+	"github.com/robertherbaugh/kudurru/internal/pipeline"
+	"github.com/robertherbaugh/kudurru/internal/policy"
+	"github.com/robertherbaugh/kudurru/internal/querylog"
+	"github.com/robertherbaugh/kudurru/internal/stages/identify"
+	logstage "github.com/robertherbaugh/kudurru/internal/stages/log"
 )
 
 func TestAdGuardOfflineFixture(t *testing.T) {
@@ -75,6 +88,85 @@ func TestAdGuardOfflineFixture(t *testing.T) {
 		}
 	}
 }
+
+// TestAdGuardIgnoredClientStaysOutOfTheQueryLog: the policy imported for the
+// fixture's client with ignore_querylog: true (192.0.2.20) keeps its queries
+// out of the log, and another client is still logged.
+func TestAdGuardIgnoredClientStaysOutOfTheQueryLog(t *testing.T) {
+	b, err := os.ReadFile("testdata/adguard.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := PreviewAdGuard(t.Context(), OfflineRequest{Namespace: "dns", LocalZones: []string{"home.arpa"}, NameserverAddresses: []string{"192.0.2.99"}}, bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var in policy.Input
+	for _, doc := range p.Objects {
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch doc["kind"] {
+		case "ClientGroup":
+			group := &public.ClientGroup{}
+			if err := json.Unmarshal(raw, group); err != nil {
+				t.Fatal(err)
+			}
+			in.ClientGroups = append(in.ClientGroups, group)
+		case "Policy":
+			pol := &public.Policy{}
+			if err := json.Unmarshal(raw, pol); err != nil {
+				t.Fatal(err)
+			}
+			in.Policies = append(in.Policies, pol)
+		}
+	}
+	id := identify.New(policy.Static{Idx: policy.Build(in, policy.Options{DefaultNamespace: "dns"})}, nil)
+	sink := &loggedClients{}
+	collector := querylog.NewAsync(sink, 0, 0, 0, nil)
+	chain := pipeline.MustNew(id, refuseAll{})
+	chain.Observe(&logstage.Observer{Node: "n", Collector: collector, Decide: id.Decide})
+	for _, client := range []string{"192.0.2.20", "192.0.2.21"} {
+		q := new(dns.Msg)
+		q.SetQuestion("www.example.test.", dns.TypeA)
+		if _, err := chain.Serve(&pipeline.Request{Msg: q, Client: pipeline.Client{Addr: netip.AddrPortFrom(netip.MustParseAddr(client), 5353)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := collector.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.clients) != 1 || sink.clients[0] != "192.0.2.21" {
+		t.Fatalf("logged clients %v, want only 192.0.2.21", sink.clients)
+	}
+}
+
+// refuseAll answers every query as the control stage would.
+type refuseAll struct{}
+
+func (refuseAll) Name() string { return "control" }
+func (refuseAll) Serve(req *pipeline.Request, _ pipeline.Next) (*pipeline.Response, error) {
+	return pipeline.Reply(req, dns.RcodeRefused, pipeline.StatusRefusedACL), nil
+}
+
+// loggedClients keeps the client of every stored event; read it after the
+// collector closed.
+type loggedClients struct{ clients []string }
+
+func (*loggedClients) Name() string { return "clients" }
+func (*loggedClients) Open(context.Context, json.RawMessage, prometheus.Registerer) error {
+	return nil
+}
+func (*loggedClients) Flush(context.Context) error { return nil }
+func (*loggedClients) Close() error                { return nil }
+func (s *loggedClients) Write(batch []*querylog.Event) error {
+	for _, ev := range batch {
+		s.clients = append(s.clients, ev.Client.String())
+	}
+	return nil
+}
+
 func TestAdGuardOfflineStrictAndPartial(t *testing.T) {
 	for _, input := range []string{
 		"filtering: {filtering_enabled: yes}",

@@ -113,6 +113,34 @@ func TestDeviceKeepsItsIndex(t *testing.T) {
 	}
 }
 
+// The log observer asks Decide about a query that the ingress stage answered itself:
+// for a device it is the policy of its own group, never the one of its address, and a
+// refused credential has none.
+func TestDecideForDevice(t *testing.T) {
+	d, wire := devicetest.New(t, "laptop", "default/roaming", devicecred.FormHeader)
+	src := &switchIndex{ix: deviceIndex(d)}
+	st := New(src, nil)
+	r := deviceRequest(t, wire)
+	if ok, _ := st.DeviceVerified(r); !ok {
+		t.Fatal("not verified")
+	}
+	src.ix = deviceIndex()
+	if got := st.Decide(r); got == nil || got.Policy != "default/roaming" || r.Policy != nil {
+		t.Fatalf("decision %+v, request policy %v", got, r.Policy)
+	}
+	for _, early := range []bool{true, false} {
+		r = deviceRequest(t, wire)
+		if early {
+			if ok, _ := st.DeviceVerified(r); ok {
+				t.Fatal("a revoked device is verified")
+			}
+		}
+		if got := st.Decide(r); got != nil || r.Client.GroupIDs != nil {
+			t.Fatalf("checked early %v: a refused credential has the decision %+v", early, got)
+		}
+	}
+}
+
 type switchIndex struct{ ix *policy.Index }
 
 func (s *switchIndex) Index() *policy.Index { return s.ix }

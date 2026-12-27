@@ -94,9 +94,9 @@ turning every nonempty diagnosis list into a warning.
 
 ```mermaid
 flowchart LR
-    OBS["log observer<br/>(after every query)"] -->|"non-blocking send"| CH[["bounded channel<br/>10 000 events"]]
+    OBS["log observer<br/>(after every query;<br/>marks policy queryLog: false)"] -->|"non-blocking send"| CH[["bounded channel<br/>10 000 events"]]
     CH -->|"full: drop and count"| DROP["kudurru_querylog_dropped_total<br/>{stage=queue}"]
-    CH --> COL["collector (one goroutine)<br/>exclusions, privacy mode,<br/>stamp the ID"]
+    CH --> COL["collector (one goroutine)<br/>exclusions (settings and policy),<br/>privacy mode, stamp the ID"]
     COL --> TAIL["live tail<br/>ring of 65 536 + SSE subscribers"]
     COL --> BATCH["batch: 1000 events or 1 s"]
     PUB["original DNS publication<br/>enabled, sink, privacy owner,<br/>additional sinks"] -.-> OBS
@@ -123,6 +123,20 @@ or automatically combine pages into a snapshot.
 The answer never waits for the log: when the channel is full, the event is
 dropped and counted. The health name and the dashboard's built-in dig are
 never logged.
+
+A client whose effective policy sets `queryLog: false` is excluded like one in
+`querylog.exclude.clients`: its queries reach no sink (raw dnstap included),
+live tail, statistic or rollup. The Prometheus DNS metrics, which carry no
+client label, still count them. The log observer reads the policy decision of
+the request. The ingress stage answers some queries before the identify stage
+runs (rate-limited, malformed, `ANY` and CHAOS queries); for those the observer
+asks the identify stage for the decision, from the same captured owners. It
+only marks the event. The collector drops a marked event after it has recorded
+it in the `DedupIndex`, because a [dnstap listener](#dnstap-listen) would
+otherwise take a front end's message about the same query for a new one and
+log it. A changed policy applies to the queries answered after it; rows already
+stored stay. Until the node has a policy index there is no decision, and
+queries are logged.
 
 `querylog.enabled` and `querylog.sink` reload without restarting. One bounded
 queue, consumer and tail survive every toggle, including disabled startup.
@@ -333,7 +347,7 @@ flowchart LR
     LOG["log observer"] -->|"route has a raw sink:<br/>pack query and response"| WIRE["event.Wire<br/>(only then)"]
     LOG --> COL["collector:<br/>exclusions first"]
     WIRE --> COL
-    COL -->|"excluded"| GONE["no sink, raw or not"]
+    COL -->|"excluded by settings<br/>or policy"| GONE["no sink, raw or not"]
     COL -->|"raw route: copy<br/>before the transform"| RAWQ[["raw dnstap queue"]]
     COL -->|"privacy transform,<br/>Wire cleared"| Q[["other sink queues,<br/>primary sink, live tail"]]
     RAWQ --> RAW["messages as received and answered,<br/>real client address and port"]
@@ -369,7 +383,8 @@ client address and its port, whatever the privacy mode says, also under
   the transform only for such a route, so the default path packs and copies
   nothing; the collector clears `Wire` before the primary sink, the live tail
   and every other sink see the event;
-- the exclusions (`querylog.exclude.*`, the health name, the built-in dig)
+- the exclusions (`querylog.exclude.*`, a policy's `queryLog: false`, the
+  health name, the built-in dig)
   apply first: an excluded client or domain is never sent, raw or not;
 - a settings change of `querylog.sinks` or of `querylog.exclude.*` that
   leaves a raw sink in place needs `querylog.raw` besides `settings.write` (only the admin role holds it); the
@@ -409,7 +424,7 @@ flowchart LR
     COLQ --> COL["collector"]
     COL -->|"native query, before privacy:<br/>client, port, name, type, time"| IDX[("DedupIndex<br/>30 s, 65 536 entries")]
     ING -->|"claim"| IDX
-    ING -->|"unclaimed: Enqueue<br/>Origin = sender identity"| COLQ
+    ING -->|"unclaimed: Enqueue<br/>Origin = sender identity,<br/>marked if policy queryLog: false"| COLQ
     COL --> SINKS["primary sink, tail,<br/>additional sinks"]
     SINKS -.->|"Origin set: never sent"| DTS["dnstap sinks"]
 ```
@@ -445,6 +460,12 @@ accept is retried after 5 ms to 1 s, logged at most once a minute with the
 count since the last line, and never ends the listener; the
 `querylog-dnstap` runnable always returns nil, so the runner never shuts
 the node down because of ingest.
+
+The listener asks the identify stage for the policy of each unclaimed row, by
+client address and event time, with the inventory, DHCP and hostname inputs a
+DNS query has, and marks the event when `queryLog` is false. A message carries
+no DoH, DoT or DoQ client ID, so a ClientGroup that matches only a client ID
+does not select a policy here.
 
 The managed edge renders a dnstap logger and two response rules
 (`kudurru-dnstap-cache-hit`, `kudurru-dnstap-self-answered`) when
