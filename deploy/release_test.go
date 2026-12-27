@@ -41,7 +41,7 @@ func TestGoreleaserConfig(t *testing.T) {
 	for id, goos := range map[string][]any{
 		"kudurru":            {"linux", "darwin"},
 		"kudurru-agent":      {"linux", "darwin", "windows"},
-		"kudurru-agent-tray": {"linux", "windows"}, // macOS has no status icon
+		"kudurru-agent-tray": {"linux", "darwin", "windows"},
 	} {
 		build := builds[id]
 		if !slices.Contains(list(build["env"]), any("CGO_ENABLED=0")) || !slices.Contains(list(build["env"]), any("GOPROXY=off")) {
@@ -124,8 +124,8 @@ func TestGoreleaserConfig(t *testing.T) {
 	if ids := list(agent["ids"]); !slices.Equal(ids, []any{"kudurru-agent", "kudurru-agent-tray"}) {
 		t.Errorf("the agent's archive has the builds %v", ids)
 	}
-	// The macOS archive has one program less than the others.
-	if agent["allow_different_binary_count"] != true || agent["name_template"] != "kudurru-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}" {
+	// "install" on macOS takes the icon from beside itself, so both are in every archive.
+	if agent["allow_different_binary_count"] != nil || agent["name_template"] != "kudurru-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}" {
 		t.Errorf("the agent's archive: %v", agent)
 	}
 	if o := list(agent["format_overrides"]); len(o) != 1 || dig(o[0], "goos") != "windows" || !slices.Equal(list(dig(o[0], "formats")), []any{"zip"}) {

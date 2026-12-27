@@ -46,8 +46,8 @@ builds:
       - -X github.com/robertherbaugh/kudurru/internal/version.Date={{ .CommitDate }}
     mod_timestamp: "{{ .CommitTimestamp }}"
   # The Kudurru Agent for laptops and desktops (dev-docs/device-agent.md 15.1) and
-  # its status icon, which macOS does not have. A Windows program without a console
-  # window needs its own linker flag.
+  # its status icon with the window. A Windows program without a console window needs
+  # its own linker flag.
   - id: kudurru-agent
     main: ./ee/agent/cmd/kudurru-agent
     binary: kudurru-agent
@@ -69,7 +69,7 @@ builds:
     env:
       - CGO_ENABLED=0
       - GOPROXY=off
-    goos: [linux, windows]
+    goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags:
@@ -102,7 +102,6 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    allow_different_binary_count: true
     name_template: "kudurru-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE

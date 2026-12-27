@@ -77,7 +77,7 @@ run: build
 
 ## agent-build: the Kudurru Agent and its status icon (dev-docs/device-agent.md 15.1)
 ## for every released system into AGENT_BIN_DIR/<os>_<arch>/, stripped and with
-## CGO_ENABLED=0. The icon is built for Linux and Windows only.
+## CGO_ENABLED=0
 .PHONY: agent-build agent-test agent-size
 AGENT_BIN_DIR ?= bin/agent
 AGENT_PLATFORMS ?= linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
@@ -89,9 +89,7 @@ agent-build:
 		out="$(AGENT_BIN_DIR)/$${os}_$${arch}"; \
 		echo "building $$out"; \
 		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o "$$out/kudurru-agent$$ext" ./ee/agent/cmd/kudurru-agent; \
-		if [ "$$os" != darwin ]; then \
-			GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS) $$icon" -o "$$out/kudurru-agent-tray$$ext" ./ee/agent/cmd/kudurru-agent-tray; \
-		fi; \
+		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS) $$icon" -o "$$out/kudurru-agent-tray$$ext" ./ee/agent/cmd/kudurru-agent-tray; \
 	done
 
 ## agent-test: the agent, the protocol it shares with the server and the import

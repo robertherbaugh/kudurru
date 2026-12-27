@@ -132,7 +132,7 @@ Write the managed settings before you install the package. The first start then 
 | `EnrollmentLink` | The link, or the text that starts with `kdl1_` |
 | `AllowPause` | `false` does not permit a pause. |
 | `MaxPauseMinutes` | The longest pause. The value 0 does not permit one. |
-| `HideTray` | `true` hides the status icon. |
+| `HideTray` | `true` hides the status icon. A user can still open the window on Windows. |
 | `LogLevel` | `info` or `debug` |
 
 - If the client group has a different limit, the stricter one applies.

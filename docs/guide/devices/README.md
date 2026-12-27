@@ -22,7 +22,7 @@ server knows it on every network. It keeps the policies of its client group.
 |---|---|
 | Linux with systemd (Debian, Ubuntu, Fedora and similar) | Ready to use. The tests on Fedora ran without SELinux. |
 | Windows 10 (22H2) and Windows 11 | Preview. Tested on virtual machines with Windows Server 2025, not on a laptop. |
-| macOS 15 or later | Preview for the command line. Tested on virtual machines, not on a laptop. |
+| macOS 15 or later | Preview, without an installer. Tested on virtual machines, not on a laptop. |
 
 CAUTION: Do not use a preview on a computer that you need every day. A defect
 in the agent can leave the computer without DNS until you remove the agent.

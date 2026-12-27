@@ -450,7 +450,13 @@ its identity to Azure, and Azure signs for "Kudurru Security, LLC".
 - [ ] A computer in a domain: its rules count beside the agent, and `gpupdate /force` does
       not remove the agent's rule for longer than the repair takes.
 - [ ] VPNs with a full tunnel, with "block outside DNS", and with rules of their own.
-- [ ] `enroll --clipboard`, the status icon, sleep and wake, more than one session.
+- [ ] Sleep and wake, more than one session.
+- [ ] The window from the Start menu, from the icon and from a second start: it comes to the
+      front. Each state of device-agent.md 11.3 in light and dark, at 100, 150 and 200 percent,
+      with the keyboard only, with Narrator and with the largest text size. A notification appears.
+      A minimized window whose state changes has the right size when it comes back.
+- [ ] **Connect to a server…** (`enroll --clipboard`): the right link, no link, "No", and a
+      person without administrator rights who enters the password of somebody else.
 - [ ] ICE validation with the Windows SDK; the ADMX in the Group Policy editor and in Intune;
       SmartScreen and one virus scanner.
 
@@ -461,6 +467,20 @@ its identity to Azure, and Azure signs for "Kudurru Security, LLC".
 - [ ] Port 53 beside Internet Sharing; the notice about background items.
 - [ ] A restart, sleep and wake; a VPN and iCloud Private Relay beside the agent; `pbpaste`
       behind `sudo`.
+- [ ] The archive from a browser and from `curl`: what Gatekeeper says about both programs, and
+      whether the steps of `docs/deploy/device-agent.md` are enough.
+- [ ] The icon in the menu bar after `install`, and after a login, also with "Reopen windows when
+      logging back in": one icon and no window. Two users who are logged in at once: after an
+      `install` over an older version the second one can open the application. The name in
+      System Settings, Login Items; the menu bar settings of macOS 26, which can hide it.
+- [ ] **Kudurru Agent** in the Applications folder, also a second time: the window comes to the
+      front, takes the keyboard, and Command-V works in the field for the removal code. Light
+      and dark, VoiceOver.
+- [ ] **Connect to a server…**: the question for the password names the agent, the link comes
+      from the clipboard, the question about the server is in front, "No" and Escape change
+      nothing, and a wrong link shows its error.
+- [ ] An `install` over an older version while the window is open (App Management may ask), and
+      `uninstall`: icon, application, link and login item are gone.
 
 **Real machines, before a platform leaves preview** (device-agent.md 16.3). This holds for Linux as
 well: containers and virtual machines have proven it, no laptop has.

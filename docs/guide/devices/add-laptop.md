@@ -42,6 +42,8 @@ your server.
 
 4. Install the file.
 
+On macOS, use [these steps](../../deploy/device-agent.md#macos-preview). On Windows, open the file.
+
 On Debian and Ubuntu, open a terminal in the download directory:
 
 ```sh
@@ -65,8 +67,15 @@ The installation does not change the DNS of the laptop. That starts with the nex
 5. Compare the address with the address of your node.
 6. Type `y` and press Enter.
 
-On Windows the dialog has the button **Copy link**. Then open **Kudurru Agent** in
-the Start menu. Click its icon near the clock and select **Connect to a server…**.
+On Windows and macOS the dialog has the button **Copy link**:
+
+1. Click **Copy link**.
+2. Open **Kudurru Agent** on the laptop. It is in the Start menu, or in the
+   Applications folder of macOS.
+3. Click **Connect to a server…** and enter the password of an administrator if
+   the laptop asks for it.
+4. Compare the address with the address of your node.
+5. Click **Yes**.
 
 ![The second page of the dialog. It shows the download link, the command to copy and the laptop as Protected.](../images/device-added.png)
 
@@ -74,15 +83,15 @@ the Start menu. Click its icon near the clock and select **Connect to a server�
 
 ## Check the result
 
-The terminal shows **Protected by**, the name of your node and the name of the
-laptop. The dialog shows the laptop as **Protected**.
+The terminal or the window shows **Protected by**, the name of your node and the
+name of the laptop. The dialog shows the laptop as **Protected**.
 
 1. Click **Done** in the dialog.
 2. Open a website on the laptop.
 3. Open **Overview** > **Query log**. The query has the name of the laptop.
 
 If the laptop does not appear, run `kudurru-agent doctor` in the terminal. The
-last line tells you what to do. If the link expired, click **Create a new link**
+last line tells you what to do. On Windows and macOS, the window shows the reason. If the link expired, click **Create a new link**
 in the dialog.
 
 At this point the laptop uses your server only at home. Continue with

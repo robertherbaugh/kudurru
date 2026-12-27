@@ -32,7 +32,7 @@ const (
 // programs are the folders of the main packages below the repository.
 var programs = []struct{ dir, name, about string }{
 	{"ee/agent/cmd/kudurru-agent", "kudurru-agent.exe", "Kudurru Agent"},
-	{"ee/agent/cmd/kudurru-agent-tray", "kudurru-agent-tray.exe", "Kudurru Agent status icon"},
+	{"ee/agent/cmd/kudurru-agent-tray", "kudurru-agent-tray.exe", "Kudurru Agent icon and window"},
 }
 
 // machine is a processor in COFF, with the kind of relocation for an address in the image.

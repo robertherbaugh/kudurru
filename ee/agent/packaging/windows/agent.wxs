@@ -59,8 +59,8 @@
           </Component>
           <Component Id="TrayStart" Guid="2B945DB0-AF2D-4FA5-97CA-A19B968893D9" Win64="yes">
             <Condition>HIDE_TRAY &lt;&gt; "1"</Condition>
-            <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="Kudurru Agent" Type="string" Value="&quot;[#FTray]&quot;" KeyPath="yes"/>
-            <!-- The icon comes with the next sign-in; this shows it at once. -->
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="Kudurru Agent" Type="string" Value="&quot;[#FTray]&quot; icon" KeyPath="yes"/>
+            <!-- The icon comes with the next sign-in; this shows it at once, with the window. -->
             <Shortcut Id="Icon" Directory="ProgramMenuFolder" Name="Kudurru Agent" Target="[#FTray]"/>
           </Component>
         </Directory>

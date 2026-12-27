@@ -248,6 +248,15 @@ func TestSameNames(t *testing.T) {
 	}) {
 		t.Error("the package does not leave its product code")
 	}
+	// Windows starts the icon without its window; a person who clicks on it wants to see it.
+	if !slices.ContainsFunc(all["Registry"], func(r []string) bool {
+		return r[1] == "2" && strings.HasSuffix(r[2], `\CurrentVersion\Run`) && r[4] == `"[#FTray]" icon` && r[5] == "TrayStart"
+	}) {
+		t.Error("the icon does not start with the session, or it opens a window")
+	}
+	if s := row(t, all["Shortcut"], "Icon"); s[4] != "[#FTray]" || s[5] != "" {
+		t.Errorf("the entry of the start menu: %q", s)
+	}
 	const ownProcess, automatic, normal = "16", "2", "1"
 	if s[3] != ownProcess || s[4] != automatic || s[5] != normal || s[7] != "Dnscache[~][~]" || s[8] != "" || s[9] != "" || s[10] != "run" || s[11] != "Main" {
 		t.Errorf("the service: %q", s)

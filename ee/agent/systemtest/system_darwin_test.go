@@ -20,6 +20,10 @@ const (
 	plist        = "/Library/LaunchDaemons/io.kudurru.agent.plist"
 	programs     = "/Library/Kudurru Agent"
 	installed    = programs + "/kudurru-agent"
+	app          = programs + "/Kudurru Agent.app"
+	appProgram   = app + "/Contents/MacOS/Kudurru Agent"
+	appLink      = "/Applications/Kudurru Agent.app"
+	iconPlist    = "/Library/LaunchAgents/io.kudurru.agent.icon.plist"
 	state        = "/Library/Application Support/Kudurru Agent"
 	networksetup = "/usr/sbin/networksetup"
 	otherUser    = "nobody" // an account without any rights that every Mac has
@@ -83,9 +87,23 @@ func picture(t *testing.T) string {
 	return out.String()
 }
 
-func pid(t *testing.T) int {
+// iconJob is the job of the icon for the person at the screen, or "" when there is nobody.
+func iconJob(t *testing.T) string {
 	t.Helper()
-	b, _ := exec.CommandContext(t.Context(), "/bin/launchctl", "print", job).Output()
+	b, err := exec.CommandContext(t.Context(), "/usr/bin/stat", "-f", "%u", "/dev/console").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := strings.TrimSpace(string(b))
+	if uid == "0" {
+		return ""
+	}
+	return "gui/" + uid + "/io.kudurru.agent.icon"
+}
+
+func pid(t *testing.T, job string) int {
+	t.Helper()
+	b, _ := exec.CommandContext(t.Context(), "/bin/launchctl", "print", job).Output() //nolint:gosec // G204: a job of this test
 	for l := range strings.Lines(string(b)) {
 		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "pid = "); ok {
 			n, _ := strconv.Atoi(v)
@@ -110,6 +128,7 @@ func TestMac(t *testing.T) {
 		_ = exec.CommandContext(context.Background(), "/bin/launchctl", "bootout", job).Run()
 		_ = exec.CommandContext(context.Background(), w.agent, "uninstall", "--package").Run() //nolint:gosec // G204: the program of this test
 		_ = os.Remove(plist)
+		_ = os.Remove(iconPlist)
 	})
 	part := func(name string, f func(t *testing.T)) {
 		step(t, name, func(sub *testing.T) {
@@ -138,11 +157,42 @@ func TestMac(t *testing.T) {
 		w.until(time.Minute, ipc.StateUnenrolled)
 		same(t, "after the installation", before, picture(t))
 	})
+	part("the icon", func(t *testing.T) {
+		if to, err := os.Readlink(appLink); err != nil || to != app {
+			t.Errorf("the link in the Applications folder: %q, %v", to, err)
+		}
+		w.must("", "/usr/bin/plutil", "-lint", app+"/Contents/Info.plist", iconPlist)
+		out := w.must("", "/usr/bin/sips", "-g", "pixelWidth", app+"/Contents/Resources/icon.icns")
+		if !strings.Contains(out, "512") {
+			t.Errorf("macOS does not read the picture of the application: %s", out)
+		}
+		icon := iconJob(t)
+		if icon == "" {
+			t.Log("nobody is logged in, so there is no icon")
+			return
+		}
+		old := 0
+		for end := time.Now().Add(time.Minute); old == 0; time.Sleep(200 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("launchd did not start the icon")
+			}
+			old = pid(t, icon)
+		}
+		// It has to stay, also with a menu bar and the answer of the service.
+		time.Sleep(5 * time.Second)
+		if now := pid(t, icon); now != old {
+			b, _ := exec.CommandContext(t.Context(), "/bin/launchctl", "print", icon).CombinedOutput() //nolint:gosec // G204: a job of this test
+			t.Errorf("the icon has ended (process %d, then %d):\n%s", old, now, b)
+		}
+	})
 	part("rights of a normal user", func(*testing.T) {
 		w.refused("write", installed)
 		w.refused("create", programs+"/x")
 		w.refused("list", state)
 		w.refused("write", plist)
+		w.refused("write", appProgram)
+		w.refused("create", app+"/Contents/MacOS/x")
+		w.refused("write", iconPlist)
 		w.refused("endpoint", "admin")
 		w.refused("take")
 		w.allowed("endpoint", "status")
@@ -167,12 +217,12 @@ func TestMac(t *testing.T) {
 		w.protected()
 	})
 	part("killed", func(t *testing.T) {
-		old := pid(t)
+		old := pid(t, job)
 		if old == 0 {
 			t.Fatal("launchd does not know the process")
 		}
 		w.must("", "/bin/kill", "-9", strconv.Itoa(old))
-		for end := time.Now().Add(time.Minute); pid(t) == 0 || pid(t) == old; time.Sleep(200 * time.Millisecond) {
+		for end := time.Now().Add(time.Minute); pid(t, job) == 0 || pid(t, job) == old; time.Sleep(200 * time.Millisecond) {
 			if time.Now().After(end) {
 				t.Fatal("launchd did not start the agent again")
 			}
@@ -185,12 +235,12 @@ func TestMac(t *testing.T) {
 		// network, so it gives DNS back for 5 minutes (11.9).
 		// The part before this one may have been the first crash.
 		for n := 1; ; n++ {
-			old := pid(t)
+			old := pid(t, job)
 			if old == 0 {
 				t.Fatal("launchd does not know the process")
 			}
 			w.must("", "/bin/kill", "-9", strconv.Itoa(old))
-			for end := time.Now().Add(20 * time.Second); pid(t) == 0 || pid(t) == old; time.Sleep(200 * time.Millisecond) {
+			for end := time.Now().Add(20 * time.Second); pid(t, job) == 0 || pid(t, job) == old; time.Sleep(200 * time.Millisecond) {
 				if time.Now().After(end) {
 					t.Fatal("launchd did not start the agent again")
 				}
@@ -237,10 +287,13 @@ func TestMac(t *testing.T) {
 		w.must("", w.agent, "uninstall", "--code", w.server.RemovalCode(w.server.Devices()[0].ID))
 		same(t, "after the removal", before, picture(t))
 		w.open()
-		for _, left := range []string{plist, programs, state} {
-			if _, err := os.Stat(left); err == nil {
+		for _, left := range []string{plist, programs, state, iconPlist, appLink} {
+			if _, err := os.Lstat(left); err == nil {
 				t.Errorf("%s is still there", left)
 			}
+		}
+		if icon := iconJob(t); icon != "" && pid(t, icon) != 0 {
+			t.Error("the icon still runs")
 		}
 	})
 }
