@@ -31,6 +31,7 @@ The `kudurru-crds` chart must have the same version as the `kudurru` chart. Inst
 | `dhcp.serverAddress` | The LoadBalancer address to which the relays send |
 | `dhcp.interface` | The network interface of the pod. The default is `eth0`. |
 | `dhcp.service.externalTrafficPolicy` | Must be `Local`. `Cluster` hides the address of the relay. |
+| `dhcp.service.allocateLoadBalancerNodePorts` | `false` opens no DHCP port on the nodes. Use it with a load balancer that sends to the pods directly, such as MetalLB. |
 | `dhcp.service.annotations` | The annotations of your LoadBalancer provider |
 
 ## Manage scopes in Git

@@ -7,7 +7,7 @@ machines with Windows Server 2025 and macOS 15; **no laptop and no Windows 10 or
 11 has run them yet** (16.4). The macOS system extension is deferred (14.2). This text follows the code; where the two
 differ, the code is right and this text has a mistake. The wire protocol in
 section 5 is the contract between the server and the agent, and a change of it
-needs a new format number (5.4). The decisions are rows D431 to D448 and D451
+needs a new format number (5.4). The decisions are rows D431 to D448 and D452
 of the [design record](design-record.md#16-decision-log);
 [how it works](architecture/devices.md) has the diagrams.
 

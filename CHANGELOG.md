@@ -15,7 +15,7 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   credential of its own, so it keeps its policy behind any router, is one client
   in the query log, and can be disabled or revoked at once, on an open connection
   too. Off by default ([guide](docs/deploy/devices.md),
-  [how it works](docs/architecture/devices.md), D431 to D448 and D451).
+  [how it works](docs/architecture/devices.md), D431 to D448 and D452).
 - The **Kudurru Agent** for Linux (deb, rpm, archive), and as a preview for Windows
   (installer, not signed yet) and macOS (archive). On Windows and macOS it has an icon and a
   window that connect the computer, show its state, pause the protection and check the
@@ -36,6 +36,8 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   Kubernetes replicas write it themselves and keep serving enrolled devices while the
   API server is away, and static twins read devices from files
   (`kudurru devices provision --offline`).
+- Helm: `dhcp.service.allocateLoadBalancerNodePorts`, `probes.readiness.initialDelaySeconds` and
+  `edge.updateStrategy` (for an edge DaemonSet). The defaults change nothing.
 - License keys can carry a number of devices. A free personal key covers 100, also one
   that exists already. Existing business, enterprise and trial keys gain none. Devices that are
   enrolled keep working when a key ends (D438).
@@ -46,8 +48,14 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   request form of the website. A form with devices cannot be sent before the terms for
   devices are published.
 
+- `kudurru database migrate` changes the tables of the central database for the new version and
+  waits until they are ready. It is optional: use it before you start the nodes, or to measure the
+  time on a copy of the database (D451).
+
 ### Changed
 
+- Helm: the keepalived container has a readiness and a liveness probe, so a rollout waits for
+  keepalived on each node. `edge.podDisruptionBudget` also applies to an edge DaemonSet.
 - The roles `viewer` and `zone-admin` may see and add their own devices (`devices.own`). It does
   nothing until an administrator turns on enrollment in the browser. `auditor` reads the list
   of devices, `operator` manages them.
@@ -85,6 +93,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Fixed
 
+- The upgrade of a large central database completes. One attempt had a limit of 30 seconds, and
+  each statement a limit of 15 seconds. With some millions of queries it never finished: each
+  attempt loaded the database again, and the central history and statistics stayed off. An attempt
+  now has 6 hours, the other nodes wait for it, and **Diagnosis** shows `CentralMigrating` (D451).
+
 - Signing in again after a session ended works at once. The old cookie of the browser made the
   sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first
   sign-in (nodes with SQLite).
@@ -110,6 +123,13 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 - Preserve pending query-log rollup repairs across restarts so late previous-hour
   writes stay visible to summaries and client counts (#122).
+
+- The VIP of keepalived works again: `kudurru vip run` started keepalived with `--vrrp`. The
+  `kudurru-keepalived` image does not have this option, so keepalived stopped at once with
+  `Unexpected argument(s)`. This applied to the Helm chart and to Compose HA. In the chart, keepalived
+  also could not write its PID files; they are now in `/run/kudurru`.
+- Helm: the keepalived container has the capabilities `KILL`, `CHOWN` and `DAC_OVERRIDE`. Without
+  them it could not stop a health check that hangs, and `kudurru vip` did not see the changes of a VIP.
 
 - The elected writer no longer repeats an unchanged provider authority
   admission every second. Each one held the publication and SQLite writers
