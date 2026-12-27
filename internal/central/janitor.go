@@ -92,7 +92,7 @@ func (j *Janitor) Run(ctx context.Context) error {
 }
 
 // NoStatementTimeout lifts the pool's statement_timeout (15 s, for reads)
-// for the rest of tx: retention, purges and other bulk work.
+// for the rest of tx: migrations, retention, purges and other bulk work.
 func NoStatementTimeout(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`)
 	return err

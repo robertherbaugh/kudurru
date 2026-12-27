@@ -104,8 +104,19 @@ The first node with a new version changes the tables. This can need locks, time 
 CAUTION: Back up the database before an upgrade from 0.1. A node with 0.1 cannot use the database after a node with 0.2 changed it.
 
 - An old node shows `CentralIncompatible`, answers DNS and keeps its data. It sends the data after its upgrade. Upgrade all nodes in one maintenance window.
-- One attempt to change the tables has a limit of 30 seconds. If it does not finish, the tables stay as they were, and the node tries again later.
-- If your database is large, test the upgrade on a copy first. When the attempts do not finish, the central views stay off, and the nodes keep their data.
+- kudurru reads all stored queries again, so a database with millions of queries can need many minutes. DNS continues, and the nodes keep their data.
+- During this time **Diagnosis** shows `CentralMigrating`, and the central views are off. The alert `KudurruCentralDatabaseDown` can start.
+- Do not restart the nodes during the change. It is one transaction: after a restart, it starts again from the beginning.
+- The change also adds load and needs more disk space. If other programs use the same database server, select a quiet time.
+
+You can do the change before you start the new nodes, or measure the time on a copy of the database.
+Run this command with the new version:
+
+```sh
+kudurru database migrate
+```
+
+It uses the connection string from the configuration of the node, for example `KUDURRU_DATABASE__DSN_FILE`. It shows each step and stops when the tables are ready.
 
 ### Statistics with an incomplete source
 

@@ -250,7 +250,9 @@ A correct secondary or stub zone that 0.1 did not serve starts to work after the
 2. Correct the database or the network. The nodes connect again in about one minute.
 3. Until then, select the name of the node that you use in the query log, not **All nodes**.
 
-`CentralIncompatible` means that the version of this node is too old for the database. Upgrade the node.
+`CentralMigrating` is not a failure: [wait](postgres.md#upgrades).
+
+`CentralIncompatible` means that this node is too old for the database. Upgrade the node.
 
 ## Inspect the NOTIFY source address
 
