@@ -487,15 +487,22 @@ func (a *Async) run(ticker clock.Ticker) {
 			current, privacy = item.destination, item.destination.privacy
 			a.nextID = max(a.nextID, current.firstID)
 		}
-		// A raw sink needs the event as it was: copy it before the
-		// transform changes it in place. Only routes with a raw sink pay
-		// for the copy.
 		// The dedup index needs the client address as received, before
 		// the transform hides it. Ingested events describe no query of
 		// this node.
 		if idx := a.dedup.Load(); idx != nil && item.event.Origin == "" {
 			idx.Record(item.event)
 		}
+		// A policy with queryLog: false keeps the event from every consumer.
+		// This comes after the dedup index: without the entry, a dnstap
+		// listener would record the query again as a front end's answer.
+		if item.event.Excluded {
+			passed()
+			return
+		}
+		// A raw sink needs the event as it was: copy it before the
+		// transform changes it in place. Only routes with a raw sink pay
+		// for the copy.
 		var original *Event
 		if current.sinks.Raw() {
 			copied := *item.event

@@ -65,6 +65,10 @@ type Decision struct {
 // SafeSearchOn reports whether safe search is enforced (d may be nil).
 func (d *Decision) SafeSearchOn() bool { return d != nil && d.SafeSearch != nil && *d.SafeSearch }
 
+// QueryLogOff reports whether the client's queries stay out of the query log
+// (d may be nil). Without a decision, or with queryLog unset, they are logged.
+func (d *Decision) QueryLogOff() bool { return d != nil && d.QueryLog != nil && !*d.QueryLog }
+
 // Applies reports whether a policy applies (d may be nil).
 func (d *Decision) Applies() bool { return d != nil && d.Policy != "" }
 

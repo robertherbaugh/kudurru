@@ -405,3 +405,50 @@ func BenchmarkServeFreshIdentity(b *testing.B) {
 		})
 	}
 }
+
+// TestDecide: a consumer outside the stage order gets the decision the stage
+// itself selects: at the time of the request, for the identification the rate
+// limiter may have made, from the captured index only, and none without an
+// index. req.Policy stays the stage's own.
+func TestDecide(t *testing.T) {
+	monday9 := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	request := func(at time.Time) *pipeline.Request {
+		return &pipeline.Request{Received: at, Client: pipeline.Client{Addr: netip.MustParseAddrPort("10.0.20.5:1")}}
+	}
+	st := New(policy.Static{Idx: index()}, nil)
+	for at, want := range map[time.Time]string{monday9: "default/kids", monday9.Add(4 * time.Hour): "default/default"} {
+		req := request(at)
+		if d := st.Decide(req); d == nil || d.Policy != want || req.Policy != nil {
+			t.Errorf("at %v: decision %+v (request policy %v), want %s", at, d, req.Policy, want)
+		}
+	}
+
+	// The identification made for the rate limiter is reused.
+	req := request(monday9)
+	if _, err := st.RateLimitExempt(req); err != nil {
+		t.Fatal(err)
+	}
+	st.src = forbiddenIndex{}
+	if d := st.Decide(req); d == nil || d.Policy != "default/kids" {
+		t.Errorf("after the rate limiter: %+v", d)
+	}
+
+	// A request with a serving lease uses its captured index, never the live one.
+	captured := New(forbiddenIndex{}, nil)
+	captured.CaptureInventory = func(*pipeline.Request) (*inventory.Snapshot, error) { return nil, nil }
+	captured.Capture = func(*pipeline.Request) (*policy.Index, error) { return index(), nil }
+	req = request(monday9)
+	req.Serving = identityLease{}
+	if d := captured.Decide(req); d == nil || d.Policy != "default/kids" {
+		t.Errorf("captured: %+v", d)
+	}
+	captured.Capture = func(*pipeline.Request) (*policy.Index, error) { return nil, pipeline.ErrServingCapture }
+	req = request(monday9)
+	req.Serving = identityLease{}
+	if d := captured.Decide(req); d != nil {
+		t.Errorf("a failed capture decided %+v", d)
+	}
+	if d := New(policy.Static{}, nil).Decide(request(monday9)); d != nil {
+		t.Errorf("no index decided %+v", d)
+	}
+}

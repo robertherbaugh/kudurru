@@ -21,6 +21,15 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Fixed
 
+- A policy with `queryLog: false` (dashboard: **Log these clients' queries**,
+  off) now keeps its clients out of the query log, the live tail, the
+  statistics and every additional sink, raw dnstap included, as
+  `querylog.exclude.clients` does. Before, the setting had no effect, also for
+  clients imported from AdGuard Home with `ignore_querylog: true`. It covers
+  queries refused before the policy stage and the answers a front end reports
+  to `listeners.dnstap`. Queries already stored stay until retention or a purge
+  removes them (#306).
+
 - A node with `externalDNS.crd.enabled: true` and no valid license key now
   starts and answers DNS; before, `kudurru serve` stopped with an error. The
   DNSEndpoint source stays inactive with a warning, keeps the records it

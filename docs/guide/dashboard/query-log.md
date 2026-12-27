@@ -97,6 +97,8 @@ They have no effect on old rows.
 | `querylog.exclude.domains` | Does not record these names |
 | `querylog.retention.raw` | Sets how long kudurru keeps each query. The default is 30 days. |
 
+A [policy](policies.md) can also exclude its clients: turn off **Log these clients' queries**.
+
 A privacy mode also limits the reason that the [block page](../../deploy/blocking-page.md#privacy) can show.
 
 ## Use the command line

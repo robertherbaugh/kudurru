@@ -84,6 +84,12 @@ type identification struct {
 	decision   *policy.Decision
 }
 
+// decide selects the policy once per identification.
+func (i *identification) decide() *policy.Decision {
+	i.once.Do(func() { i.decision = i.index.Select(i.membership, i.at) })
+	return i.decision
+}
+
 // Serve implements pipeline.Stage.
 func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Response, error) {
 	selected, err := s.identify(req)
@@ -93,8 +99,7 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 	if selected != nil {
 		// Selection stays at the normal stage: over-limit UDP needs only the
 		// bounded membership lookup, never schedule or blocking-policy work.
-		selected.once.Do(func() { selected.decision = selected.index.Select(selected.membership, selected.at) })
-		req.Policy = selected.decision
+		req.Policy = selected.decide()
 	}
 	return next(req)
 }
@@ -108,6 +113,22 @@ func (s *Stage) RateLimitExempt(req *pipeline.Request) (bool, error) {
 		return false, err
 	}
 	return selected.membership.RateLimitExempt(), nil
+}
+
+// Decide returns the policy decision of req for consumers outside the stage
+// order: the log observer, for queries the ingress stage answered itself, and
+// the dnstap listeners. It reuses the decision or the identification req
+// already has and never sets req.Policy. It returns nil while no policy Index
+// is available, or when the serving capture of req fails.
+func (s *Stage) Decide(req *pipeline.Request) *policy.Decision {
+	if d := policy.FromRequest(req); d != nil {
+		return d
+	}
+	selected, err := s.identify(req)
+	if err != nil || selected == nil {
+		return nil
+	}
+	return selected.decide()
 }
 
 func (s *Stage) identify(req *pipeline.Request) (*identification, error) {

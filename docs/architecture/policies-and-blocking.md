@@ -45,7 +45,7 @@ follows:
 | Part | Result |
 |---|---|
 | Lists and blocked services | The client gets the lists of all policies. |
-| Block response, block TTL, upstream group, safe search | The first policy that sets a value decides. |
+| Block response, block TTL, upstream group, safe search, query log | The first policy that sets a value decides. |
 | Allow-only mode | Only the policy with the highest priority decides. |
 
 A schedule can continue after midnight. It then belongs to the day on which it

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,11 +13,13 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/robertherbaugh/kudurru/internal/config"
+	"github.com/robertherbaugh/kudurru/internal/pipeline"
 	"github.com/robertherbaugh/kudurru/internal/querylog"
 	"github.com/robertherbaugh/kudurru/internal/querylog/sinks"
 	"github.com/robertherbaugh/kudurru/internal/querylog/sinks/dnstap"
 	"github.com/robertherbaugh/kudurru/internal/querylog/sinks/httpbatch"
 	"github.com/robertherbaugh/kudurru/internal/querylog/sqlitelog"
+	"github.com/robertherbaugh/kudurru/internal/stages/identify"
 	"github.com/robertherbaugh/kudurru/internal/version"
 )
 
@@ -54,6 +57,41 @@ type querylogRuntime struct {
 	// dnstap are the bound listeners of listeners.dnstap (D372); they feed
 	// the collector and run under serveDnstap.
 	dnstap []*dnstap.Listener
+	// policyExcluded answers for those listeners whether a client's policy
+	// sets queryLog: false. They are bound before the serving runtime exists,
+	// so serve binds it later (bindPolicy); until then nothing is excluded.
+	policyExcluded atomic.Pointer[policyExclusion]
+}
+
+// policyExclusion reports whether the policy of client at a time keeps its
+// queries out of the query log.
+type policyExclusion func(client netip.Addr, at time.Time) bool
+
+func (r *querylogRuntime) bindPolicy(fn policyExclusion) { r.policyExcluded.Store(&fn) }
+
+func (r *querylogRuntime) excluded(client netip.Addr, at time.Time) bool {
+	fn := r.policyExcluded.Load()
+	return fn != nil && (*fn)(client, at)
+}
+
+// excludedByPolicy decides as a DNS query from client at that time would be:
+// the same identify stage, on the serving publication capture returns (the
+// complete SQLite runtime) or, with a nil capture, on the live policy index
+// (Kubernetes). While there is no publication or index nothing is excluded,
+// as for DNS queries.
+func excludedByPolicy(stage *identify.Stage, capture pipeline.Capture) policyExclusion {
+	return func(client netip.Addr, at time.Time) bool {
+		req := &pipeline.Request{Received: at, Client: pipeline.Client{Addr: netip.AddrPortFrom(client, 0)}}
+		if capture != nil {
+			lease, err := capture(req)
+			if err != nil || lease == nil {
+				return false
+			}
+			defer lease.Release()
+			req.Serving = lease
+		}
+		return stage.Decide(req).QueryLogOff()
+	}
 }
 
 // querylogSinkInputs are the node's own inputs to the sink types.
@@ -158,7 +196,7 @@ func (r *querylogRuntime) listenDnstap(cfg *config.Config, reg prometheus.Regist
 		return false
 	}
 	for _, settings := range cfg.Listeners.Dnstap {
-		l, err := dnstap.Listen(dnstap.ListenOptions{Settings: settings, Collector: r.async, Dedup: dedup, Self: self, Node: r.node, Metrics: metrics, Logger: logger})
+		l, err := dnstap.Listen(dnstap.ListenOptions{Settings: settings, Collector: r.async, Dedup: dedup, Self: self, Excluded: r.excluded, Node: r.node, Metrics: metrics, Logger: logger})
 		if err != nil {
 			return err
 		}

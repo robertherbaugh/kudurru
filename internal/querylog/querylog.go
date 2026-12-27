@@ -81,6 +81,11 @@ type Event struct {
 	// recognize a dnstap message about a query this node answered itself
 	// (DedupIndex) and clears it before any consumer sees the event.
 	ClientPort uint16 `json:"-"`
+	// Excluded marks a query of a client whose effective policy sets
+	// queryLog: false. The producer still enqueues it, because the DedupIndex
+	// must learn that this node answered it; the collector then drops it
+	// before any consumer, raw sinks included, sees the event.
+	Excluded bool `json:"-"`
 	// Origin is set on an event a dnstap listener ingested (D372): the
 	// identity of the dnstap sender, or "dnstap" when it sent none. Such an
 	// event is recorded like any other, but a dnstap sink never sends it,

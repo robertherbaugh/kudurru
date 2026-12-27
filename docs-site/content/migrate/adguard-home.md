@@ -81,7 +81,7 @@ Put an exception for all lists into an [allow list](/guide/dashboard/domains/).
 | Client with a MAC address or name | An IP address, or a [source of client identity](/deploy/client-identity/) |
 | ClientID | A client ID on the DoT, DoQ or DoH listener: [Client identity](/deploy/client-identity/). An IP or subnet match has priority. |
 | Blocked services, safe search | [Services and safe search](/deploy/blocked-services/). The catalog and its names are different. |
-| A client that the query log ignores | Put it in [`querylog.exclude.clients`](/guide/dashboard/query-log/#record-less). The import writes the value to the policy, but this release does not use it there. |
+| A client that the query log ignores | The import turns off **Log these clients' queries** in the [policy](/guide/dashboard/policies/) of the client. Without a policy, use [`querylog.exclude.clients`](/guide/dashboard/query-log/#record-less). |
 | Schedule | `spec.schedule` of a policy. The policy applies during this time, not outside it. |
 | Wildcard rewrite, or a rewrite for one client | A [policy rewrite](/deploy/response-processing/) |
 | Conditional upstream, private reverse DNS | A route in [Upstreams](/guide/dashboard/upstreams/) |

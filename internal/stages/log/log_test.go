@@ -234,3 +234,100 @@ func TestObserverCapturedOwnerFailureNeverUsesLiveCollector(t *testing.T) {
 		t.Fatal("missing original logging owner fell back to live collector")
 	}
 }
+
+// rawRouteRecorder is a collector whose route feeds a raw sink; enabled is what
+// a captured route reports.
+type rawRouteRecorder struct {
+	recorder
+	enabled bool
+}
+
+func (*rawRouteRecorder) RetainsWire() bool { return true }
+func (r *rawRouteRecorder) Enabled() bool   { return r.enabled }
+
+// TestObserverMarksPolicyExclusion: only an effective queryLog: false marks
+// the event. The marked event is still enqueued, for the dedup index of a
+// dnstap listener, but carries no wire messages.
+func TestObserverMarksPolicyExclusion(t *testing.T) {
+	off, on := false, true
+	for name, tc := range map[string]struct {
+		decision any
+		excluded bool
+	}{
+		"false":       {&policy.Decision{Policy: "home/kids", QueryLog: &off}, true},
+		"true":        {&policy.Decision{Policy: "home/kids", QueryLog: &on}, false},
+		"unset":       {&policy.Decision{Policy: "home/kids"}, false},
+		"no decision": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := &rawRouteRecorder{enabled: true}
+			o := &Observer{Node: "n", Collector: rec}
+			req := request("a.example.", dns.TypeA)
+			req.Policy = tc.decision
+			o.Observe(req, &pipeline.Response{Msg: reply(req, dns.RcodeSuccess), Status: pipeline.StatusForwarded}, nil, time.Millisecond)
+			if len(rec.events) != 1 {
+				t.Fatalf("%d events enqueued, want 1", len(rec.events))
+			}
+			if got := rec.events[0]; got.Excluded != tc.excluded || (got.Wire == nil) != tc.excluded {
+				t.Fatalf("excluded %v, wire %v; want excluded %v", got.Excluded, got.Wire != nil, tc.excluded)
+			}
+		})
+	}
+}
+
+// TestObserverDecidesEarlyIngressAnswers: rate-limited, malformed, ANY and
+// CHAOS queries never reach the identify stage, so the observer resolves
+// their decision itself, once, and only for an event that would be logged.
+func TestObserverDecidesEarlyIngressAnswers(t *testing.T) {
+	off := false
+	decided := 0
+	var decision *policy.Decision
+	rec := &rawRouteRecorder{enabled: true}
+	o := &Observer{Node: "n", Collector: rec, Decide: func(*pipeline.Request) *policy.Decision { decided++; return decision }}
+	stage := &ingress.Stage{NodeID: "n", Version: "test"}
+	chain := pipeline.MustNew(stage)
+	chain.Observe(o)
+	malformed := request("two.example.", dns.TypeA)
+	malformed.Msg.Question = append(malformed.Msg.Question, malformed.Msg.Question[0])
+	chaos := request("version.bind.", dns.TypeTXT)
+	chaos.Msg.Question[0].Qclass = dns.ClassCHAOS
+	early := []*pipeline.Request{request("any.example.", dns.TypeANY), malformed, chaos}
+	for _, excluded := range []bool{true, false} {
+		decision, decided, rec.events = nil, 0, nil
+		if excluded {
+			decision = &policy.Decision{Policy: "home/kids", QueryLog: &off}
+		}
+		for i, req := range early {
+			if _, err := chain.Serve(req); err != nil {
+				t.Fatal(err)
+			}
+			if len(rec.events) != i+1 || rec.events[i].Excluded != excluded || decided != i+1 {
+				t.Fatalf("query %d: %d events, %d decisions, want excluded %v", i, len(rec.events), decided, excluded)
+			}
+			if rec.events[i].Policy != "" {
+				t.Fatalf("an answer no policy decided names policy %q", rec.events[i].Policy)
+			}
+		}
+	}
+
+	// A decision of the identify stage is used as it is, and neither a
+	// disabled route, a health probe nor the built-in dig asks for one.
+	decided = 0
+	req := request("a.example.", dns.TypeA)
+	req.Policy = &policy.Decision{Policy: "home/kids"}
+	answer := func(req *pipeline.Request) *pipeline.Response {
+		return &pipeline.Response{Msg: reply(req, dns.RcodeRefused), Status: pipeline.StatusRefusedACL}
+	}
+	o.Observe(req, answer(req), nil, 0)
+	req = request(nodehealth.Generic, dns.TypeTXT)
+	o.Observe(req, answer(req), nil, 0)
+	req = request("dig.example.", dns.TypeANY)
+	req.Client.Synthetic = true
+	o.Observe(req, answer(req), nil, 0)
+	rec.enabled = false
+	req = request("disabled.example.", dns.TypeANY)
+	o.Observe(req, answer(req), nil, 0)
+	if decided != 0 {
+		t.Fatalf("%d needless decisions", decided)
+	}
+}
