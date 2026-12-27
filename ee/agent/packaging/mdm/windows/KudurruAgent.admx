@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Group Policy for the Kudurru Agent (dev-docs/device-agent.md 11.8 and 15.4). The texts
+     are in en-US/KudurruAgent.adml. -->
+<policyDefinitions xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions" revision="1.0" schemaVersion="1.0">
+  <policyNamespaces>
+    <target prefix="kudurruagent" namespace="Kudurru.Policies.Agent"/>
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0"/>
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_Windows" displayName="$(string.SUPPORTED_Windows)"/>
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="KudurruAgent" displayName="$(string.KudurruAgent)"/>
+  </categories>
+  <policies>
+    <policy name="EnrollmentLink" class="Machine" displayName="$(string.EnrollmentLink)" explainText="$(string.EnrollmentLink_Explain)" presentation="$(presentation.EnrollmentLink)" key="SOFTWARE\Policies\Kudurru\Agent">
+      <parentCategory ref="KudurruAgent"/>
+      <supportedOn ref="SUPPORTED_Windows"/>
+      <elements>
+        <text id="EnrollmentLink" valueName="EnrollmentLink" required="true" maxLength="8192"/>
+      </elements>
+    </policy>
+    <policy name="AllowPause" class="Machine" displayName="$(string.AllowPause)" explainText="$(string.AllowPause_Explain)" key="SOFTWARE\Policies\Kudurru\Agent" valueName="AllowPause">
+      <parentCategory ref="KudurruAgent"/>
+      <supportedOn ref="SUPPORTED_Windows"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="MaxPauseMinutes" class="Machine" displayName="$(string.MaxPauseMinutes)" explainText="$(string.MaxPauseMinutes_Explain)" presentation="$(presentation.MaxPauseMinutes)" key="SOFTWARE\Policies\Kudurru\Agent">
+      <parentCategory ref="KudurruAgent"/>
+      <supportedOn ref="SUPPORTED_Windows"/>
+      <elements>
+        <decimal id="MaxPauseMinutes" valueName="MaxPauseMinutes" required="true" minValue="0" maxValue="1440"/>
+      </elements>
+    </policy>
+    <policy name="HideTray" class="Machine" displayName="$(string.HideTray)" explainText="$(string.HideTray_Explain)" key="SOFTWARE\Policies\Kudurru\Agent" valueName="HideTray">
+      <parentCategory ref="KudurruAgent"/>
+      <supportedOn ref="SUPPORTED_Windows"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="LogLevel" class="Machine" displayName="$(string.LogLevel)" explainText="$(string.LogLevel_Explain)" presentation="$(presentation.LogLevel)" key="SOFTWARE\Policies\Kudurru\Agent">
+      <parentCategory ref="KudurruAgent"/>
+      <supportedOn ref="SUPPORTED_Windows"/>
+      <elements>
+        <enum id="LogLevel" valueName="LogLevel" required="true">
+          <item displayName="$(string.LogLevel_Info)"><value><string>info</string></value></item>
+          <item displayName="$(string.LogLevel_Debug)"><value><string>debug</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

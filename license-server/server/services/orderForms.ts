@@ -36,7 +36,7 @@ import type {
   OrderFormSummary,
   OrderFormTerms,
 } from '../../shared/api';
-import { keyFeaturesFor, orderFormDocument, orderFormGaps, orderFormRules, signedOrderFormCopy } from '../../shared/orderForms';
+import { DEVICE_TERMS_GAP, keyFeaturesFor, orderFormDocument, orderFormGaps, orderFormRules, signedOrderFormCopy, withTermDefaults, type StoredOrderFormTerms } from '../../shared/orderForms';
 import { newId } from '../db/ids';
 import { maybeOne, type Queryable } from '../db/sql';
 import { BUSINESS_EDITIONS, type Feature, type Plan } from '../../shared/catalog';
@@ -98,6 +98,16 @@ interface OrderFormListRow extends OrderFormRow {
   customer_kind: CustomerKind;
 }
 
+/**
+ * A row as read: a form stored before managed devices existed has no
+ * `devices` in its terms. Every query of this file goes through here, so
+ * the rest of the code sees whole terms; document_text and its hash are
+ * never touched.
+ */
+function readRow<R extends OrderFormRow>(row: R): R {
+  return { ...row, terms: withTermDefaults(row.terms) };
+}
+
 function summaryDto(r: OrderFormListRow): OrderFormSummary {
   return {
     id: r.id,
@@ -107,6 +117,7 @@ function summaryDto(r: OrderFormListRow): OrderFormSummary {
     customer: customerRef({ id: r.customer_id, name: r.customer_name, kind: r.customer_kind }),
     edition: r.terms.edition,
     nodes: r.terms.nodes,
+    devices: r.terms.devices,
     annualFeeCents: r.terms.annualFeeCents,
     subscriptionStart: r.terms.subscriptionStart,
     subscriptionEnd: r.terms.subscriptionEnd,
@@ -180,7 +191,8 @@ export function assertOrderFormRules(terms: OrderFormTerms): void {
 // --- reads ----------------------------------------------------------------------
 
 async function findRow(q: Queryable, id: string): Promise<OrderFormListRow | null> {
-  return maybeOne(await q<OrderFormListRow[]>`select f.*, c.name as customer_name, c.kind as customer_kind from order_forms f join customers c on c.id = f.customer_id where f.id = ${id}`);
+  const row = maybeOne(await q<OrderFormListRow[]>`select f.*, c.name as customer_name, c.kind as customer_kind from order_forms f join customers c on c.id = f.customer_id where f.id = ${id}`);
+  return row ? readRow(row) : null;
 }
 
 /** GET /order-forms: open first (draft, sent, accepted), then the newest; at most 500. */
@@ -191,7 +203,7 @@ export async function listOrderForms(q: Queryable, query: OrderFormListQuery): P
     select f.*, c.name as customer_name, c.kind as customer_kind from order_forms f join customers c on c.id = f.customer_id
      where true ${status} ${customer}
      order by (f.status in ('draft', 'sent', 'accepted')) desc, f.created_at desc, f.id limit 500`;
-  return { items: rows.map(summaryDto) };
+  return { items: rows.map((r) => summaryDto(readRow(r))) };
 }
 
 /** One Order Form (admin), or 404. */
@@ -227,7 +239,7 @@ export async function listMyOrderForms(q: Queryable, userId: string): Promise<It
        and exists (select 1 from customer_members m where m.customer_id = f.customer_id and m.user_id = ${userId})
      order by (f.status in ('sent', 'accepted')) desc, f.sent_at desc, f.id
      limit 500`;
-  return { items: rows.map((r) => myDto(r, authorizedAddress(r.terms, r.member_emails) !== null)) };
+  return { items: rows.map((r) => myDto(readRow(r), authorizedAddress(r.terms, r.member_emails) !== null)) };
 }
 
 /** GET /me/order-forms/:id: 404 unless the user belongs to its customer and it was sent. */
@@ -244,7 +256,7 @@ export async function getMyOrderForm(q: Queryable, userId: string, id: string): 
 async function lockRow(ctx: Pick<ServiceCtx, 'tx'>, id: string): Promise<OrderFormRow> {
   const row = maybeOne(await ctx.tx<OrderFormRow[]>`select * from order_forms where id = ${id} for update`);
   if (!row) notFound('There is no such Order Form.');
-  return row;
+  return readRow(row);
 }
 
 const STATUS_WORDS: Record<OrderFormStatus, string> = {
@@ -309,7 +321,7 @@ export async function createOrderForm(ctx: ServiceCtx, input: NewOrderForm): Pro
     action: 'order_form.created',
     targetType: 'order_form',
     targetId: id,
-    details: { number, customerId, businessRequestId: input.businessRequestId ?? null, edition: terms.edition, nodes: terms.nodes, annualFeeCents: terms.annualFeeCents },
+    details: { number, customerId, businessRequestId: input.businessRequestId ?? null, edition: terms.edition, nodes: terms.nodes, devices: terms.devices, perDeviceFeeCents: terms.perDeviceFeeCents, annualFeeCents: terms.annualFeeCents },
   });
   return id;
 }
@@ -331,9 +343,9 @@ export async function updateOrderForm(ctx: ServiceCtx, id: string, terms: OrderF
  * other instead of the later one writing the merge of stale terms.
  */
 export async function lockTermsForUpdate(ctx: Pick<ServiceCtx, 'tx'>, id: string): Promise<OrderFormTerms> {
-  const row = maybeOne(await ctx.tx<{ terms: OrderFormTerms }[]>`select terms from order_forms where id = ${id} for update`);
+  const row = maybeOne(await ctx.tx<{ terms: StoredOrderFormTerms }[]>`select terms from order_forms where id = ${id} for update`);
   if (!row) notFound('There is no such Order Form.');
-  return row.terms;
+  return withTermDefaults(row.terms);
 }
 
 /**
@@ -347,7 +359,7 @@ export async function sendOrderForm(ctx: ServiceCtx, id: string): Promise<void> 
   expectStatus(row, ['draft'], 'sent');
   const customer = await lockCustomer(ctx, row.customer_id);
   const gaps = orderFormGaps(row.terms);
-  if (gaps.length > 0) throw new HttpError(400, 'invalid', 'Fill in every term before sending the Order Form.', { fields: gaps.map((f) => `terms.${f}`) });
+  if (gaps.length > 0) throw new HttpError(400, 'invalid', gaps.every((g) => g === 'devices') ? DEVICE_TERMS_GAP : 'Fill in every term before sending the Order Form.', { fields: gaps.map((f) => `terms.${f}`) });
   assertOrderFormRules(row.terms);
   // The text is stored with its hash: the copies each party keeps are made from it, never re-rendered.
   const text = orderFormDocument({ number: row.number, version: row.version, terms: row.terms });
@@ -356,7 +368,7 @@ export async function sendOrderForm(ctx: ServiceCtx, id: string): Promise<void> 
   const rows = await ctx.tx<OrderFormRow[]>`
     update order_forms set status = 'sent', document_sha256 = ${sha}, document_text = ${text}, sent_at = ${ctx.now}, sent_by = ${by.id}, sent_by_label = ${by.label}, updated_at = ${ctx.now}
      where id = ${id} returning *`;
-  const sent = rows[0]!;
+  const sent = readRow(rows[0]!);
   const invites: { to: string; inviteUrl: string | null }[] = [];
   for (const to of row.terms.authorizedContacts) invites.push({ to, inviteUrl: await ensureMember(ctx, row.customer_id, to, { invite: true }) });
   await auditCtx(ctx, { action: 'order_form.sent', targetType: 'order_form', targetId: id, details: { number: row.number, version: row.version, documentSha256: sha, to: [...row.terms.authorizedContacts] } });
@@ -486,7 +498,7 @@ export async function countersignOrderForm(ctx: ServiceCtx, id: string, sig: Cou
   const by = actorColumns(ctx.actor);
   const acceptance: LicensorAcceptanceJson = { name: sig.name, title: sig.title, email: sig.email, at: ctx.now.toISOString(), documentSha256: row.document_sha256!, byId: by.id, byLabel: by.label };
   const rows = await ctx.tx<OrderFormRow[]>`update order_forms set status = 'executed', licensor_acceptance = ${acceptance}, updated_at = ${ctx.now} where id = ${id} returning *`;
-  const done = rows[0]!;
+  const done = readRow(rows[0]!);
   await auditCtx(ctx, { action: 'order_form.countersigned', targetType: 'order_form', targetId: id, details: { number: row.number, version: row.version, documentSha256: row.document_sha256, name: sig.name, title: sig.title } });
   if (!ctx.mailer.configured) {
     ctx.log.warn('order form executed, nobody mailed', { orderFormId: id, why: 'mail is not configured' });
@@ -512,6 +524,8 @@ export interface LicenseFromForm {
   customerId?: string | undefined;
   plan: Plan;
   nodes: number;
+  /** The device number; absent or null for none. */
+  devices?: number | null | undefined;
   features: readonly Feature[] | null;
   expiresOn: ExpiresOn;
 }
@@ -520,7 +534,9 @@ export interface LicenseFromForm {
  * The first claim of a license that the executed form does not cover, as
  * the body field and one sentence, or null: the customer is the form's, the
  * plan the edition's, the nodes at most its production plus nonproduction
- * nodes, the features those of its modules (all of them: every feature;
+ * nodes, the device number at most its Licensed Devices and there when the
+ * form has any (a number the customer pays for is never dropped in silence),
+ * the features those of its modules (all of them: every feature;
  * named: a subset of them; none: an explicit list the admin chose, never
  * every feature) and the expiry no later than the subscription end.
  */
@@ -530,6 +546,11 @@ export function licenseOutsideForm(terms: OrderFormTerms, customerId: string, l:
   if (l.plan !== plan) return { field: 'plan', message: `The Order Form is for ${BUSINESS_EDITIONS[terms.edition].label}: issue the license with plan ${plan}.` };
   const maxNodes = terms.nodes + terms.nonproductionNodes;
   if (l.nodes > maxNodes) return { field: 'nodes', message: `The Order Form covers at most ${maxNodes} ${maxNodes === 1 ? 'node' : 'nodes'}.` };
+  const devices = l.devices ?? null;
+  if ((devices ?? 0) > terms.devices) {
+    return { field: 'devices', message: terms.devices === 0 ? 'The Order Form covers no managed devices: leave the device number empty.' : `The Order Form covers at most ${terms.devices} managed devices.` };
+  }
+  if (terms.devices > 0 && devices === null) return { field: 'devices', message: `The Order Form covers ${terms.devices} managed devices: enter the device number.` };
   const covered = keyFeaturesFor(terms);
   if (covered === null && l.features !== null) return { field: 'features', message: 'The Order Form includes every module: the key carries every feature.' };
   if (covered !== null && l.features === null) return { field: 'features', message: 'The Order Form does not include every module: choose the features it covers.' };

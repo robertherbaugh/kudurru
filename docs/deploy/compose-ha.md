@@ -1,95 +1,103 @@
-# Compose HA: three hosts, one VIP
+# Three hosts with a virtual IP
 
-The `ha-static` shape of dev-docs/design-record.md §4.4 and §6.5: every host runs
-kudurru, dnsdist and keepalived from `deploy/compose/ha/node-{a,b,c}`.
+Run kudurru, dnsdist and keepalived on three hosts. Clients use one virtual IP address (VIP), and it stays available when a host fails.
 
 ```
-          clients ──▶ VIP 10.0.0.53 (keepalived, VRRPv3 unicast, auth_hmac)
-                         │
-     ┌───────────────────┼────────────────────┐
-  node-a .11          node-b .12           node-c .13
-  dnsdist :53 ──PROXYv2──▶ kudurru :5353 on every node (each dnsdist lists all three)
+            clients --> VIP 10.0.0.53
+                          |
+   node-a 10.0.0.11   node-b 10.0.0.12   node-c 10.0.0.13
 ```
 
-- keepalived decides only who holds the VIP: `state BACKUP`, `nopreempt`,
-  unicast peers, `auth_hmac`. Its track script probes the local dnsdist on
-  :53 over UDP and TCP and requires at least one healthy backend through the
-  dnsdist API, so a node whose kudurru is down but whose dnsdist is healthy
-  keeps serving through the other nodes' kudurru.
-- dnsdist forwards with PROXYv2 and the shared TLV secret, so every kudurru
-  logs the real client address and applies client groups correctly.
-- kudurru runs the same file-managed configuration on every node.
-  `kudurru.yaml` and `objects.d/` are distributed by your own tooling (git,
-  ansible, rsync); the UI is read-only for `kudurru.io` objects in this shape.
+keepalived puts the VIP on one host. The dnsdist on that host sends each query to one of the three kudurru nodes.
+The query log shows the real address of the client.
 
-The `kudurru-dnsdist` and `kudurru-keepalived` images (supervisors
-`kudurru edge run` and `kudurru vip run`) are milestone M4 deliverables.
+Each node reads the same files, and you copy the files to each host.
+The API and the dashboard refuse changes to objects, settings and accounts.
+To make changes in the dashboard, use a [SQLite cluster](sqlite-cluster.md) instead. These Compose files do not set one up.
 
-## Prepare every host
+## Before you start
 
-The dnsdist and keepalived containers need a license key that includes the
-edge: set `KUDURRU_LICENSE_KEY` in the environment of every host (the compose
-files pass it to all three containers). Without a key a first start is refused;
-an expired key never stops a restart.
-A free personal key covers up to 3 nodes for eligible community use
-([LICENSING.md](../../LICENSING.md)).
+- A [license key](../guide/dashboard/license.md) for 3 nodes that includes the edge. Without a key, dnsdist and keepalived refuse the first start.
+- Three Linux hosts in one network, with one free address for the VIP.
+- A TLS certificate for the encrypted transports.
+- The directories `deploy/compose/ha/node-a`, `node-b` and `node-c`.
 
-1. Replace the example addresses (10.0.0.11-13, VIP 10.0.0.53/24, `eth0`) in
-   the three `docker-compose.yml` files: `--backends`, `--peers`, `--vip` and
-   `KUDURRU_LISTENERS__PROXYPROTOCOLFROM` (exact `/32`s of the three hosts,
-   never the LAN prefix).
-2. Create the secrets once and copy the same files to every host:
+NOTE: The project did not yet test the failover of the VIP on separate virtual machines. Test it on your hosts before you depend on it.
+
+## Set up the hosts
+
+1. In each `docker-compose.yml`, replace the example addresses in `--backends`, `--peers`, `--vip` and `KUDURRU_LISTENERS__PROXYPROTOCOLFROM`.
+   Use the exact addresses of the hosts with `/32`, not the network.
+2. In each `kudurru.yaml`, replace the addresses in `cluster.peers`. The list is the same on each host.
+   Each name must agree with `KUDURRU_NODE__NAME` of that host.
+3. Put the cluster settings that you want into `kudurru.yaml`.
+
+   CAUTION: The first start copies the cluster settings from this file to the database. You cannot change them later on these nodes.
+
+4. Create the secrets one time, and copy the same files to each host:
 
    ```sh
    mkdir -p secrets
-   openssl rand -base64 32 > secrets/encryption_key   # shared: sessions, internal TLS and token
+   openssl rand -base64 32 > secrets/encryption_key
    openssl rand -base64 18 > secrets/admin_password
-   openssl rand -hex 32 > secrets/proxy_secret        # PROXYv2 TLV 0xE0, at least 32 bytes
-   openssl rand -hex 16 > secrets/vrrp_hmac           # keepalived auth_hmac
-   chmod 0600 secrets/*
+   openssl rand -hex 32 > secrets/proxy_secret
+   openssl rand -hex 16 > secrets/vrrp_hmac
+   chmod 0600 secrets/vrrp_hmac
    ```
 
-3. Put the TLS certificate for DoT/DoH (the same pair on every node) into
-   `certs/tls.crt` and `certs/tls.key`.
-4. Copy `node-a` to the first host, `node-b` to the second, `node-c` to the
-   third, and start them: `docker compose up -d`.
+   Do not set mode 0600 on the other files. The kudurru container does not run as root and must read them.
 
-## Check
+5. Put the certificate in `certs/tls.crt` and `certs/tls.key` on each host.
+6. Set `KUDURRU_LICENSE_KEY` in the environment of each host.
+7. Start each host with `docker compose up -d` in its directory.
+
+## Check the result
 
 ```sh
-dig @10.0.0.53 example.com                 # through the VIP
-dig @10.0.0.12 -p 5353 example.com         # kudurru on node-b directly (no PROXYv2 header: attributed to the peer)
+dig @10.0.0.53 example.com
+docker compose exec kudurru kudurru health --ready
 docker compose exec keepalived kudurru health --vrrp
-curl -s http://10.0.0.11:8081/healthz | jq
 ```
 
-(`kudurru lameduck [5s]` drains the local node: run it with
-`docker compose exec kudurru kudurru lameduck 5s` before stopping the
-container; `kudurru lameduck --cancel` undoes it.) Stop kudurru on the VIP holder: the VIP stays, its dnsdist sends the
-queries to the other two nodes. Stop dnsdist (or the host): the VIP moves
-within `fall 3` seconds. `kudurru lameduck` drains a node from every
-dnsdist's pool without moving the VIP; `kudurru vip drain` moves it (D51).
+Then test a failure:
 
-## Changing configuration
+| Stop this | Result |
+|---|---|
+| kudurru on the host with the VIP | The VIP stays. dnsdist uses the other two nodes. |
+| dnsdist, or the full host | The VIP moves to a different host in some seconds. |
 
-Edit `kudurru.yaml` or `objects.d/` in your source of truth and distribute it
-to all three hosts. Objects re-apply on file change; keys flagged `R` in
-`kudurru config schema` need `docker compose restart kudurru` (one host at a
-time). Zone serials are `max(prev+1, unix_now)` on each twin, close but not
-identical: external secondaries should transfer from one named node.
+The VIP does not move back when the host returns.
 
-## Audit log, query log and statistics of all nodes
+## Do maintenance on a host
 
-Each node keeps its own audit log and query log, and its dashboard shows
-those. To see all three nodes on every dashboard, give them a central
-PostgreSQL database ([postgres.md](postgres.md)): put the connection string
-in `secrets/database_dsn` on every host and enable
-`KUDURRU_DATABASE__DSN_FILE` in the three `docker-compose.yml` files. The
-database is optional for DNS: when it is away, the nodes answer as before
-and keep their data until it is back.
+- `docker compose exec kudurru kudurru lameduck 5s` tells each dnsdist to stop the use of this node. `kudurru lameduck --cancel` ends this state.
+- `docker compose exec keepalived kudurru vip drain dns` moves the VIP away. Add `--undo` after the work. `dns` is the name in `--vip`.
 
-## Upgrading
+<a id="changing-configuration"></a>
 
-One host at a time: `docker compose pull && docker compose up -d`, wait for
-`kudurru health --ready`, then the next host. See
-[runbooks.md](runbooks.md#upgrading).
+## Change the configuration
+
+1. Edit `objects.d/` or `kudurru.yaml` in your source, for example in Git.
+2. Copy the files to all three hosts.
+3. If you changed a node setting, run `docker compose restart kudurru` on one host at a time.
+
+kudurru applies a change in `objects.d/` without a restart. Three things are different on these nodes:
+
+- A block switch or a cache flush applies only to the node that gets the command.
+- The serial numbers of a zone can be different on each node. Point external secondary servers to one node only.
+- Always set `secrets/admin_password` before the first start. A generated password needs a change at the first sign-in, and these nodes refuse that change.
+
+A refused change answers [`read_only`](capabilities.md#read_only).
+
+## Laptops with the agent
+
+[Managed devices](devices.md) use port 8443 of each host, not the VIP and not dnsdist.
+The containers use the network of the host, so you do not publish the port.
+Give the settings and the device files to all three hosts, as [Static nodes](devices.md#static-nodes) shows.
+
+## See the data of all nodes
+
+Each node keeps its own audit log and query log.
+To see all nodes in each dashboard, add a [central database](postgres.md) and turn on `KUDURRU_DATABASE__DSN_FILE` in the three Compose files.
+
+To install a new version, see [Upgrade Compose HA](upgrade.md#compose-ha).

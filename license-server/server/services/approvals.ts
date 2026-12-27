@@ -13,8 +13,9 @@
 // (auto_approve_off, daily_cap), a link ${PUBLIC_URL}/approve?token=<token>:
 // 32 random bytes per recipient, only the SHA-256 stored
 // (request_approval_links), APPROVAL_LINK_TTL_DAYS days, single use. A
-// blocked address or a withdrawn license in the history gets no link: a
-// signed-in license admin decides those in the portal.
+// blocked address, a withdrawn license in the history or an earlier
+// rejection gets no link: a signed-in license admin decides those in the
+// portal, with what the portal knows about them in view.
 //
 // The link page decides through requests.ts (previewApproval,
 // decideApproval): the link row and the request row locked, the link marked
@@ -106,12 +107,13 @@ export async function renewalTarget(q: Queryable, email: string): Promise<Renewa
  * The terms approving at `now` signs by default: a renewal of `renews`
  * (its nodes kept, PERSONAL_TERM_DAYS after the later of today and its
  * expiry), or a new personal key (PERSONAL_MAX_NODES, today +
- * PERSONAL_TERM_DAYS). A personal key always grants every feature.
+ * PERSONAL_TERM_DAYS). A personal key always grants every feature and
+ * PERSONAL_DEVICES managed devices, and names neither.
  */
-export function approvalTerms(renews: Pick<RenewalTarget, 'expiresOn' | 'nodes'> | null, now: Date): { plan: 'personal'; nodes: number; features: null; expiresOn: ExpiresOn } {
+export function approvalTerms(renews: Pick<RenewalTarget, 'expiresOn' | 'nodes'> | null, now: Date): { plan: 'personal'; nodes: number; devices: null; features: null; expiresOn: ExpiresOn } {
   return renews
-    ? { plan: 'personal', nodes: renews.nodes, features: null, expiresOn: personalRenewalExpiresOn(renews.expiresOn, now) }
-    : { plan: 'personal', nodes: PERSONAL_MAX_NODES, features: null, expiresOn: personalExpiresOn(now) };
+    ? { plan: 'personal', nodes: renews.nodes, devices: null, features: null, expiresOn: personalRenewalExpiresOn(renews.expiresOn, now) }
+    : { plan: 'personal', nodes: PERSONAL_MAX_NODES, devices: null, features: null, expiresOn: personalExpiresOn(now) };
 }
 
 /**

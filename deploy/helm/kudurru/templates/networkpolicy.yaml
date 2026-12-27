@@ -60,6 +60,19 @@ spec:
         - port: {{ .Values.edge.backendPort }}
           protocol: TCP
     {{- end }}
+    {{- with .Values.dns.devices }}
+    {{- if .enabled }}
+    # Managed devices from every network: the listener serves nothing without
+    # the credential of a device or an enrollment token.
+    - ports:
+        - port: {{ .port }}
+          protocol: TCP
+        {{- if .http3 }}
+        - port: {{ .port }}
+          protocol: UDP
+        {{- end }}
+    {{- end }}
+    {{- end }}
     # Internal listener: list bodies by digest, /internal/status, zone serials.
     - from:
         - podSelector:

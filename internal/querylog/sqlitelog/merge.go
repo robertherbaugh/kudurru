@@ -151,17 +151,30 @@ type UpstreamShard struct {
 	TotalInWindow int64                   `json:"total_in_window"`
 }
 
+// clientIdentity is the byte string that tells the clients of several nodes
+// apart: address and name, and for an enrolled device its name alone, so
+// that a device seen from two addresses or by two nodes is one client.
+// PostgreSQL text cannot contain NUL, so there it is a bytea.
+func (d dialect) clientIdentity() string {
+	device, client := "name", "ip || char(0) || coalesce(name,'')"
+	if d == dialectPostgres {
+		device, client = "convert_to(name,'UTF8')", "convert_to(ip,'UTF8') || decode('00','hex') || convert_to(coalesce(name,''),'UTF8')"
+	}
+	return "CASE WHEN " + deviceRow("name") + " THEN " + device + " ELSE " + client + " END"
+}
+
 func (r *Reader) summaryDistinct(ctx context.Context, tx *rtx, s *snapshot, win Window, out *SummaryShard) error {
+	clientExpr := r.d.clientIdentity()
 	for _, dim := range []struct {
 		src  keyedSource
 		dict string
 		col  string
 		dst  *Distinct
 	}{
-		{r.clientSource(s), "dict_client", "ip || char(0) || coalesce(name,'')", &out.ActiveClients},
+		{r.clientSource(s), "dict_client", clientExpr, &out.ActiveClients},
 		{r.domainSource(s), "dict_domain", "name", &out.Domains},
 	} {
-		rows, _, _, err := r.keyed(ctx, tx, s, dim.src, win.From.Unix(), win.Until.Unix(), 0, "a > 0", "", 0, false)
+		rows, _, _, err := r.keyed(ctx, tx, s, dim.src, win.From.Unix(), win.Until.Unix(), 0, "sum(a) > 0", "", 0, false)
 		if err != nil {
 			return err
 		}
@@ -181,7 +194,8 @@ func (r *Reader) summaryDistinct(ctx context.Context, tx *rtx, s *snapshot, win 
 		}
 		dim.dst.finish()
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT ip || char(0) || coalesce(name,'') FROM dict_client`)
+	args := []any{}
+	rows, err := tx.QueryContext(ctx, `SELECT `+clientExpr+` FROM dict_client WHERE 1=1`+tx.dictionaryWhere("dict_client", "dict_client.", &args), args...)
 	if err != nil {
 		return err
 	}

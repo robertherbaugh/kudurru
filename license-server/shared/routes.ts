@@ -158,7 +158,7 @@ export const ROUTES = {
   orderFormCountersign: { method: 'POST', path: '/api/v1/order-forms/:id/countersign', access: 'orders.write' },
   orderFormVoid: { method: 'POST', path: '/api/v1/order-forms/:id/void', access: 'orders.write' },
 
-  // Users, the audit log and the System page.
+  // Users, the audit log, the System page and the portal's settings (read with the System page).
   usersList: { method: 'GET', path: '/api/v1/users', access: 'users.read' },
   userGet: { method: 'GET', path: '/api/v1/users/:id', access: 'users.read' },
   userUpdate: { method: 'PATCH', path: '/api/v1/users/:id', access: 'users.write' },
@@ -166,6 +166,7 @@ export const ROUTES = {
   userDelete: { method: 'DELETE', path: '/api/v1/users/:id', access: 'users.write' },
   auditList: { method: 'GET', path: '/api/v1/audit', access: 'audit.read' },
   system: { method: 'GET', path: '/api/v1/system', access: 'system.read' },
+  settingsUpdate: { method: 'PATCH', path: '/api/v1/settings', access: 'settings.write' },
 } as const satisfies Record<string, RouteSpec>;
 
 /** The name of a route. */

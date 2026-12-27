@@ -1,4 +1,5 @@
-{{- /* Navigation follows the explicit page weights in a walkthrough section. */ -}}
+{{- /* The position in a walkthrough, and its Back and Next links. The page weights
+  in hugo.yaml set the order; the sidebar lists the steps. */ -}}
 {{- $position := .position -}}
 {{- with .page -}}
 {{- if and (not .IsSection) .Parent.Params.walkthrough -}}
@@ -9,14 +10,7 @@
     {{- if eq $page $current }}{{ $index = $i }}{{ end -}}
   {{- end -}}
   {{- if eq $position "top" -}}
-  <nav class="walkthrough" aria-label="Walkthrough steps">
-    <p class="walkthrough__label"><a href="{{ .Parent.RelPermalink }}">{{ partial "title.html" .Parent }}</a> · Step {{ add $index 1 }} of {{ len $pages }}</p>
-    <ol>
-      {{- range $i, $page := $pages }}
-      <li><a href="{{ .RelPermalink }}"{{ if eq . $current }} aria-current="step"{{ end }}><span>{{ add $i 1 }}</span>{{ .Params.stepLabel | default (partial "title.html" .) }}</a></li>
-      {{- end }}
-    </ol>
-  </nav>
+  <p class="walkthrough">Step {{ add $index 1 }} of {{ len $pages }}</p>
   {{- else -}}
   <nav class="lesson-nav" aria-label="Continue the walkthrough">
     {{- if gt $index 0 -}}

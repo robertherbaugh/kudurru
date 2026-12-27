@@ -44,8 +44,10 @@ export type Permission =
   | 'users.read'
   /** Granted roles, disable and enable, revoke sessions, delete users. */
   | 'users.write'
-  /** The System page. */
-  | 'system.read';
+  /** The System page, the portal's settings included. */
+  | 'system.read'
+  /** Change the portal's settings (automatic approval of personal keys). */
+  | 'settings.write';
 
 /** Every permission, in the order of spec §5 (Me.permissions is sorted this way). */
 export const PERMISSIONS: readonly Permission[] = [
@@ -69,6 +71,7 @@ export const PERMISSIONS: readonly Permission[] = [
   'users.read',
   'users.write',
   'system.read',
+  'settings.write',
 ];
 
 const CUSTOMER: readonly Permission[] = ['self.read', 'self.request', 'self.order'];
@@ -92,7 +95,7 @@ const LICENSE_ADMIN: readonly Permission[] = [
   'system.read',
 ];
 
-const SUPERADMIN: readonly Permission[] = [...LICENSE_ADMIN, 'blocklist.write', 'users.write'];
+const SUPERADMIN: readonly Permission[] = [...LICENSE_ADMIN, 'blocklist.write', 'users.write', 'settings.write'];
 
 /** The fixed table of spec §5. */
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = Object.freeze({
@@ -112,7 +115,7 @@ export interface RoleInfo {
 export const ROLE_INFO: readonly RoleInfo[] = [
   { key: 'customer', label: 'Customer', description: 'Sees the licenses, keys and Order Forms of the customers they belong to, accepts Order Forms as an authorized contact, and requests a free personal key.' },
   { key: 'license_admin', label: 'License admin', description: 'Manages customers and Order Forms, issues, renews, changes and withdraws licenses, and decides requests.' },
-  { key: 'superadmin', label: 'Superadmin', description: 'Everything a license admin does, plus user roles, sessions, deleting users and the blocklist.' },
+  { key: 'superadmin', label: 'Superadmin', description: 'Everything a license admin does, plus user roles, sessions, deleting users, the blocklist and the portal settings.' },
 ];
 
 export function isRole(v: unknown): v is Role {

@@ -19,15 +19,19 @@
 | Load balancing at the edge | [dnsdist](https://dnsdist.org) | An optional kudurru supervisor renders, validates and runs dnsdist; authenticated PROXYv2 preserves client IPs on the backend hop |
 | Virtual IPs on bare metal | [keepalived](https://www.keepalived.org) | A kudurru supervisor renders and runs keepalived (VRRPv3, authenticated, `nopreempt`) so the VIP follows dnsdist health |
 
-kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC sign-in and role-based access control** (viewer, auditor, operator, zone-admin and admin, with zone-scoped permissions), and **an integration framework with an external-dns webhook provider**. OIDC, scoped roles and integrations need a license key; eligible personal users can request one for free. The Cloudflare split-horizon sink and UniFi inventory source are planned for v0.2. See [access](docs/architecture/access.md), [licensing](LICENSING.md) and the [roadmap](#roadmap).
+kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC sign-in and role-based access control** (viewer, auditor, operator, zone-admin and admin, with zone-scoped permissions), and **an integration framework with an external-dns webhook provider**. OIDC, scoped roles and integrations need a license key; eligible personal users can request one for free. v0.2.0, in development and not yet released, adds the Cloudflare split-horizon sink and the UniFi inventory source as a preview, not yet tested with the real services ([integrations](docs/deploy/integrations.md)). See [access](docs/architecture/access.md), [licensing](LICENSING.md) and the [roadmap](#roadmap).
 
 > **v0.1.0 — “stone” · 18 October 2026.** Read the [release notes](https://github.com/robertherbaugh/kudurru/releases/tag/v0.1.0) and [changelog](CHANGELOG.md) for the first release's scope and known limitations. The [architecture tour](docs/architecture/README.md#built-and-not-built) distinguishes implemented features from future plans.
+
+> **v0.2.0 — “clay copies” · in development, not released.** The [feature package acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-7663c957-november-14-2026) states, for each of the 11 packages, what is implemented and what is still open.
+
+> **Managed devices and the Kudurru Agent · in development, not released.** A laptop with the agent keeps the DNS and the policy of your server on every network, at home, in a hotel or on a phone hotspot. It is tested in containers and virtual machines, not on laptops yet; Windows and macOS are previews. Adding devices needs a license key, and a free personal key covers 100. See [how it works](docs/architecture/devices.md) and the [deployment guide](docs/deploy/devices.md).
 
 ## Dashboard
 
 ![The kudurru dashboard showing statistics across two nodes, DNS queries over the last 24 hours and queries per client.](docs/guide/images/dashboard.png)
 
-*Demo data from the [administrator guide](docs/guide/admin/03-watch-the-network.md#read-the-dashboard).
+*Demo data from the [dashboard guide](docs/guide/dashboard/activity.md).
 The query log explains each answer; node scope selects one node or all nodes.*
 
 ## How it fits together
@@ -55,7 +59,7 @@ Principles that shaped it (the full list is in the [design record](dev-docs/desi
 | Kubernetes, multi-replica | CRDs in the apiserver | every pod serves from memory, survives apiserver outages | apiserver HA | v0.1.0 |
 | Kubernetes, standalone ("Pi-hole on k3s") | `state.db` on a PVC | none | n/a | v0.1.0 |
 | Compose HA, static twins | identical file-managed config distributed to independent SQLite nodes, dnsdist and keepalived | all nodes | distribute files to every node | v0.1.0 |
-| Compose HA, follower mode | primary's `state.db`, pulled by followers | all nodes | primary, fenced promote | v0.2 |
+| Enrolled SQLite cluster (follower mode) | the primary's `state.db`, installed by its followers ([guide](docs/deploy/sqlite-cluster.md)) | all nodes | primary; followers forward; reviewed promotion | v0.2.0 (in development) |
 | Compose HA, raft | replicated `state.db` | all nodes | any node | v1.0 |
 
 ## Quick start
@@ -66,19 +70,19 @@ Single instance, following the [Docker guide](docs/deploy/docker.md):
 mkdir -p kudurru/secrets && cd kudurru
 openssl rand -base64 32 > secrets/encryption_key
 openssl rand -base64 18 > secrets/admin_password
-docker run -d --name kudurru --restart unless-stopped \
+docker run -d --name kudurru --hostname dns1 --restart unless-stopped \
   -p 53:53/udp -p 53:53/tcp -p 8080:8080 \
   -v kudurru-data:/var/lib/kudurru \
   -v "$PWD/secrets:/run/secrets:ro" \
   -e KUDURRU_ENCRYPTION_KEY_FILE=/run/secrets/encryption_key \
   -e KUDURRU_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
-  ghcr.io/robertherbaugh/kudurru:0.1.0
+  ghcr.io/robertherbaugh/kudurru:0.2.0 serve
 dig @127.0.0.1 example.com
 ```
 
 Open `https://<host>:8080/` and sign in as `admin` with the password in
 `secrets/admin_password`. The first start creates a self-signed certificate.
-Keep a safe copy of the encryption key. See [Install and first sign-in](docs/guide/admin/02-install-and-sign-in.md)
+Keep a safe copy of the encryption key. See [First steps](docs/guide/first-steps/README.md)
 for host preparation and the first dashboard.
 
 Kubernetes, starting with one replica and no license key:
@@ -86,8 +90,8 @@ Kubernetes, starting with one replica and no license key:
 ```sh
 kubectl create namespace kudurru-system
 kubectl label namespace kudurru-system pod-security.kubernetes.io/enforce=restricted
-helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.1.0
-helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.1.0 \
+helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.0
+helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.0 \
   --namespace kudurru-system --set replicaCount=1
 kubectl get dnszones
 ```
@@ -104,7 +108,7 @@ and [`deploy/compose/`](deploy/compose/).
 | Release | Name | Headline |
 |---|---|---|
 | v0.1.0 | stone | Resolver with DoT/DoH/DoQ/DoH3, opt-in validating recursion, opt-in DHCPv4 on Linux with dashboard setup, on SQLite (with three-node quorum failover) or Kubernetes (DHCPScope and DHCPLease objects), primary and forward zones with AXFR/IXFR out, IP/CIDR client groups, blocked services and safe search, dashboard and CLI, optional central PostgreSQL for logs and statistics, OIDC + RBAC, CRDs + Helm, compose HA with dnsdist + keepalived |
-| v0.2.0 | clay copies | secondary/stub zones, RFC 2136, Active Directory DNS replacement (single-domain forest), DNSSEC validation of forwarded answers, RPZ feed import, Cloudflare split-horizon sink, UniFi inventory source, follower-mode HA, IAM and Integration CRDs, dnstap and tracing |
+| v0.2.0 | clay copies | secondary/stub zones, RFC 2136, [Active Directory DNS replacement preview (unfinished; Windows qualification deferred)](dev-docs/active-directory-dns.md), DNSSEC validation of forwarded answers, RPZ feed import, Cloudflare split-horizon sink and UniFi inventory source (preview, not yet tested with the real services), follower-mode HA, IAM and Integration CRDs, dnstap and tracing. In development: see the [acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-7663c957-november-14-2026) |
 | v1.0 | temple | DNSSEC signing, catalog zones, RPZ publishing, raft store, ACME, Pi-hole API façade, API freeze |
 
 v0.1.0 includes opt-in DHCPv4 for Linux. In Kubernetes, scopes are
@@ -120,15 +124,16 @@ allocations and later live edits across restarts. See the
 capabilities, conflict detection, advanced network/boot options and failover
 recovery. DHCPv4 is disabled by default; DHCPv6 is excluded from this pass.
 
-OIDC, scoped roles, long-term statistics, integrations and the edge need
-the corresponding license entitlements; a free eligible personal key
+OIDC, scoped roles, long-term statistics, integrations, managed devices and
+the edge need the corresponding license entitlements; a free eligible personal key
 unlocks them. Full milestones and planned features are in
 [dev-docs/design-record.md §13](dev-docs/design-record.md#13-roadmap).
+The [v0.2 implementation plan](dev-docs/milestones/v0.2/README.md) reconciles that scope with the code and sets the acceptance criteria; the [acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-7663c957-november-14-2026) records, package by package, what is implemented and what remains before v0.2.0 can be released.
 
 ## Documentation
 
 - [kudurru.io](https://kudurru.io): the project website ([source](website/README.md)); the documentation site is [docs.kudurru.io](https://docs.kudurru.io).
-- [Learn kudurru](docs/guide/README.md): short walkthroughs with screenshots for first use, filtering, DHCP and local DNS, plus the administrator reference.
+- [Guides](docs/guide/README.md): one short page for each task, with screenshots, from the first sign-in to policies, zones and DHCP.
 - [Architecture tour](docs/architecture/README.md): how kudurru works, with diagrams for every flow (also at [docs.kudurru.io/architecture](https://docs.kudurru.io/architecture/)).
 - [Design record](dev-docs/design-record.md): the v0.1 design, the decision log and the glossary.
 - [Open questions](dev-docs/open-questions.md): the project owner's decisions and the remaining spikes.
@@ -146,7 +151,8 @@ cmd/kudurru/        entry point: the single CLI and server binary
 internal/           the core: dataplane (dnsserver, pipeline, stages, zone, blocking, cache, upstream)
                     and control plane (store, controller, config, auth, rbac, api, querylog, audit, cluster);
                     Go's internal/ rule keeps these packages private to this module
-ee/                 features that need a license key (OIDC, scoped RBAC, audit storage, long-term stats, edge, integrations)
+ee/                 features that need a license key (OIDC, scoped RBAC, audit storage, long-term stats, edge, integrations,
+                    managed devices); ee/agent is the Kudurru Agent for laptops, two programs of their own
 api/                Go types for every kind (the same structs are CRDs, the SQLite schema and the REST shapes), OpenAPI
 dashboard/          the web dashboard (Bun + React 19 + Astryx), built into the binary
 

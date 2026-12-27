@@ -48,6 +48,8 @@ export interface BusinessSubmission {
   company: string;
   edition: BusinessEdition;
   nodes: number;
+  /** Managed devices they asked about; null when left empty. */
+  devices: number | null;
   details: string;
   /** The honeypot field was filled. */
   honeypot: boolean;
@@ -61,6 +63,7 @@ interface BusinessRequestRow {
   company: string;
   edition: BusinessEdition;
   nodes: number;
+  devices: number | null;
   details: string;
   status: BusinessRequestStatus;
   decided_by: string | null;
@@ -89,6 +92,7 @@ function dto(r: BusinessRequestRow): BusinessRequest {
     company: r.company,
     edition: r.edition,
     nodes: r.nodes,
+    devices: r.devices,
     details: r.details,
     status: r.status,
     decidedBy: r.decided_at ? actorRef(r.decided_by, r.decided_by_label) : null,
@@ -146,19 +150,19 @@ export async function submitBusinessRequest(deps: PublicRequestDeps, input: Busi
     }
     const id = newId('businessRequest');
     await ctx.tx`
-      insert into business_requests (id, name, email, company, edition, nodes, details, ip, user_agent, created_at)
-      values (${id}, ${input.name}, ${input.email}, ${input.company}, ${input.edition}, ${input.nodes}, ${input.details}, ${ip}, ${deps.userAgent}, ${ctx.now})`;
+      insert into business_requests (id, name, email, company, edition, nodes, devices, details, ip, user_agent, created_at)
+      values (${id}, ${input.name}, ${input.email}, ${input.company}, ${input.edition}, ${input.nodes}, ${input.devices}, ${input.details}, ${ip}, ${deps.userAgent}, ${ctx.now})`;
     await audit(ctx.tx, {
       actor: PUBLIC_FORM_ACTOR,
       action: 'business_request.received',
       targetType: 'business_request',
       targetId: id,
-      details: { edition: input.edition, nodes: input.nodes },
+      details: { edition: input.edition, nodes: input.nodes, devices: input.devices },
       ip: null,
       userAgent: null,
       requestId: ctx.requestId ?? null,
     });
-    await notify(ctx, { id, name: input.name, email: input.email, company: input.company, edition: input.edition, nodes: input.nodes, details: input.details });
+    await notify(ctx, { id, name: input.name, email: input.email, company: input.company, edition: input.edition, nodes: input.nodes, devices: input.devices, details: input.details });
   });
 }
 

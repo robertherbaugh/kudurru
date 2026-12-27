@@ -4,19 +4,21 @@
 // and for a filled honeypot), 400 invalid with `fields` (also for a wrong
 // content type, bad JSON and oversize bodies: the route's badBody), 429
 // rate_limited with Retry-After, and 503 unavailable without mail or a
-// signer. Unknown fields are ignored; there is no nodes field. POST
+// signer. Unknown fields are ignored; there is no nodes field. A device
+// number is refused, because no personal key takes one
+// (dev-docs/device-agent.md 10.1). POST
 // …/verify consumes the mailed token and answers the outcome, never the key
-// (pending_review by default: an admin approves before a key is signed).
+// (issued by default; pending_review when an admin decides first).
 
 import type { ResponseOf } from '../../shared/api';
 import { readJson, v, validate, type Infer } from '../http/body';
 import { HttpError, json } from '../http/errors';
 import type { PartialHandlerMap } from '../http/types';
-import { licenseeField } from '../licensing/claims';
+import { licenseeField, noDevicesField } from '../licensing/claims';
 import { submitPublicRequest, verifyPublicRequest } from '../services/publicRequests';
 import { useField } from './me';
 
-const PublicShape = v.object({ name: licenseeField, email: v.email(), use: useField, noncommercial: v.literal(true) });
+const PublicShape = v.object({ name: licenseeField, email: v.email(), use: useField, noncommercial: v.literal(true), devices: noDevicesField });
 const VerifyShape = v.object({ token: v.string({ min: 1, max: 200 }) });
 
 const FORM_FIELDS = ['name', 'email', 'use', 'noncommercial'];

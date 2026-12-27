@@ -2,7 +2,7 @@
 // isolation, the address syntax, renewal and withdraw rules, the limits
 // under parallel requests, the confirmation mail): each test reproduces
 // the probe that found the problem and asserts the fixed behavior. They
-// run with automatic approval (PERSONAL_AUTO_APPROVE=true), where the
+// run with automatic approval (the default of a fresh database), where the
 // personal flow signs keys on its own.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Attestation } from '../../shared/api';
@@ -27,12 +27,11 @@ import { createUser, signInAs, testConfig } from './fixtures';
 const t = fileDatabase();
 let signing: SigningState;
 let app: TestApp;
-const AUTO = testConfig({ personal: { autoApprove: true } });
 
 beforeAll(async () => {
   if (!hasDb) return;
   signing = await loadSigning(testConfig(), silentLogger);
-  app = makeTestApp({ handlers: mergeHandlers(meHandlers, licenseHandlers, customerHandlers, publicHandlers), db: t.db, signing, config: AUTO });
+  app = makeTestApp({ handlers: mergeHandlers(meHandlers, licenseHandlers, customerHandlers, publicHandlers), db: t.db, signing });
 });
 afterAll(async () => {
   await app?.close();
@@ -49,7 +48,7 @@ function attestation(email: string): Attestation {
 async function webRequest(email: string, overrides: Partial<PersonalRequest> = {}) {
   const req: PersonalRequest = { name: 'Homelab Hank', email, use: 'my homelab', attestation: attestation(email), source: 'web', ...overrides };
   return inTransaction(
-    { db: t.db, config: AUTO, log: new MemoryLogger(), signing, mailer: new MemoryMailer(), now: new Date() },
+    { db: t.db, config: testConfig(), log: new MemoryLogger(), signing, mailer: new MemoryMailer(), now: new Date() },
     publicActor(email, { ip: '192.0.2.1', userAgent: 'test' }),
     (s) => requestPersonalKey(s, req),
   );

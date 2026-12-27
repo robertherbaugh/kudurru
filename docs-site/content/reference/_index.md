@@ -1,12 +1,18 @@
 ---
 title: Reference
-description: Generated from the code, so it describes the build you are reading about. `make docs-gen` regenerates every page here and CI fails when one is stale.
+description: Look up commands, settings, Kubernetes objects and API routes.
 weight: 40
 ---
 
-| Reference | Generated from |
+The code generates the lists on these pages, so they agree with the release.
+
+| Reference | Use it to find |
 |---|---|
-| [Settings](configuration.md) | the settings metadata table, `internal/config/schema.go` (`kudurru config schema`) |
-| [CRDs](crds/_index.md) | the OpenAPI v3 schemas of `deploy/kustomize/crd/bases` (`make manifests`) |
-| [CLI](cli.md) | the `kudurru` command tree (`kudurru --help`) |
-| [REST API](api/_index.md) | the OpenAPI document `api/openapi.json` (`make openapi`) |
+| [CLI commands](cli.md) | A command, its options and examples |
+| [Agent commands](agent-cli.md) | A command of the Kudurru Agent on a laptop, and its options |
+| [Settings](configuration.md) | A key of `kudurru.yaml`, its default and its environment variable |
+| [Kubernetes objects](crds/_index.md) | A field of a zone, record set, block list, policy or other object |
+| [REST API](api/_index.md) | Authentication, errors, routes and schemas |
+
+For common tasks, start with [Use the command line](/guide/command-line/).
+[API contracts](/deploy/api-contracts/) explains the answers that a script must handle.

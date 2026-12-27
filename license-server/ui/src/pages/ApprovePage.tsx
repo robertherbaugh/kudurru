@@ -1,6 +1,6 @@
 // /approve?token= (anonymous, outside the session gate): the one-click
 // approval link of the mail a license admin gets when a personal key
-// request opens (a token per recipient, APPROVAL_LINK_TTL_DAYS days, used
+// request has to wait (a token per recipient, APPROVAL_LINK_TTL_DAYS days, used
 // once). Opening the page changes nothing, because mail scanners open
 // links: it previews the request and the terms approving signs (POST
 // /api/v1/public/approvals/preview), and only a click decides (POST
@@ -24,12 +24,13 @@ import { Text } from '@astryxdesign/core/Text';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { ApprovalPreview, ApprovalResult } from '@shared/api';
-import { ALL_FEATURES_LABEL, APPROVAL_LINK_TTL_DAYS, planLabel } from '@shared/catalog';
+import { ALL_FEATURES_LABEL, APPROVAL_LINK_TTL_DAYS, devicesInWords, planLabel } from '@shared/catalog';
 import { graceEndsOn } from '@shared/dates';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import { useFieldErrors } from '../api/fieldErrors';
 import { useApprovalPreview } from '../api/hooks';
+import { DEVICES_LABEL } from '../components/DevicesField';
 import { utcDateTime, utcDay } from '../lib/dates';
 import { PRODUCT_NAME, REQUEST_SOURCE_LABEL, REVIEW_REASON_LABEL } from '../lib/words';
 import { BrandLogo } from '../ui/components/BrandLogo';
@@ -200,7 +201,7 @@ export default function ApprovePage() {
             <BrandLogo tagline alt="kudurru: authority over every zone." />
             <Heading level={1}>Approve a key request</Heading>
             <Text as="p" type="supporting">
-              {PRODUCT_NAME}. Free personal keys wait for a license admin's approval.
+              {PRODUCT_NAME}. Some requests for a free personal key wait for a license admin's approval.
             </Text>
           </VStack>
           {body}
@@ -245,6 +246,7 @@ function Terms({ preview: p }: { preview: ApprovalPreview }) {
       )}
       <MetadataListItem label="Plan">{planLabel(p.terms.plan)}</MetadataListItem>
       <MetadataListItem label="Nodes">{p.terms.nodes}</MetadataListItem>
+      <MetadataListItem label={DEVICES_LABEL}>{devicesInWords(p.terms)}</MetadataListItem>
       <MetadataListItem label="Features">{ALL_FEATURES_LABEL}</MetadataListItem>
       <MetadataListItem label="Expires (UTC)">{utcDay(p.terms.expiresOn)}</MetadataListItem>
       <MetadataListItem label="Keeps working until (UTC)">{utcDay(graceEndsOn(p.terms.expiresOn))}</MetadataListItem>

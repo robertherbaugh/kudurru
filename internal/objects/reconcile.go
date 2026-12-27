@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -63,7 +64,9 @@ type reconciler struct {
 	// of the last pass that found them in agreement; a poll that sees both
 	// again skips validation and comparison. Only the Loader keeps a
 	// reconciler across passes; passes are serialised by its loadMu.
-	seen map[store.Key]agreement
+	seen         map[store.Key]agreement
+	roleBindings RoleBindingEffects
+	devices      bool // Options.Devices
 }
 
 // agreement is a document (by hash) known to match the stored object at
@@ -92,6 +95,7 @@ type pass struct {
 	// completely; objects they own are neither deleted nor taken over.
 	brokenSources  map[string]bool
 	brokenPrefixes []string
+	cut            *sourceCut
 }
 
 // run reconciles srcs into the store and returns the report.
@@ -134,6 +138,10 @@ func (r *reconciler) run(ctx context.Context, srcs []source, brokenPrefixes []st
 		}
 	}
 
+	if r.roleBindings != nil {
+		p.cut = p.acceptSource(ctx, items)
+		defer p.cut.retire()
+	}
 	for _, it := range items {
 		if ctx.Err() != nil {
 			p.diag(Diagnosis{Severity: SeverityError, Reason: ReasonApplyFailed, Source: it.doc.source, Document: it.doc.index, Object: it.key.String(), Message: ctx.Err().Error()})
@@ -193,12 +201,16 @@ func (p *pass) identify(d document) (item, bool) {
 	}
 	gv, err := schema.ParseGroupVersion(apiVersion)
 	served, namespaced, known := p.r.v.GroupVersionKind(store.Kind(kind))
+	hint := "known kinds: " + kindList(p.r.v)
+	if store.Kind(kind) == kindDevice {
+		served, known, hint = deviceGVK, p.r.devices, deviceHint
+	}
 	if err != nil || !known || gv.Group != served.Group {
 		p.diag(Diagnosis{
 			Severity: SeverityError, Reason: ReasonUnknownKind, Source: d.source, Document: d.index,
 			Object:  kind + "/" + name,
 			Message: fmt.Sprintf("%s %s is not a kudurru.io kind", apiVersion, kind),
-			Hint:    "known kinds: " + kindList(p.r.v),
+			Hint:    hint,
 		})
 		return item{}, false
 	}
@@ -228,7 +240,7 @@ func (p *pass) apply(ctx context.Context, it item) {
 		note = &x
 	}
 
-	existing, err := newObject(it.gvk)
+	existing, err := p.r.newTyped(it.gvk)
 	if err != nil {
 		skip(SeverityError, ReasonUnknownKind, "", err.Error(), "", nil)
 		return
@@ -270,8 +282,9 @@ func (p *pass) apply(ctx context.Context, it item) {
 	}
 
 	// Fast path: the same document already matched this very stored object.
+	guardedBinding := it.key.Kind == v1alpha1.KindRoleBinding && p.r.roleBindings != nil
 	docHash := hashDocument(manager, it.key, d.obj)
-	if existing != nil && !force && store.ManagedBy(existing) == manager && p.r.seen != nil {
+	if !guardedBinding && existing != nil && !force && store.ManagedBy(existing) == manager && p.r.seen != nil {
 		if a, ok := p.r.seen[it.key]; ok && a.doc == docHash && a.rv == existing.GetResourceVersion() {
 			p.rep.Unchanged++
 			return
@@ -293,45 +306,59 @@ func (p *pass) apply(ctx context.Context, it item) {
 		}
 		old = &unstructured.Unstructured{Object: m}
 	}
-	if err := p.r.v.ValidateUnstructured(ctx, u, old); err != nil {
-		reason, msg, hint, fields := ReasonInvalid, err.Error(), "", []string(nil)
-		if ve, ok := validator.AsError(err); ok {
-			hint, fields = ve.Hint(), ve.Fields()
-		} else if errors.Is(err, validator.ErrUnknownKind) {
-			reason = ReasonUnknownKind
+	obj, refusal := p.typed(it, u, func(u *unstructured.Unstructured) (store.Object, error) {
+		if err := p.r.v.ValidateUnstructured(ctx, u, old); err != nil {
+			return nil, err
 		}
-		skip(SeverityError, reason, "", msg, hint, fields)
-		return
-	}
-	obj, err := newObject(it.gvk)
-	if err == nil {
-		err = runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(u.Object, obj, true)
-	}
-	if err != nil {
-		skip(SeverityError, ReasonInvalid, "", err.Error(), "", nil)
-		return
-	}
-	obj.GetObjectKind().SetGroupVersionKind(it.gvk)
-	// The typed encoding always carries non-pointer structs a document may
-	// omit (DNSZone spec.policy), and the driver defaults them when it
-	// validates the typed write (the apiserver in Kubernetes). Default them
-	// here too, so the comparison below sees what the store will hold and an
-	// unchanged document stays unchanged in every driver.
-	if err := p.r.v.Validate(ctx, obj, existing); err != nil {
-		hint, fields := "", []string(nil)
-		if ve, ok := validator.AsError(err); ok {
-			hint, fields = ve.Hint(), ve.Fields()
+		obj, err := newObject(it.gvk)
+		if err == nil {
+			err = runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(u.Object, obj, true)
 		}
-		skip(SeverityError, ReasonInvalid, "", err.Error(), hint, fields)
+		if err != nil {
+			return nil, err
+		}
+		obj.GetObjectKind().SetGroupVersionKind(it.gvk)
+		// The typed encoding always carries non-pointer structs a document may
+		// omit (DNSZone spec.policy), and the driver defaults them when it
+		// validates the typed write (the apiserver in Kubernetes). Default them
+		// here too, so the comparison below sees what the store will hold and an
+		// unchanged document stays unchanged in every driver.
+		return obj, p.r.v.Validate(ctx, obj, existing)
+	})
+	if refusal != nil {
+		skip(SeverityError, refusal.Reason, "", refusal.Message, refusal.Hint, refusal.Fields)
 		return
 	}
 
-	if existing != nil && !force && store.ManagedBy(existing) == manager && sameContent(existing, obj, manager) {
+	unchanged := existing != nil && !force && store.ManagedBy(existing) == manager && sameContent(existing, obj, manager)
+	// sameContent does not compare finalizers, and the store decides the
+	// reserved one on writes only (D367). A live Integration stored with
+	// deletionPolicy Delete but without its cleanup finalizer (written before
+	// admission armed it, or disarmed by a live finalizer removal) must not
+	// stay unarmed behind an unchanged document, so that document is applied:
+	// a driver with admission arms the object and changes nothing else, a
+	// driver without admission writes nothing.
+	arm := unchanged && store.ReservedFinalizerUnarmed(existing)
+	if !guardedBinding && unchanged && !arm {
 		p.rep.Unchanged++
 		p.r.remember(it.key, docHash, existing.GetResourceVersion())
 		return
 	}
-	written, err := p.r.st.Apply(ctx, obj, store.ApplyOptions{Manager: manager, Force: force})
+	var written store.Object
+	if guardedBinding {
+		var plan RoleBindingPlan
+		plan, err = roleBindingPlan(p.cut, it.key, existing, obj, manager, force, false)
+		if err == nil {
+			var binding *v1alpha1.RoleBinding
+			binding, err = p.r.roleBindings.ApplyRoleBinding(ctx, plan)
+			if err == nil && binding == nil {
+				err = ErrSourceChanged
+			}
+			written = binding
+		}
+	} else {
+		written, err = p.r.st.Apply(ctx, obj, store.ApplyOptions{Manager: manager, Force: force})
+	}
 	if err != nil {
 		var mb *store.ErrManagedBy
 		switch {
@@ -350,13 +377,27 @@ func (p *pass) apply(ctx context.Context, it item) {
 		return
 	}
 	p.r.remember(it.key, docHash, written.GetResourceVersion())
+	if unchanged && (!arm || written.GetResourceVersion() == existing.GetResourceVersion()) {
+		p.rep.Unchanged++
+		return
+	}
 	if note != nil {
 		p.diag(*note)
 	}
-	if existing == nil {
+	switch {
+	case existing == nil:
 		p.rep.Created++
 		p.r.log.Info("objects: created", "object", it.key.String(), "source", d.source)
-	} else {
+	case store.Terminated(written):
+		// The declaration cleared the last finalizer of an object that was
+		// being deleted, so the store removed it: an Integration released
+		// by a declared or defaulted deletionPolicy Retain, with nothing
+		// cleaned at its provider (D367). The audit row carries the reason;
+		// a document that is still declared creates a new object next pass.
+		p.rep.Updated++
+		p.r.log.Info("objects: finalized", "object", it.key.String(), "source", d.source,
+			"detail", "the declaration removed the last finalizer of an object that was being deleted")
+	default:
 		p.rep.Updated++
 		p.r.log.Info("objects: updated", "object", it.key.String(), "source", d.source)
 	}
@@ -403,7 +444,11 @@ func (p *pass) sourceBroken(src string) bool {
 
 // deleteOrphans deletes file-managed objects that no source declares.
 func (p *pass) deleteOrphans(ctx context.Context) {
-	for _, kind := range p.r.v.Kinds() {
+	kinds := p.r.v.Kinds()
+	if p.r.devices {
+		kinds = append(slices.Clone(kinds), kindDevice)
+	}
+	for _, kind := range kinds {
 		opts := store.ListOptions{Limit: listPageSize}
 		for {
 			page, err := p.r.st.List(ctx, kind, opts)
@@ -438,7 +483,24 @@ func (p *pass) deleteIfOrphan(ctx context.Context, kind store.Kind, obj store.Ob
 	if p.sourceBroken(from) {
 		return
 	}
-	err := p.r.st.Delete(ctx, key, store.DeleteOptions{Manager: owner})
+	// Deletion was already requested and the object waits for its finalizers
+	// (an Integration with deletionPolicy Delete waits for cleanup, D367).
+	// Asking again changes nothing in any driver, so it is neither a
+	// deletion of this pass nor worth a log line on every poll.
+	if obj.GetDeletionTimestamp() != nil {
+		p.r.log.Debug("objects: deletion pending", "object", key.String(), "source", from, "finalizers", obj.GetFinalizers())
+		return
+	}
+	var err error
+	if kind == v1alpha1.KindRoleBinding && p.r.roleBindings != nil {
+		var plan RoleBindingPlan
+		plan, err = roleBindingPlan(p.cut, key, obj, nil, owner, false, true)
+		if err == nil {
+			err = p.r.roleBindings.DeleteRoleBinding(ctx, plan)
+		}
+	} else {
+		err = p.r.st.Delete(ctx, key, store.DeleteOptions{Manager: owner})
+	}
 	switch {
 	case err == nil:
 		p.rep.Deleted++

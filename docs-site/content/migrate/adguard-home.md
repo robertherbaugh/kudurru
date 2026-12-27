@@ -1,242 +1,95 @@
 ---
-title: Move from AdGuard Home to kudurru
+title: Move from AdGuard Home
 linkTitle: From AdGuard Home
-description: Back up AdGuard Home, check filter-rule compatibility, migrate clients and exceptions, rebuild rewrites and upstreams, and test a DNS cutover.
+description: Convert the AdGuard Home configuration file and rebuild the rest.
 weight: 20
 ---
 
-Bring your DNS filters and client settings into kudurru's lists, groups,
-policies and zones. kudurru understands common DNS adblock rules, but
-v0.1.0 does not implement AdGuard Home's full filtering language. Treat this
-as a configuration migration with explicit behavior checks.
+kudurru converts a part of `AdGuardHome.yaml` on your computer. AdGuard Home continues to answer the network.
 
-**Before you start:** complete [preparation and CLI setup](/migrate/cutover/#prepare).
-Keep AdGuard Home serving the network. There is no `AdGuardHome.yaml` or
-working-directory importer.
+| Moves | Does not move |
+|---|---|
+| Block list and allow list addresses | Modifiers and complex custom rules |
+| Simple domain and RE2 rules, with global exceptions | Blocked services, safe search and schedules |
+| Clients by IP address or subnet, with one upstream | Clients by ClientID, MAC address or name |
+| Exact IP and CNAME rewrites in a zone that you select | Wildcard rewrites |
+| Bootstrap servers, one upstream, or two in parallel mode | Conditional and file upstreams, DHCP, certificates, users, history |
 
-## Compare the features you use
+## Before you start
 
-| AdGuard Home | kudurru v0.1.0 | Migration action |
-|---|---|---|
-| DNS blocklists and allowlists | `BlockList` with `mode: block` or `mode: allow` | Copy URLs; attach the lists to policies |
-| Custom filtering rules | Inline sources or structured entries | Check modifiers and exception scope before copying rules |
-| Persistent clients and per-client settings | IP/CIDR `ClientGroup` plus `Policy` | Reserve addresses; additional policies need a key |
-| ClientID, MAC and hostname identification | No production source for these matchers | Use real IPv4/IPv6 addresses or subnets |
-| DNS rewrites | Primary zones and records | Recreate supported local records; general per-policy rewrites are deferred |
-| Blocked services and safe search | Policy service/category blocking and safe search | Match catalog IDs and supported engines explicitly |
-| Upstreams and bootstrap servers | Named groups, strategies, bootstrap and suffix rules | Recreate configuration; retest private reverse DNS |
-| DoT, DoH and DoQ | Native listeners; also DoH3 | Configure listener certificates and client endpoints separately |
-| DHCP | Opt-in DHCPv4 on Linux with the SQLite or Kubernetes store; no DHCPv6 | Configure kudurru or another DHCP server and preserve leases and reservations before retiring AdGuard Home |
-| Safe browsing / parental-control lookup services | No equivalent remote lookup services | Select suitable block lists; do not assume identical coverage |
-| Query history and users | Separate kudurru logs and accounts | Preserve old data separately; create new credentials and API tokens |
+1. [Prepare kudurru](/migrate/cutover/#prepare) on a different address.
+2. Copy `AdGuardHome.yaml` and the data directory of AdGuard Home. Keep them for a rollback.
+3. Write down the blocked services, the schedules, the encrypted DNS names and the DHCP leases.
 
-See the [full feature comparison](/migrate/#feature-comparison), including
-DNSSEC and license differences.
+Clients with their own settings need more than one policy, and thus a [license key](/guide/dashboard/license/).
 
-## 1. Back up and inventory AdGuard Home
+## Import
 
-1. Save `AdGuardHome.yaml` and its working/data directory, including filters
-   and any history you need. Use a consistent snapshot or a brief service
-   stop for the copy, then keep AdGuard Home serving the network.
-2. Record enabled blocklist/allowlist URLs, custom rules and DNS rewrites.
-   Keep disabled rules and comments in your inventory.
-3. Record persistent client identifiers, per-client upstreams, service
-   blocks, safe-search settings, schedules, cache settings and log privacy.
-4. Save upstream/bootstrap/private reverse-DNS settings and encrypted DNS
-   hostnames, ports, certificates and paths. Save DHCP leases and reservations
-   if this server provides DHCP.
+CAUTION: The import replaces objects with the same names, the policy `default` and the upstream group `default`.
 
-See the upstream [configuration reference](https://github.com/AdguardTeam/AdGuardHome/wiki/Configuration).
-The source backup is for recovery and inventory; do not rename it to
-`kudurru.yaml` or send it to `kudurru restore`.
+1. Make a preview:
 
-## 2. Audit filtering rules before moving them
+   ```sh
+   kudurru import adguard --file AdGuardHome.yaml -n default --local-zone home.arpa -o json > preview.json
+   ```
 
-| Source rule | kudurru v0.1.0 behavior | Migration action |
-|---|---|---|
-| `\|\|tracker.example^` | Domain and all subdomains | Supported |
-| `@@\|\|cdn.example^` | Exception within its own block-list object | Use a separate allow-mode list when it must override other lists |
-| `0.0.0.0 tracker.example` or plain `tracker.example` | Exact-name match by default | Use a wildcard/suffix entry if you need subdomains |
-| `*.tracker.example` | Matches the apex as well as subdomains | Check that this matches your intent |
-| `/^ads[0-9]+\./` | RE2 regular expression, up to 1,000 per list | Check regex compatibility |
-| `$important`, `$badfilter`, `$dnstype`, `$client`, `$ctag`, `$denyallow`, `$dnsrewrite` | Rule is counted as unsupported and skipped | Rebuild supported behavior as groups, policies or zone records |
-| Hosts lines returning a non-blocking address | Counted as unsupported rewrites | Create explicit zone records where appropriate |
-| Cosmetic filters and URL/path rules | Invalid for DNS filtering and skipped | Use a DNS-specific list instead |
+2. Read `warnings` in the preview. It lists the losses.
+3. Import the same file with the same options:
 
-**Exception scope changes.** AdGuard Home merges filtering rules; a custom
-exception can cancel a block from a downloaded filter. In kudurru, `@@`
-in one block-list object only cancels matches from that object, including
-its other sources. To make an exception win across the selected lists,
-put a positive domain rule in a `mode: allow` list and reference it from
-`allowListRefs`.
+   ```sh
+   kudurru import adguard --file AdGuardHome.yaml -n default --local-zone home.arpa --apply --wait
+   ```
 
-Inspect both `status.unsupported` and `status.invalid`, plus each source's
-fetch status. A successful download does not prove equivalent protection.
-Do not treat a partially understood filter as a complete migration.
+`--local-zone` selects the suffix of your local names. kudurru then answers for the full suffix and does not forward missing names.
+[Convert offline](/migrate/offline-config/) explains the limits and how to import only some objects.
 
-## 3. Create the baseline lists and policy
-
-Save as `adguard-migration.yaml`. Replace the sample filter URL with your
-current enabled sources. This example deliberately puts a global exception
-in a separate allow list.
-
-```yaml
-apiVersion: kudurru.io/v1alpha1
-kind: BlockList
-metadata: {name: migrated-filter, namespace: default}
-spec:
-  mode: block
-  sources:
-    - name: dns-filter
-      url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
-      format: adblock
-    - name: custom-rules
-      format: adblock
-      inline:
-        - '||tracker.example^'
----
-apiVersion: kudurru.io/v1alpha1
-kind: BlockList
-metadata: {name: migrated-exceptions, namespace: default}
-spec:
-  mode: allow
-  sources:
-    - name: global-exceptions
-      entries:
-        - value: '*.needed.tracker.example'
-          type: wildcard
-          comment: Allow this endpoint and its subdomains across selected lists
-          origin: migrated
----
-apiVersion: kudurru.io/v1alpha1
-kind: Policy
-metadata: {name: default, namespace: default}
-spec:
-  clientGroupRefs: [default]
-  blockListRefs: [migrated-filter]
-  allowListRefs: [migrated-exceptions]
-  blockMode: zeroIP
-```
+## Check the import
 
 ```sh
-kudurru apply -f adguard-migration.yaml
-kudurru get blocklists -o yaml
-kudurru query tracker.example A --client 192.0.2.10
-kudurru query needed.tracker.example A --client 192.0.2.10
+kudurru lists list
+kudurru get blocklists -n default -o yaml
+kudurru query ads.example.net A --client 192.168.1.23
 ```
 
-The first name must block; the second must show an allow-list decision.
-The allowed `.example` name can still get NXDOMAIN from the upstream because
-it has no public DNS record. Repeat the test with real exceptions.
+- `ENTRIES` must not be 0 for a block list. If it is 0, kudurru cannot download or use the list: see [Block lists](/guide/dashboard/lists/).
+- `status.invalid` and `status.unsupported` count the rules that kudurru does not use.
+- The line `;; kudurru status:` shows `blocked_list` with the list and the rule for a blocked name.
 
-Use the seeded policy's namespace, as explained in
-[object ownership](/migrate/cutover/#use-the-right-namespace-and-owner).
-Updating this policy replaces its original list references; preserve other
-settings you need. Structured entries on custom lists live in their source
-entry browser; use **Filtering** > **Allowlist** or **Denylist** for entries
-managed through the dedicated domain pages.
+<a id="2-audit-filtering-rules-before-moving-them"></a>
 
-## 4. Recreate per-client behavior
+## Filter rules that are different
 
-For a TV that used its own persistent-client settings, save this as
-`adguard-tv.yaml`. Install a suitable [key](/project/licensing/) before
-creating the additional policy. Use a reserved address and add the
-corresponding IPv6 matcher if the device uses IPv6 DNS.
+| Rule | In kudurru |
+|---|---|
+| `\|\|tracker.example^` | The same: the domain and its subdomains |
+| `tracker.example` or `0.0.0.0 tracker.example` | Only this exact name |
+| `*.tracker.example` | The subdomains and the domain itself |
+| `/^ads[0-9]+\./` | Regex with RE2, 1,000 in each list |
+| `$important`, `$badfilter`, `$dnstype`, `$client`, `$ctag`, `$denyallow`, `$dnsrewrite` | They work. Test each rule. |
+| A different modifier, or a cosmetic rule | kudurru ignores the full rule. |
 
-```yaml
-apiVersion: kudurru.io/v1alpha1
-kind: ClientGroup
-metadata: {name: living-room-tv, namespace: default}
-spec:
-  clients:
-    - {ip: 192.168.1.40, name: Living room TV}
----
-apiVersion: kudurru.io/v1alpha1
-kind: Policy
-metadata: {name: living-room-tv, namespace: default}
-spec:
-  clientGroupRefs: [living-room-tv]
-  blockListRefs: [migrated-filter]
-  allowListRefs: [migrated-exceptions]
-  upstreamGroup: default
-  blockedServices: [tiktok]
-  safeSearch: true
-```
+CAUTION: `@@` and `$badfilter` work only in the same block list object. In AdGuard Home, they work for all filters.
+Put an exception for all lists into an [allow list](/guide/dashboard/domains/).
 
-```sh
-kudurru apply -f adguard-tv.yaml
-kudurru query tracker.example A --client 192.168.1.40
-kudurru query needed.tracker.example A --client 192.168.1.40
-```
+<a id="5-recreate-upstreams-local-rewrites-and-encryption"></a>
 
-A specific group's policy does not inherit the default policy's lists.
-When multiple policies apply, list references merge and the highest
-priority decides individual settings. Client-group matching uses tiers,
-so an exact IP takes precedence over a broader subnet group.
+## Add the rest by hand
 
-Map blocked services by reviewing **Filtering** > **Policies**, rather than
-assuming AdGuard's IDs and domain coverage are identical. kudurru ships its
-own catalog, supports category exceptions and safe search, and offers an
-optional runtime AdGuard service catalog download. See
-[blocked services and safe search](/deploy/blocked-services/).
+| In AdGuard Home | In kudurru |
+|---|---|
+| Client settings | A [client group](/guide/dashboard/groups/) and a [policy](/guide/dashboard/policies/). The policy does not include the lists of the policy `default`. |
+| Client with a MAC address or name | An IP address, or a [source of client identity](/deploy/client-identity/) |
+| ClientID | A client ID on the DoT, DoQ or DoH listener: [Client identity](/deploy/client-identity/). An IP or subnet match has priority. |
+| Blocked services, safe search | [Services and safe search](/deploy/blocked-services/). The catalog and its names are different. |
+| A client that the query log ignores | The import turns off **Log these clients' queries** in the [policy](/guide/dashboard/policies/) of the client. Without a policy, use [`querylog.exclude.clients`](/guide/dashboard/query-log/#record-less). |
+| Schedule | `spec.schedule` of a policy. The policy applies during this time, not outside it. |
+| Wildcard rewrite, or a rewrite for one client | A [policy rewrite](/deploy/response-processing/) |
+| Conditional upstream, private reverse DNS | A route in [Upstreams](/guide/dashboard/upstreams/) |
+| DoT, DoH and DoQ for clients | [Encrypted DNS](/deploy/docker/#encrypted-transports) with your certificate |
+| Safe browsing and parental control | No equal service. Select suitable block lists. |
+| DHCP | [Move DHCP](/migrate/cutover/#move-dhcp) |
 
-For schedules, use `Policy.spec.schedule` with weekdays, start/end and an
-IANA time zone. A policy applies **inside** that window; the default policy
-is the fallback when no candidate is active. Recheck both sides of a window
-instead of assuming an AdGuard blocking-pause schedule has the same meaning.
+## Change the network
 
-## 5. Recreate upstreams, local rewrites and encryption
-
-In **DNS** > **Upstreams**, configure `default`, any client-specific groups,
-bootstrap servers and conditional forwarding. If you configure files,
-merge this example into the installed `kudurru.yaml` before starting the
-server; do not replace its listener, store or credential settings:
-
-```yaml
-upstreams:
-  groups:
-    default:
-      servers: ["tls://1.1.1.1", "tls://9.9.9.9"]
-      strategy: parallel_best
-    lan:
-      servers: ["192.168.1.1:53"]
-      strategy: strict
-  conditional:
-    "[/home.arpa/1.168.192.in-addr.arpa/]": lan
-  bootstrap: ["1.1.1.1:53", "9.9.9.9:53"]
-```
-
-Use the suffixes and private reverse resolver for your actual network; add
-IPv6 reverse suffixes when applicable. `parallel_best` is the default;
-`strict`, `random` and `rtt_weighted` are alternatives. Preserve deliberate
-upstream filtering and ECS choices. Avoid a loop through a router that
-forwards DNS back to kudurru. See [upstream settings](/reference/configuration/#upstreams.groups).
-Persistent settings-file and environment overrides can take precedence over
-the base file; check effective values in the dashboard.
-
-For a local rewrite such as `nas.home.arpa → 192.168.1.10`, create a primary
-`home.arpa.` zone and add the record, following
-[local zone creation](/migrate/pihole/#4-move-local-names-and-upstreams).
-Recreate CNAME and AAAA records too. A primary zone owns the entire suffix
-and answers before filtering: it does not preserve arbitrary wildcard,
-record-type-specific or per-client AdGuard rewrite behavior. General
-`$dnsrewrite` and `Policy.spec.rewrites` processing is deferred in v0.1.0.
-
-Encrypted **upstream** URLs do not enable encrypted **client listeners**.
-Configure DoT/DoH/DoQ/DoH3 listeners, certificates and firewall rules using
-[encrypted transports](/deploy/docker/#encrypted-transports). Test a client
-with its real hostname/path and certificate trust. Do not rely on AdGuard
-ClientID paths or SNI values for client matching in this release.
-
-## 6. Validate and switch
-
-Set query-log privacy/retention and check cache sizing before moving traffic.
-If AdGuard Home serves DHCP, follow the [DHCP handoff](/migrate/pihole/#dhcp-handoff)
-with your saved leases and reservations; keep DNS running during the handoff.
-
-Complete the [validation checklist](/migrate/cutover/#validate), especially
-cross-list exceptions, every custom client, local rewrites, private reverse
-DNS and actual encrypted endpoints. Then use the
-[cutover procedure](/migrate/cutover/#switch-over). Keep AdGuard Home and its
-backup until the observation period ends; use
-[rollback](/migrate/cutover/#roll-back) if required.
+[Test](/migrate/cutover/#validate) the exceptions, each client group and the encrypted DNS names.
+Then follow [Change the network](/migrate/cutover/#switch-over).

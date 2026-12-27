@@ -8,7 +8,9 @@ import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core
 import { Text } from '@astryxdesign/core/Text';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import type { TopDim, TopItem, TopResult } from '../api/types';
+import { clientLabel, isDeviceName } from '../lib/devices';
 import { formatExact, formatPercent } from '../lib/format';
+import { DeviceMark } from './ClientName';
 import { ErrorBanner, Loading } from './Feedback';
 import { Panel } from './layout/Page';
 
@@ -44,8 +46,9 @@ export function TopList({ title, dim, blocked = false, data, isLoading, error, e
       renderCell: (i) => (
         // break-all: the link is inline-flex, so a long domain could not wrap and was cut off.
         <Text maxLines={2} wordBreak="break-all">
+          {dim === 'clients' && isDeviceName(i.key) ? <DeviceMark /> : null}
           <Link href={drillHref(dim, i.key, blocked, extra)} color="inherit" hasUnderline tooltip="Show these queries in the log">
-            {i.name ? `${i.name}` : i.key}
+            {i.name ? `${i.name}` : dim === 'clients' ? clientLabel(i.key) : i.key}
           </Link>
           {i.name && i.name !== i.key ? <Text type="supporting"> {i.key}</Text> : null}
         </Text>

@@ -22,6 +22,7 @@ import { FieldShell } from '../fields/FieldHelp';
 import { TextField } from '../fields/TextField';
 import { cleanMatchers, describeMatcher, matcherFor, MatchersField, matchersError, matcherValue } from '../fields/MatchersField';
 import { ReviewRow, Wizard, WizardDialog, type WizardStep } from '../Wizard';
+import { isDeviceName } from '../../lib/devices';
 import { formatExact } from '../../lib/format';
 import { COMMENT, objectOwnership } from '../../lib/managedBy';
 import { nameError } from '../../lib/objectSchemas';
@@ -112,7 +113,8 @@ function GroupWizard({ onClose }: GroupWizardProps) {
     }
   };
 
-  const seen = (clients.data?.items ?? []).filter((c) => !taken.has(c.key));
+  // A managed device is in the group its own page sets; no matcher can name it.
+  const seen = (clients.data?.items ?? []).filter((c) => !taken.has(c.key) && !isDeviceName(c.key));
 
   const steps: WizardStep[] = [
     {

@@ -1,24 +1,34 @@
-// /system (system.read): how the portal is configured, read-only and
-// without secrets (GET /api/v1/system): the signing key (kid, loaded,
-// trusted, trusted since, the keys signed per kid), sign-in (issuer,
-// client, scopes, groups claim, role mappings, admin claim rules, default
-// role, member auto-link), mail, the public form, the approval of personal
-// keys (required or automatic, who is mailed about new requests), the
-// policy constants and the build. Operators change these by configuration
-// and release.
+// /system (system.read): how the portal is configured, without secrets
+// (GET /api/v1/system): the signing key (kid, loaded, trusted, trusted
+// since, the keys signed per kid), sign-in (issuer, client, scopes, groups
+// claim, role mappings, admin claim rules, default role, member
+// auto-link), mail, the public form, the approval of personal keys
+// (required or automatic, who changed it last, who is mailed about new
+// requests), the policy constants and the build. A superadmin
+// (settings.write) changes the approval here, in a FormDialog (PATCH
+// /api/v1/settings); operators change everything else by configuration and
+// release.
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
 import { Grid } from '@astryxdesign/core/Grid';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import type { SystemInfo } from '@shared/api';
+import { useState } from 'react';
+import type { PortalSettings, SystemInfo, UpdateSettingsBody } from '@shared/api';
+import { MAX_AUTO_APPROVE_PER_DAY } from '@shared/catalog';
 import { ROLES, roleLabel } from '@shared/permissions';
-import { useSystem } from '../api/hooks';
+import { useCan } from '../api/context';
+import { useFieldErrors } from '../api/fieldErrors';
+import { useRouteMutation, useSystem } from '../api/hooks';
 import { utcDateTime } from '../lib/dates';
 import { DEV_BANNER } from '../lib/words';
-import { ErrorBanner, Loading } from '../ui/components/Feedback';
+import { ErrorBanner, Loading, useNotify } from '../ui/components/Feedback';
+import { DialogForm, FormDialog } from '../ui/components/FormDialog';
 import { Page, PageHeader, Panel } from '../ui/components/layout/Page';
+import { NumberField, numberError } from '../ui/fields/NumberField';
+import { SwitchField } from '../ui/fields/TextField';
 import { formatExact } from '../ui/lib/format';
 
 function yesNo(v: boolean) {
@@ -40,7 +50,10 @@ export default function SystemPage() {
   const s = q.data;
   return (
     <Page>
-      <PageHeader title="System" description="How this portal is configured. Read-only: operators change it through the environment and releases." />
+      <PageHeader
+        title="System"
+        description="How this portal is configured. A superadmin changes the approval of personal keys here; operators change everything else through the environment and releases."
+      />
       {q.error ? <ErrorBanner error={q.error} /> : null}
       {q.isPending ? <Loading /> : null}
       {s ? (
@@ -104,12 +117,13 @@ export default function SystemPage() {
             <Panel title="Policy">
               <MetadataList>
                 <MetadataListItem label="Personal key">
-                  {s.policy.personalMaxNodes} nodes, {s.policy.personalTermDays} days, renewable {s.policy.renewWindowDays} days ahead
+                  {s.policy.personalMaxNodes} nodes, {s.policy.personalDevices} managed devices, {s.policy.personalTermDays} days, renewable {s.policy.renewWindowDays} days ahead
                 </MetadataListItem>
                 <MetadataListItem label="Trial">at most {s.policy.trialMaxDays} days</MetadataListItem>
                 <MetadataListItem label="Business term proposed">{s.policy.businessDefaultTermDays} days</MetadataListItem>
                 <MetadataListItem label="Longest term">{formatExact(s.policy.maxTermDays)} days</MetadataListItem>
                 <MetadataListItem label="Most nodes">{formatExact(s.policy.maxNodes)}</MetadataListItem>
+                <MetadataListItem label="Most managed devices">{formatExact(s.policy.maxDevices)}</MetadataListItem>
                 <MetadataListItem label="Grace on nodes">{s.policy.graceDays} days</MetadataListItem>
                 <MetadataListItem label="Expiry warning">{s.policy.expiryWarningDays} days</MetadataListItem>
                 <MetadataListItem label="Confirmation link">{s.policy.confirmTtlHours} hours</MetadataListItem>
@@ -140,17 +154,30 @@ function nobodyMailed(s: SystemInfo): string | null {
   return null;
 }
 
-/** Who approves personal keys, and who is mailed when a request opens. */
+/** Who approves personal keys (a superadmin changes it), and who is mailed when a request opens. */
 function ApprovalPanel({ s }: { s: SystemInfo }) {
+  const can = useCan();
+  const [changing, setChanging] = useState(false);
+  const { personalAutoApprove, personalAutoApproveMaxPerDay, updatedAt, updatedBy } = s.settings;
   const a = s.approval;
   const why = nobodyMailed(s);
   return (
-    <Panel title="Approval" description="Personal key requests and renewals from the kudurru.io form and the portal.">
+    <Panel
+      title="Approval"
+      description="Personal key requests and renewals from the kudurru.io form and the portal."
+      actions={can('settings.write') ? <Button label="Change" size="sm" variant="secondary" onClick={() => setChanging(true)} /> : null}
+    >
       {why ? <Banner status="warning" title="Nobody is mailed about new requests" description={why} /> : null}
       <MetadataList>
         <MetadataListItem label="Personal keys">
-          {a.required ? 'Approval required: a license admin approves each key and renewal' : `Automatic, up to ${s.publicForm.personalAutoApproveMaxPerDay} a day`}
+          {personalAutoApprove ? `Automatic, up to ${formatExact(personalAutoApproveMaxPerDay)} a day` : 'Approval required: a license admin approves each key and renewal'}
         </MetadataListItem>
+        {updatedAt ? (
+          <MetadataListItem label="Last changed">
+            {utcDateTime(updatedAt)}
+            {updatedBy ? ` by ${updatedBy.label}` : ''}
+          </MetadataListItem>
+        ) : null}
         <MetadataListItem label={s.mail.configured ? 'Mailed about new requests' : 'Would be mailed about new requests'}>
           <VStack gap={0.5}>
             {a.fromAdmins ? <Text>License admins and superadmins with a verified email</Text> : null}
@@ -163,6 +190,86 @@ function ApprovalPanel({ s }: { s: SystemInfo }) {
           </VStack>
         </MetadataListItem>
       </MetadataList>
+      <FormDialog isOpen={changing} onClose={() => setChanging(false)} title="Approval of personal keys">
+        <ApprovalForm settings={s.settings} onClose={() => setChanging(false)} />
+      </FormDialog>
     </Panel>
+  );
+}
+
+const SETTINGS_FIELDS = ['personalAutoApprove', 'personalAutoApproveMaxPerDay'];
+
+function ApprovalForm({ settings, onClose }: { settings: PortalSettings; onClose: () => void }) {
+  const notify = useNotify();
+  const m = useRouteMutation('settingsUpdate', { refreshCatalog: true });
+  const fe = useFieldErrors(m.error, SETTINGS_FIELDS);
+  // What the dialog opened with (the page may read newer settings meanwhile):
+  // only what differs from it is sent, so a change of somebody else to the
+  // other setting stays.
+  const [start] = useState(settings);
+  const [automatic, setAutomatic] = useState(start.personalAutoApprove);
+  const [perDay, setPerDay] = useState(String(start.personalAutoApproveMaxPerDay));
+  const [showErrors, setShowErrors] = useState(false);
+  // The number counts only with automatic approval: off, it is neither shown nor sent.
+  const err = automatic ? numberError(perDay, { min: 0, max: MAX_AUTO_APPROVE_PER_DAY }) : null;
+  return (
+    <DialogForm
+      onSubmit={() => {
+        setShowErrors(true);
+        if (err) return;
+        const body: UpdateSettingsBody = {
+          ...(automatic !== start.personalAutoApprove ? { personalAutoApprove: automatic } : {}),
+          ...(automatic && Number(perDay) !== start.personalAutoApproveMaxPerDay ? { personalAutoApproveMaxPerDay: Number(perDay) } : {}),
+        };
+        if (Object.keys(body).length === 0) return onClose();
+        m.mutate(
+          { body },
+          {
+            onSuccess: () => {
+              notify.success('Saved the approval of personal keys');
+              onClose();
+            },
+          },
+        );
+      }}
+      noValidate
+      gap={3}
+      footer={
+        <>
+          <Button label="Cancel" variant="ghost" onClick={onClose} />
+          <Button type="submit" label="Save" variant="primary" isLoading={m.isPending} />
+        </>
+      }
+    >
+      <SwitchField
+        label="Approve automatically"
+        value={automatic}
+        onChange={(v) => {
+          setAutomatic(v);
+          // Both: the number comes or goes with the switch, and a refusal of it with it.
+          SETTINGS_FIELDS.forEach(fe.edited);
+        }}
+        help="Sign and mail new keys and renewals at once, without a license admin."
+        error={fe.field('personalAutoApprove')}
+      />
+      {automatic ? (
+        <NumberField
+          label="New keys a day"
+          value={perDay}
+          onChange={(v) => {
+            setPerDay(v);
+            fe.edited('personalAutoApproveMaxPerDay');
+          }}
+          min={0}
+          max={MAX_AUTO_APPROVE_PER_DAY}
+          help="After this many, requests wait for a license admin."
+          error={(showErrors ? err : null) ?? fe.field('personalAutoApproveMaxPerDay')}
+        />
+      ) : null}
+      {automatic && !start.personalAutoApprove ? (
+        <Banner status="info" title="Requests that already wait stay on the Requests page" description="Automatic approval counts from the next request on." />
+      ) : null}
+      {fe.summary ? <Banner role="alert" status="error" title="The approval was not changed" description={fe.summary} /> : null}
+    </DialogForm>
   );
 }

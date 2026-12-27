@@ -104,6 +104,7 @@ export interface NodeStatus {
   licensee?: string;
   id?: string;
   nodes: number;
+  devices: number;
   features: string[];
   expires?: string;
   error?: string;

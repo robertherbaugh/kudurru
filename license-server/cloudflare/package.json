@@ -17,8 +17,11 @@
     "@cloudflare/containers": "0.3.7"
   },
   "devDependencies": {
-    "@types/bun": "1.4.3",
-    "typescript": "6.0.3",
-    "wrangler": "4.149.0"
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2",
+    "wrangler": "4.175.0"
+  },
+  "overrides": {
+    "ws": "8.23.0"
   }
 }

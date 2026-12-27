@@ -28,8 +28,9 @@ Or inside `website/`: `bun install`, `bun run dev`, `bun test`, `bun run build`,
 | `src/use-cases.ts` | The Kubernetes DNS, network ad blocking and Pi-hole alternative landing pages, with links to maintained setup and migration guides |
 | `src/seo.ts` | Home search title and JSON-LD for the site, publisher, software and page breadcrumbs |
 | `src/pages/` | The page templates: plain functions returning HTML through the escaping `html` tag in `src/html.ts`, rendered once at build time |
-| `src/client/` | The only script: tabs, the sample query log in the hero, copy buttons, the mobile menu, the enterprise pricing calculator, and the "Request a key" form of `/license/` (`license.ts`). Pages are complete without it; the calculator shows a static example and the key form shows mail links instead |
-| `src/styles/site.css` | The stylesheet. It imports `branding/tokens.css` |
+| `src/client/main.ts` | Tabs, sample query log, copy buttons, mobile menu, theme control, enterprise pricing calculator, and key request form. Pages are complete without it; the calculator shows a static example and the key form shows mail links instead |
+| `src/client/theme-init.ts` | Synchronous external script in `<head>` that applies a saved theme before CSS, without relaxing CSP |
+| `src/styles/site.css` | Imports `branding/tokens.css`, maps semantic colors to both schemes, and swaps logos to match the active theme |
 | `src/headers.ts` | The response headers (CSP, HSTS, caching), written to `dist/_headers` |
 | `build.ts` | Renders the pages and root Community License, bundles the script and stylesheet with hashed names, copies the fonts, brand artwork and screenshots, writes `_headers`, `robots.txt`, `sitemap.xml` and the web manifest |
 | `wrangler.jsonc` | The Cloudflare Workers configuration: static assets from `dist/`, the 404 page, the `kudurru.io` custom domain |
@@ -41,6 +42,13 @@ Inter and JetBrains Mono (self-hosted from `@fontsource-variable`, OFL-1.1,
 licenses served at `/licenses/`). Query-status colors in the sample log are
 separate from the brand colors, as the kit asks. The dashboard screenshots
 are the guide's (`docs/guide/images`), so they stay current with it.
+
+The header's Color theme control (in Menu on narrow screens) offers **System**,
+**Light**, and **Dark**. A `light` or `dark` value in this site's
+`kudurru-theme` storage key sets the matching
+`data-theme` on `<html>`. System clears both and follows the OS live. With
+JavaScript disabled the control is hidden and the OS palette still applies.
+Saving a choice here does not change the theme on another origin.
 
 The sample traffic in the hero and the pipeline section is illustrative and
 says so on the page: names under `.example` and addresses from RFC 5737 and
@@ -102,6 +110,10 @@ $299/node/year. `src/pricing.ts` shares the calculation between the static
 examples and browser calculator: 25–49 nodes receive 10% off node fees,
 and 50+ nodes need a quote. Support is separate. Without JavaScript, the
 calculator shows the five-node Enterprise example and hides its controls.
+Managed devices have no list price: the page says that they are licensed by
+number and quoted, and `test/pricing.test.ts` fails when an amount stands
+beside the word in the site's source or in the documents about licensing and
+managed devices (`docs/enterprise.md`, the guide's license page and others).
 Keep `src/content.ts`, `src/pricing.ts` and `src/pages/enterprise.ts` in
 step with the documentation source, [`docs/enterprise.md`](../docs/enterprise.md),
 published at `docs.kudurru.io/enterprise/`. Enterprise inquiries open email
@@ -118,7 +130,8 @@ visitor confirms, an administrator approves the request and the server emails
 the key; a `202` is the answer to any valid request). A **business or other**
 request goes to the license server too (`POST
 <origin>/api/v1/public/business-requests` with `name`, `email`, `company`,
-`edition` (`core` or `enterprise`), `nodes`, `details` and the honeypot
+`edition` (`core` or `enterprise`), `nodes`, `devices` (laptops and desktops
+to manage; left out when the field is empty), `details` and the honeypot
 `website`): the server stores it for the license admins (the portal's
 Requests page, Business), emails the visitor that it arrived and replies by
 email later; a `202` is the answer to any valid request. When the server
@@ -136,8 +149,8 @@ build variables). Three things must agree with it:
 - the server's CORS list (`PUBLIC_FORM_ORIGINS`) contains `https://kudurru.io`
   and exposes `Retry-After`;
 - the server's limits are the form's (name 200, email 254, use 1000,
-  business 160 and details 1500 characters, 1 to 10000 nodes), kept in
-  `src/client/license.ts`.
+  business 160 and details 1500 characters, 1 to 10000 nodes, 0 to 100000
+  devices), kept in `src/client/license.ts`.
 
 ## How Cloudflare serves it
 
@@ -170,7 +183,7 @@ Cloudflare dashboard:
    | Deploy command | `bunx wrangler deploy` |
    | Preview command | `bunx wrangler preview` (a preview URL per branch and pull request) |
    | Build watch paths, include | `website/*`, `branding/*`, `docs/guide/images/*`, `VERSION`, `LICENSE`, `LICENSING.md`, `COMMERCIAL_LICENSE_AGREEMENT.md` |
-   | Build variables | `BUN_VERSION=1.4.3`, `SKIP_DEPENDENCY_INSTALL=1` (the build command installs from `bun.lock`) |
+   | Build variables | `BUN_VERSION=1.4.4`, `SKIP_DEPENDENCY_INSTALL=1` (the build command installs from `bun.lock`) |
 
    The build reads `../VERSION`, `../branding` and `../docs/guide/images`
    outside the root directory; Workers Builds clones the whole repository.

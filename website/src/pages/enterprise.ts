@@ -1,5 +1,5 @@
 import { html, type Html } from "../html.ts";
-import { COMMERCIAL_COMPARISON, COMMERCIAL_PLANS, ENTERPRISE_AD_DNS, ENTERPRISE_CONTACT_URL, ENTERPRISE_FEATURES, LICENSE_FREE_NODES, SUPPORT_STARTING_ANNUAL_USD, VOLUME_PRICING, docs } from "../content.ts";
+import { COMMERCIAL_COMPARISON, COMMERCIAL_PLANS, ENTERPRISE_AD_DNS, ENTERPRISE_CONTACT_URL, ENTERPRISE_FEATURES, LICENSE_FREE_DEVICES, LICENSE_FREE_NODES, SUPPORT_STARTING_ANNUAL_USD, VOLUME_PRICING, docs } from "../content.ts";
 import { annualPrice, usd } from "../pricing.ts";
 import { external, icon } from "./layout.ts";
 
@@ -30,7 +30,7 @@ function calculator(): Html {
       </div>
       <p class="fine" id="pricing-message" data-pricing-message>Equivalent to ${usd(price.total / 12, true)}/month, billed annually.</p>
     </div>
-    <p class="fine">USD. Software license only; support is separate.</p>
+    <p class="fine">USD. Software license only; support is separate. Managed devices are quoted separately.</p>
     <a class="more" href="${ENTERPRISE_CONTACT_URL}">Discuss your deployment ${icon.arrow}</a>
   </aside>`;
 }
@@ -58,7 +58,7 @@ export function enterprise(): Html {
       <p class="sec-label">Plans and pricing</p>
       <h2 id="enterprise-plans-title">Start with DNS.<br>Add what your team needs.</h2>
     </div>
-    <p class="sec-lead">Two commercial editions, billed annually in USD. No DNS query, zone, CPU core or user limits on either paid plan. Support contracts are separate.</p>
+    <p class="sec-lead">Two commercial editions, billed annually in USD. No DNS query, zone or CPU core limits, and no limit on the people and devices that use your resolvers. Laptops managed with the kudurru agent are licensed by number and quoted. Support contracts are separate.</p>
     <div class="enterprise-plans">
       <article class="enterprise-plan">
         <p class="label">For eligible noncommercial use</p>
@@ -67,7 +67,7 @@ export function enterprise(): Html {
         <p class="plan-description">Personal, household, homelab and qualifying nonprofit use under the Kudurru Community License.</p>
         <ul class="points">
           <li>Core DNS and dashboard without a key</li>
-          <li>A free key unlocks up to ${LICENSE_FREE_NODES} nodes and enterprise features</li>
+          <li>A free key unlocks up to ${LICENSE_FREE_NODES} nodes, ${LICENSE_FREE_DEVICES} managed devices and enterprise features</li>
           <li>Business and government production require a commercial license</li>
         </ul>
         <a class="more" href="/license/">Get a free key ${icon.arrow}</a>
@@ -77,7 +77,7 @@ export function enterprise(): Html {
         <h3>${plan.name}</h3>
         <p class="plan-price">${usd(plan.platform)}<span>/year platform fee</span></p>
         <p class="plan-node-price">+ ${usd(plan.perNode)} / node / year</p>
-        <p class="plan-description">${id === "core" ? "Production rights for the core DNS server and dashboard, for businesses and government organizations." : "Everything in Commercial Core, plus all currently shipped enterprise modules in one subscription."}</p>
+        <p class="plan-description">${id === "core" ? "Production rights for the core DNS server and dashboard, for businesses and government organizations." : "Everything in Commercial Core, plus all currently shipped enterprise modules in one subscription; managed devices by number."}</p>
         <ul class="points">
           ${id === "core" ? html`<li>Authoritative DNS, forwarding and recursive resolver</li><li>Blocking, encrypted DNS and dashboard</li><li>Multiple nodes at your licensed count</li>` : html`<li>OIDC, advanced RBAC and audit exports</li><li>Long-term analytics, advanced policies and unblock requests</li><li>dnsdist, keepalived and enterprise integrations</li>`}
         </ul>
@@ -126,7 +126,7 @@ export function enterprise(): Html {
       <p class="sec-label">Included with Enterprise</p>
       <h2 id="enterprise-features-title">Built for the people<br>who run the network.</h2>
     </div>
-    <p class="sec-lead">All currently shipped enterprise modules are included in one Enterprise subscription. These capabilities are available today.</p>
+    <p class="sec-lead">All currently shipped enterprise modules are included in one Enterprise subscription; managed devices are licensed by number. These capabilities are available today, with one exception: the kudurru agent for Windows and macOS is a preview.</p>
     <div class="enterprise-features">
       ${ENTERPRISE_FEATURES.map((feature, i) => html`<article>
         <p class="mono enterprise-number" aria-hidden="true">0${i + 1}</p>
@@ -168,7 +168,7 @@ export function enterprise(): Html {
     <div class="lic-row">
       <h2 id="enterprise-nodes-title">What counts as a node?</h2>
       <div class="lic-body">
-        <p>A node is one independently running kudurru DNS server instance or replica, on a physical host, VM, container or Kubernetes workload. Three running Kubernetes replicas count as three nodes, even on the same host. DNS clients are not nodes.</p>
+        <p>A node is one independently running kudurru DNS server instance or replica, on a physical host, VM, container or Kubernetes workload. Three running Kubernetes replicas count as three nodes, even on the same host. DNS clients are not nodes, and neither is a laptop that runs the kudurru agent: that is a ${external(docs("/enterprise/#what-counts-as-a-managed-device"), "managed device")}.</p>
         <p>Stored images, stopped standbys and backups do not count. Separate dnsdist and keepalived processes are not additional kudurru nodes merely by existing.</p>
         <p>The commercial agreement permits up to 24 hours of temporary overlap for a failed-node replacement or an ordinary rolling upgrade, without increasing steady-state capacity.</p>
       </div>

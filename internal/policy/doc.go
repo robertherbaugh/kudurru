@@ -8,14 +8,14 @@
 // Identify walks fixed tiers and stops at the first tier with a match:
 //
 //  1. exact IP (ClientMatcher.ip)
-//  2. MAC (ClientMatcher.mac) against pipeline.Client.MACs; nothing fills
-//     MACs before the v0.2 inventory integrations, so this is the slot
+//  2. MAC (ClientMatcher.mac) against the captured inventory MACs; all
+//     matching MAC groups join, independent of address ordering
 //  3. longest-prefix CIDR (ClientMatcher.cidr), IPv4 and IPv6 separately
 //  4. hostname (ClientMatcher.hostname, exact, case-insensitive), then
 //     nameGlob (path.Match syntax; a hostname containing *, ? or [ is a
 //     glob too, as in the "ps5*" example of §4.1), against the names a
-//     HostnameResolver knows for the address; without a resolver (v0.1)
-//     this tier never matches and the Index says so in a Diagnosis
+//     captured inventory knows for the address. Standalone embedders can
+//     instead provide a memory-only HostnameResolver
 //  5. clientID (DoT SNI / DoH path identifiers, ClientMatcher.clientID)
 //  6. catch-all CIDRs 0.0.0.0/0 and ::/0. They rank below every specific
 //     matcher, so the bootstrap ClientGroup "default" (which lists both)
@@ -28,6 +28,12 @@
 // Diagnosis (ReasonTie) because it is almost always a configuration
 // mistake. The result is a *Membership whose GroupIDs ("namespace/name")
 // are precomputed and shared.
+//
+// Before all of these stands the device tier: a query that came with the
+// credential of a managed device is in the one group of that device and is
+// never matched by address, MAC, name or client ID, because on a foreign
+// network those describe another machine (dev-docs/device-agent.md 6.2).
+// VerifyDevice checks the credential against the same Index.
 //
 // # Policy selection
 //

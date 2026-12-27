@@ -1,49 +1,52 @@
-# Import DNS configuration
+# Import from another DNS server
+
+Copy the configuration of Pi-hole v6 or Technitium into kudurru.
+For AdGuard Home, Blocky, CoreDNS and other sources, [convert the files offline](../../../docs-site/content/migrate/offline-config.md).
 
 **Before you start**
 
-- You need the `admin` role and a [backup](../admin/11-maintenance.md#back-up) of your current setup.
-- The kudurru node must reach the source DNS server.
-- You need a Technitium API token or a Pi-hole v6 application password.
+- You need the role Admin. In a cluster, use the dashboard of the primary.
+- [Back up kudurru](../maintenance.md#back-up).
+- The kudurru node can reach the old server.
+- You have an API token of Technitium or an application password of Pi-hole.
 
-## Preview a migration
+## 1. Connect to the old server
 
 1. Open **System** > **Tools**.
 2. Click **Import from DNS server**.
-3. Select **Technitium** or **Pi-hole v6** in **Source server**.
-4. Enter the source **Server URL**.
-5. Enter the **API token** or **Application password**.
-6. Set **Destination namespace** to the namespace of your existing default policy.
-7. Click **Next** to retrieve the preview.
+3. Select the **Source server** and enter its **Server URL**.
+4. Enter the **API token** or the **Application password**.
+5. Leave **Destination namespace** at the namespace of your policy `default`.
+6. Click **Next**.
 
 ![The import wizard on Connect with source server, URL, credential and destination namespace.](../images/import-connect.png)
 
-*Figure 1. The kudurru node needs network access to the source server.*
+*Figure 1. The step Connect.*
 
-For Pi-hole, **Local DNS suffixes** selects the suffixes that become authoritative.
-Missing names under these suffixes stop forwarding upstream.
-Use **Trust a self-signed source certificate** only for a source whose certificate you trust.
+| Option | Use it when |
+|---|---|
+| **Local DNS suffixes** (Pi-hole) | kudurru must answer for these suffixes itself. A name that is not in the import then gets no answer from an upstream. |
+| **Update nameservers during import** | kudurru must replace the old name servers in the imported zones now. You can also do this later. |
+| **Trust a self-signed source certificate** | The old server has its own certificate and you know that it is correct. |
 
-## Review and import
+## 2. Review and import
 
-1. Read the object list and every migration warning on **Review**.
-2. Click **Show converted objects** to inspect the configuration.
+1. Clear the check boxes of the objects and settings that you do not want.
+2. Read all warnings. They show what kudurru cannot import.
 3. Select **I reviewed the configuration and migration warnings**.
 4. Click **Import configuration**.
-5. Read the result for failed objects or settings.
+5. Read the result.
 
-Import can apply some changes before another change fails.
-Correct reported errors before you switch clients. Keep the source server available during validation.
+An import can be incomplete: if one object fails, the other objects stay.
+Correct the errors before you move the clients.
 
-## Apply kudurru objects
-
-For existing kudurru YAML or JSON, use **Import objects** on **Tools**.
-Paste the objects into **Objects**, then click **Apply**.
-The API applies whole objects and refuses edits to objects owned by another source.
-For a BIND zone file, use **Import zone file** on **Zones**.
+**Migration history** on the page **Tools** keeps each run. Click **Review run** to see its result again or to replace the old name servers.
 
 ## Check the result
 
-Inspect imported lists, groups, policies, zones and upstreams on their pages.
-Test allowed, blocked and local names with [Tools](tools.md) and one real client.
-Confirm that settings persist before you move the remaining clients.
+1. Open the pages of the imported lists, groups, policies, zones and upstreams.
+2. [Test](tools.md) a blocked, a permitted and a local name.
+3. Move one client and use it for some time.
+
+Do not stop the old server before the test is complete.
+Then follow [Cutover and rollback](../../../docs-site/content/migrate/cutover.md) to move the other clients.

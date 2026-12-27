@@ -1,301 +1,323 @@
 # Runbooks
 
-## Cold start without the apiserver
+For other faults, use [Troubleshooting](../guide/troubleshooting.md).
 
-Kubernetes clusters that resolve through kudurru need DNS before (and
-while) the control plane is reachable (dev-docs/design-record.md §4.4, D79-D80,
-D91).
+<a id="upgrading"></a>
+<a id="upgrading-from-01x"></a>
 
-**How it works.** Every pod writes its materialized object set to
-`/var/lib/kudurru/local.db` after the first full sync, then at most every
-30 s when it changes and every 5 min while unchanged. Startup store reads
-have deadlines bounded by `store.kube.startupTimeout` (15 s by default);
-apiserver availability failures defer bootstrap and identity initialization.
-After those bounded reads, the zone cache waits the startup timeout, loads
-`local.db`, reports ready for a fresh snapshot and serves cached and
-forwarded answers and
-primary zones from the snapshot (`kudurru_store_snapshot_serving 1`). Once
-the snapshot is older than `store.kube.snapshot.maxAge` (24 h), names under
-primary zones answer SERVFAIL (never NXDOMAIN) while forwarding continues.
-A pod that never synced and has no snapshot answers SERVFAIL.
-
-**Prepare (Helm):**
-
-```yaml
-priorityClassName: system-cluster-critical   # scheduled before other workloads
-persistence:
-  local:
-    enabled: true                             # local.db on a PVC per replica (StatefulSet)
-dnsPolicy: Default                            # kudurru never resolves through itself
-```
-
-Without `persistence.local`, `local.db` is on an `emptyDir`: it survives
-container restarts and node reboots as long as the pod stays on its node,
-but not rescheduling.
-
-**During an outage:**
-
-1. `kubectl` may be down too; probe the pods directly:
-   `curl -s http://<pod-ip>:8081/healthz | jq .components.zonecache` and the
-   metrics `kudurru_store_snapshot_serving` and
-   `kudurru_store_snapshot_age_seconds` on `:9153/metrics`
-   (alerts `KudurruServingFromSnapshot` after 15 min, `KudurruSnapshotStale`
-   at 12 h).
-2. Do not delete kudurru pods: a rescheduled pod without a PVC has no
-   snapshot and answers SERVFAIL until the apiserver is back.
-3. If the outage will exceed `maxAge`, raise it in `config.node` before it
-   expires (`store: {kube: {snapshot: {maxAge: 72h}}}`); this rolls the pods,
-   so only do it with `persistence.local.enabled`.
-4. When the apiserver returns, the watches resync, the snapshot is swapped
-   out and `kudurru_store_snapshot_serving` drops to 0. Leader-only work
-   (status, serials, list downloads, NOTIFY) resumes on the Lease holder.
-
-**Docker and compose** keep the whole store in `state.db`; there is no
-apiserver dependency to recover from.
+For upgrades and the change from 0.1.x, see [Upgrade](upgrade.md).
 
 ## Clients show only the gateway
 
-Symptoms: the query log, top clients and per-client chart show a router
-address for devices configured to use a DNS VIP directly. Per-device
-ClientGroups also apply to that router address.
+**Symptom:** The query log shows the address of a router for many devices. Client groups do not work for single devices.
 
-The version 0.1 listeners identify DNS clients by the packet's source
-address, or by the source in an authenticated PROXYv2 header from dnsdist.
-Plain DNS has no HTTP `X-Client-IP` or `X-Forwarded-For` header. The
-dashboard's trusted reverse proxies affect API requests, not DNS identity.
-Incoming ECS is not a trusted device identity. DoT/DoH client IDs and
-MAC/hostname discovery are not populated by these listeners.
+**Cause:** Something between the device and kudurru changes the source address.
 
-1. On two devices with different addresses, send different names to each
-   published VIP over both transports, for example:
+1. Send a different name from each of two devices, and find both names in the query log:
 
    ```sh
-   dig @<dns-vip> device-a.identity-check.invalid A
-   dig +tcp @<dns-vip> device-a.identity-check.invalid A
+   dig @10.0.0.53 device-a.identity-check.invalid
    ```
 
-   Use `device-b` on the second device. Find the names in the query log
-   with **All nodes** selected. Compare the recorded client addresses;
-   then compare the corresponding node scopes and Clients inventory.
-2. If the query log already has the gateway address, capture traffic on
-   the node's external interface before it enters Kubernetes. If queries
-   already arrive from the gateway, check its DNS proxy, DNS interception
-   and source NAT rules. Preserve the device source for traffic to the
-   DNS VIP and provide a return route to the device network. Changing
-   kudurru's trusted-proxy CIDRs cannot recover an address already lost
-   upstream.
-3. If ingress has the device address but the log has a node or pod address,
-   inspect the DNS Service and its endpoints:
+2. If the query arrives from the router, turn off its DNS proxy, DNS redirect or source NAT for DNS.
+3. On Kubernetes, set `service.dns.externalTrafficPolicy: Local`.
+4. Behind dnsdist, make sure that the DNS Service selects the edge pods. Check that both sides have the same proxy secret, and check the metric `kudurru_dns_dropped_total`.
+
+If you cannot change the router, use a [client ID](client-identity.md).
+
+## Block an abusive client at the edge
+
+**Symptom:** One client or network floods dnsdist with queries. You need the role `operator` or `admin`.
+
+1. Block the address for 1 minute to 7 days. On a SQLite cluster, send the command to the primary:
 
    ```sh
-   kubectl -n <namespace> get service <dns-service> -o yaml
-   kubectl -n <namespace> get endpointslices \
-     -l kubernetes.io/service-name=<dns-service> -o wide
+   kudurru edge block 192.0.2.7 30m --reason "query flood"
    ```
 
-   Use `service.dns.externalTrafficPolicy: Local` for LoadBalancer and
-   NodePort Services (the chart default). With `edge.enabled`, the
-   published Service must select the edge pods and target dnsdist's DNS
-   ports. Extra Services created outside the chart need the same selectors
-   and traffic policy; selecting kudurru's backend pods bypasses dnsdist.
-4. If the address survives to dnsdist, check that backends use PROXYv2,
-   `listeners.proxyProtocolFrom` permits the actual edge source, and both
-   sides use the same TLV 0xE0 secret. Rejected headers drop the query;
-   they do not silently fall back to the edge address. Check
-   `kudurru_dns_dropped_total{reason=~"proxy_.*"}`.
-5. Repeat the two-device UDP/TCP test after the network change. Apply an
-   exact-IP ClientGroup to one device and confirm the other keeps its own
-   policy. Old rollups still include the gateway's historical queries;
-   use a time window beginning after the change.
+2. Check the block: `kudurru edge blocks -o wide`. dnsdist drops the queries after some seconds.
+3. To end the block early, run `kudurru edge unblock <id>`.
+
+The largest network is /16 for IPv4 and /32 for IPv6. A block continues when dnsdist restarts.
+
+NOTE: After you restore an old backup or promote a follower, dnsdist can ignore new blocks for 5 minutes or longer.
+To stop this wait, stop dnsdist, delete `edge-blocks.json` from its configuration directory, and start it again. This also deletes the saved blocks.
+
+## The primary of an enrolled SQLite cluster is lost
+
+**Symptom:** The primary does not answer. The followers answer DNS, but changes and password sign-in fail with 503.
+
+1. If the primary comes back soon, wait. The followers continue by themselves.
+2. Otherwise stop or isolate the old primary, and [promote one follower](sqlite-cluster.md#5-promote-a-follower).
+3. Send the dashboard, the CLI, automation and dynamic updates to the new primary.
+4. When the old primary is repaired, [start it with its own data](sqlite-cluster.md#6-when-the-old-primary-returns).
+
+If only fenced members remain, see [Keep the data of a fenced member](sqlite-join.md#keep-a-fenced-members-data-when-its-primary-is-lost-for-good).
+
+## A member with managed root anchors stays fenced or answers SERVFAIL
+
+See [a member returns with different trust anchors](sqlite-join.md#a-member-returns-with-different-trust-anchor-state).
+
+## Add a follower behind managed edges
+
+Use this order when `upstreams.recursion.managedTopology` is `edges`:
+
+1. Add the new node to `--backends` of each dnsdist, and restart dnsdist.
+2. [Join the follower](sqlite-cluster.md#2-add-a-follower), but do not start it.
+3. On the follower, set `managedTopology: edges`, and one entry in `managedEdges` for each dnsdist.
+   `node.name` must agree with the name in `--backends`.
+4. Start the follower.
+
+If the node does not start with `this node has no installed cluster image`, the join is not complete. See [Recover an incomplete join](sqlite-join.md#recover-an-incomplete-join).
+
+## Recover a quarantined managed root anchor
+
+**Symptom:** `kudurru cluster anchors` shows `quarantined: true`, and recursion answers `SERVFAIL`. The node has no trusted root key.
+
+You need the new root DS record from a source that you checked independently, for example [IANA](https://www.iana.org/dnssec/files).
+
+CAUTION: This command changes what the node trusts. A wrong DS record lets an attacker forge DNS answers. Do not use the command for a damaged database.
+
+1. Stop kudurru on the standalone node or on the primary. Do not recover followers.
+2. Back up the data directory.
+3. Read the state:
+
+   ```sh
+   kudurru anchors status --offline --database /var/lib/kudurru/state.db
+   ```
+
+   Continue only when `quarantined` is `true` and `authority.mode` is `primary` or `standalone`.
+
+4. Use `version.digest` from the result and the new DS record:
+
+   ```sh
+   kudurru anchors recover --offline --database /var/lib/kudurru/state.db \
+     --expected-digest "$DIGEST" \
+     --reason "new root key, checked with IANA" \
+     --ds '. 0 IN DS KEYTAG ALGORITHM DIGEST_TYPE DIGEST' \
+     --root-server 198.41.0.4:53
+   ```
+
+5. Read `outcome`. Continue when it is `committed`. For `unknown`, read the status again before you repeat the command.
+6. Start kudurru with the same `anchorMode` and `trustAnchors` as before. Do not put the new record into the settings.
+
+The followers copy the result. If the root check of a follower stopped, restart it after it answers again.
+
+## Cold start without the apiserver
+
+A running pod continues to answer DNS when the Kubernetes API server is not available.
+A pod that starts at this time uses its saved copy, `local.db`, only if `store.kube.expectedClusterID` is set.
+
+**Prepare, while the API server is available:**
+
+1. Read the ID of the cluster:
+
+   ```sh
+   kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'
+   ```
+
+2. Set the ID and a volume in the Helm values:
+
+   ```yaml
+   priorityClassName: system-cluster-critical
+   persistence:
+     local:
+       enabled: true
+   config:
+     node:
+       store:
+         kube:
+           expectedClusterID: "REPLACE_WITH_THE_UID"
+   ```
+
+Without the ID, a pod that starts during the outage stops with an error and starts again in a loop.
+Without the volume, a pod that moves to a different host has no saved copy and answers `SERVFAIL`.
+
+**During the outage:**
+
+1. Do not delete kudurru pods.
+2. Check a pod: `curl -s http://<pod-ip>:8081/healthz`.
+3. The saved copy is valid for 24 hours. After that, your own zones answer `SERVFAIL`, and other names continue to work.
+   If you need more time, increase `store.kube.snapshot.maxAge` in `config.node`. Do this only with the volume, because it restarts the pods.
+
+A pod that starts during the outage cannot read TSIG keys.
+Clients whose policy uses a signed RPZ feed get `SERVFAIL` until you restart the pod with the API server available.
 
 ## Rotating the encryption key
 
-The cluster encryption key (`KUDURRU_ENCRYPTION_KEY_FILE`) seals sessions
-and stored secrets and derives the internal listener's token and CA (D47,
-D92). Rotation keeps the old key as the previous key until nothing depends
-on it: kudurru decrypts with either key and re-encrypts stored secrets on
-start, sessions sealed under the old key stay valid until their lifetime
-(12 h by default), and during rotation nodes issue internal certificates
-from the previous CA and clients retry the previous token, so old and new
-pods interoperate.
+CAUTION: Do not replace the key without the old one. kudurru then cannot read its stored secrets, and the nodes refuse each other.
 
-With `audit.store: auditlog`, the cluster key also seals retained Kubernetes
-audit batches. Keep the previous key until all batches sealed with it have
-been pruned, as well as until the old sessions have expired. The default
-`audit.retention` is 400 days; the session lifetime alone is not sufficient.
-Verification accepts only the current and previous keys, so do not replace
-the previous key with another rotation while batches still need it.
-Dropping a needed key makes those batch seals unverifiable and produces an
-integrity failure even when the events are unchanged. Local SQLite and
-central PostgreSQL audit chains do not use these Kubernetes batch seals.
+Encrypt stored TSIG keys and authenticators again while both keys are set.
+First read about [managed devices](devices-maintenance.md#change-the-encryption-key).
 
-**Helm:**
+**Docker:** Follow [Change the encryption key](../guide/maintenance.md#change-the-encryption-key).
+In a SQLite cluster, do each step on all nodes before the next step. Reseal the TSIG keys on the primary.
+
+**Helm** (Kubernetes has no authenticators in kudurru):
+
+1. If audit events from 0.1 exist, complete the [import of the audit keys](#auditlog-key-provisioning-and-upgrades) first.
+2. Save the old key in a second Secret, and write a new key:
+
+   ```sh
+   umask 077
+   kubectl -n kudurru-system get secret kudurru-encryption-key -o jsonpath='{.data.key}' | base64 -d > old.key
+   kubectl -n kudurru-system create secret generic kudurru-encryption-key-previous --from-file=key=old.key
+   kubectl -n kudurru-system create secret generic kudurru-encryption-key \
+     --from-literal=key="$(openssl rand -base64 32)" --dry-run=client -o yaml | kubectl apply -f -
+   ```
+
+3. Set `auth.encryptionKeyPreviousSecret: kudurru-encryption-key-previous` in your values and run `helm upgrade` with your current chart version. The pods restart.
+4. Run `kudurru tsigkeys list`. For each key with the source `store`, use its UID and resource version:
+
+   ```sh
+   kudurru tsigkeys reseal transfer-key. --uid UID --resource-version VERSION
+   ```
+
+5. Wait for 12 hours, or for your value of `auth.session.lifetime`. Old sessions end in this time.
+
+CAUTION: If a stored TSIG key still needs the old key, its removal stops all signed transfers and updates. On SQLite, the node answers `SERVFAIL`.
+
+6. Remove the value, run `helm upgrade` again, and delete the second Secret.
+7. Keep `old.key` in a safe place as long as you keep a backup from before the change.
+
+The proxy secret between dnsdist and kudurru has no old value. Change it on both sides at the same time. kudurru drops queries until both sides agree.
+
+## AuditLog key provisioning and upgrades
+
+On Kubernetes without a central database, kudurru signs the shared audit log. You create the keys. Without them, each replica keeps its events and does not share them. DNS continues.
+
+**New installation:**
 
 ```sh
-NS=kudurru-system
-# 1. keep the current key as the previous key
-kubectl -n $NS get secret kudurru-encryption-key -o jsonpath='{.data.key}' | base64 -d > old.key
-kubectl -n $NS create secret generic kudurru-encryption-key-previous --from-file=key=old.key
-# 2. write a new key into the chart's Secret (the chart keeps it on upgrade)
-kubectl -n $NS create secret generic kudurru-encryption-key \
-  --from-literal=key="$(openssl rand -base64 32)" --dry-run=client -o yaml | kubectl apply -f -
-# 3. roll the pods with both keys
-helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru -n $NS --reuse-values \
-  --set auth.encryptionKeyPreviousSecret=kudurru-encryption-key-previous
-kubectl -n $NS rollout status deployment/kudurru
-# 4. after old sessions expire AND old-sealed AuditLog batches are pruned,
-# drop the previous key (12 h alone suffices only without AuditLog seals)
-helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru -n $NS --reuse-values \
-  --set auth.encryptionKeyPreviousSecret=
-kubectl -n $NS delete secret kudurru-encryption-key-previous && shred -u old.key
+umask 077
+CLUSTER_ID=$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
+kudurru audit keys init --file audit-ring.json --cluster-id "$CLUSTER_ID" --namespace kudurru-system
+kubectl -n kudurru-system create secret generic kudurru-audit-keys --from-file=ring.json=audit-ring.json
 ```
 
-Steps 3 and 4 change the pod template, so the pods roll; changing only the
-Secret's content does not restart anything.
+**Installation with audit events from 0.1:**
 
-**Compose:** `mv secrets/encryption_key secrets/encryption_key.previous`,
-create a new `secrets/encryption_key`, add the secret
-`encryption_key_previous` and
-`KUDURRU_ENCRYPTION_KEY_PREVIOUS_FILE: /run/secrets/encryption_key_previous`
-to the kudurru service, `docker compose up -d`; remove both after the old
-sessions expire and any old-sealed AuditLog batches have been pruned. In
-the HA shape do every step on all three hosts before moving to the next.
+1. Set `audit.store: local` in the settings of all replicas, and wait until all of them restarted.
+2. Save each old encryption key that signed events in a file with mode 0600.
+3. Create the ring with these keys and a time after the last old event. The time must be in the past, in full seconds:
 
-**Never** replace the key without keeping the previous one: stored secrets
-would become unreadable and every node with the old key would reject the
-others on :8082.
+   ```sh
+   kudurru audit keys init --file audit-ring.json --cluster-id "$CLUSTER_ID" --namespace kudurru-system \
+     --legacy-master-file old-current.key --legacy-master-file old-previous.key \
+     --legacy-before 2026-10-30T12:00:00Z
+   ```
 
-Related secrets: the PROXYv2 secret (`<release>-proxy-protocol`,
-`secrets/proxy_secret`) has no previous-value mechanism; change it on the
-edge and kudurru together (in Kubernetes: update the Secret, then restart
-the edge and kudurru workloads; queries in between are dropped as
-`proxy_unauthenticated`). The admin bootstrap Secret is read only while no
-user exists; rotating it changes nothing.
+4. Create the Secret as above, and set `audit.store: auditlog`.
+5. Check the events: `kudurru audit verify`. This needs a license key with the audit trail.
 
-## Upgrading
+**Rotate or revoke a key:**
 
-kudurru stores a schema version in `state.db` and `local.db`. A binary that
-finds a newer on-disk version refuses to start (`state.db was written by a
-newer kudurru`); an older version is migrated in one transaction. Downgrades
-across a schema change are therefore not supported: back up first.
+1. Rotate with `kudurru audit keys rotate --file audit-ring.json`. The old public keys stay, so that old events remain valid.
+2. If a key is stolen, also revoke it with `kudurru audit keys revoke --file audit-ring.json --key-id <id>`.
+3. Update the Secret:
 
-**Helm:**
+   ```sh
+   kubectl -n kudurru-system create secret generic kudurru-audit-keys --from-file=ring.json=audit-ring.json \
+     --dry-run=client -o yaml | kubectl apply --server-side -f -
+   ```
 
-1. Read the release notes for CRD changes. Helm never upgrades CRDs; upgrade
-   the CRD chart first:
-   `helm upgrade kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version <v>`
-   (or `kubectl apply --server-side -f crds.yaml` from the release).
-2. `helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version <v> -n kudurru-system --reuse-values`.
-   The Deployment rolls with `maxUnavailable: 0, maxSurge: 1`; each pod
-   runs `kudurru lameduck <seconds>s` in preStop: readiness answers 503
-   and `health.kudurru.internal.` answers SERVFAIL while ordinary DNS
-   keeps serving, so Service endpoints and dnsdist drain the pod before
-   it exits. SIGTERM also drains for `node.lameduck` (default 2 s).
-   The PDB keeps at least one replica serving; the edge restarts its
-   dnsdist once per surge batch.
-3. Watch `kubectl -n kudurru-system rollout status` and the
-   `KudurruServfailRatio` alert.
+CAUTION: Back up `audit-ring.json` in a safe place. Other backups do not contain it. If you lose it, kudurru cannot verify the old events.
 
-Rollback: `helm rollback kudurru` works while the release did not migrate
-`local.db` to a newer layout; otherwise delete the pods' `local.db`
-(emptyDir: delete the pods; PVC: clear the file) and let them resync from
-the apiserver.
+## Upgrade refused: stored objects are not valid in this release
 
-**Compose (single):** stop, back up the volume
-([docker.md](docker.md#persistence-and-backups)), `docker compose pull`,
-`docker compose up -d`, `docker compose exec kudurru kudurru health --ready`.
+**Symptom:** After an upgrade from 0.1, the log shows `state.db was written by an earlier kudurru` and a list of objects. The node does not start, and the data did not change.
 
-**Compose HA:** one host at a time, waiting for `kudurru health --ready` and
-for the VIP to settle (`kudurru health --vrrp`) before the next host. The
-VIP holder last.
+1. Start the old version again with the same data.
+2. Correct or delete each object in the list. If a file manages the object, change the file.
+3. Stop the old version, and start the new version. Repeat if the message shows more objects.
 
-**Packages:** `apt upgrade kudurru` / `dnf upgrade kudurru` / `apk upgrade
-kudurru` replace the binary and keep `/etc/kudurru`; the post-install script
-restarts the service only if it was running.
+| Object | What to do |
+|---|---|
+| Zone of type `secondary` or `stub` without servers | Add the servers, or delete the zone. |
+| Zone of type `external`, `catalog` or `secondaryCatalog` | Delete the zone. SQLite does not have these types. |
+| Two zones with one `spec.zoneName` | Keep one. |
+| Zone with an incorrect address in `queryACL`, `transferACL` or `notifyTargets` | Correct the address. |
+| Zone with an incorrect `spec.policy.update` or `updatePolicies` | Use `deny`, or `allow` with correct [update policies](dynamic-updates.md). |
+| Policy with an incorrect entry in `spec.rewrites` | Give `targets` or `cname`, not both, and a correct `type`. |
+
+A correct secondary or stub zone that 0.1 did not serve starts to work after the upgrade. Delete it first if you do not want it.
 
 ## Central database unavailable
 
-Symptoms: the `KudurruCentralDatabaseDown` alert, `CentralUnreachable` on the
-Diagnosis page, the Audit Log page and **All nodes** answer "unavailable".
+**Symptom:** The alert `KudurruCentralDatabaseDown`, or `CentralUnreachable`. DNS continues, and the nodes keep their data.
 
-DNS is not affected, and nothing is lost while the nodes keep their own
-copies: each node writes its audit events and query log locally first and
-sends them when the database answers again (`kudurru_central_ship_lag_seconds`
-falls back to a few seconds). A node keeps the queries it has not sent past
-`querylog.retention.raw`; only `querylog.retention.maxDBBytes` deletes them
-earlier, and its audit spool keeps 50 000 events (`KudurruAuditSpoolDropping`
-when it overflows).
+1. Run `kudurru doctor` on a node. It shows the cause.
+2. Correct the database or the network. The nodes connect again in about one minute.
+3. Until then, select the name of the node that you use in the query log, not **All nodes**.
 
-1. `kudurru doctor` on a node checks the connection, the server version and
-   the schema.
-2. Fix the database or the network; the nodes reconnect within a minute.
-3. Meanwhile **This node** in the scope selector still reads the node's own
-   query log.
+`CentralIncompatible` means that the version of this node is too old for the database. Upgrade the node.
 
-`CentralIncompatible` means a newer kudurru migrated the database past what
-this node can use (during a rolling upgrade): upgrade the node. It keeps its
-data locally until then.
+## Inspect the NOTIFY source address
+
+**Symptom:** A secondary server refuses the NOTIFY messages of kudurru because of their address.
+
+Run this command on the node. `secondary-key` is the name of a TSIG key in the configuration file of the node:
+
+```sh
+kudurru doctor --notify --notify-key secondary-key --notify-target dns.example:53
+```
+
+The result shows the source address. The target is this kudurru node, at an address that is not loopback.
+The route to your secondary server can be different, so also read the log of that server.
+
+## Secondary refresh reports a non-authoritative response
+
+**Symptom:** The log shows `secondary: non-authoritative response`. The zone continues to answer from its last copy until this copy expires.
+
+1. Check the serial number of the zone on each primary server.
+2. If they are different, correct the copy between the primary servers, or use one of them only.
+
+Do not turn off TSIG.
 
 ## Recursive group gets no answers
 
-Symptoms: every name routed to a recursive group (`mode: recursive`) gets
-SERVFAIL with EDE 22 (No Reachable Authority) and status
-`timeout_upstream`, the group's page shows the
-resolver in backoff, `kudurru_upstream_healthy{upstream="<group>/recursive"}`
-is 0 (`KudurruUpstreamUnhealthy`), the log warns "recursive resolver in
-backoff: lookups time out and no authoritative server has answered
-recently; check that outbound DNS (UDP and TCP port 53) to the internet is
-allowed", and `kudurru_recursor_outgoing_queries_total` grows only with
-`result="timeout"` or `"error"`. Timeouts for a few names whose own name
-servers are dead do not cause backoff while other lookups succeed.
+**Symptom:** All names of a recursive group answer `SERVFAIL` with EDE 22, and the metric `kudurru_upstream_healthy` is 0.
 
-1. From the node, ask a root server directly over UDP and TCP:
-   `dig @198.41.0.4 . NS +norec` and the same with `+tcp`. A timeout means
-   outbound port 53 is blocked: open UDP and TCP 53 to any address in the
-   firewall, the cloud security group or the cluster's egress policy.
-2. If the answer does not come from the root server (for example
-   `dig @198.41.0.4 id.server CH TXT` names your ISP's resolver), the ISP
-   intercepts port 53. Recursion cannot work there; set the group back to
-   forwarding, preferably over DoT or DoH.
-3. If only IPv6 fails, set `upstreams.recursion.ipv6: off`.
+1. Ask a root server from the node, over UDP and TCP:
 
-A single name with SERVFAIL and status `dnssec_bogus` is not this case: the
-zone's DNSSEC is broken (the EDE text names it), and `dig +cd` shows the data.
+   ```sh
+   dig @198.41.0.4 . NS +norec
+   dig @198.41.0.4 . NS +norec +tcp
+   ```
+
+2. If there is no answer, open outgoing UDP and TCP port 53 to all addresses.
+3. If your provider redirects port 53, recursion cannot work. Use upstream servers with DNS over TLS or HTTPS.
+4. If only IPv6 fails, set `upstreams.recursion.ipv6` to `off`.
+
+## External zone stays empty or stale
+
+**Symptom:** A zone of type `external` does not show the names of your Ingresses, routes or Services.
+
+Read the conditions with `kubectl describe dnszone <name>`:
+
+| Reason | What to do |
+|---|---|
+| `SourcesNotRead` | Set the Helm value [`externalZones.enabled`](helm.md#external-zones-externalzonesenabled). |
+| `SourcesIncomplete` | The message names the kind. Check the permissions, and check that the Gateway API CRDs are installed. |
+| Log: `record set name held by another writer` | Delete the other record set if you do not need it. |
+
+Limits: 4,096 objects or 32 MiB for each kind, 8 zones for each source and 1,000 addresses for each name.
+If a kind is too large, the old records stay. Turn off this kind in `spec.external` of each zone.
 
 ## AuditLog CRD missing
 
-Symptom: the log line "the AuditLog CRD is not installed" and each replica's
-Audit Log page showing only its own events. The `kudurru-crds` chart is older than
-the app: upgrade it (`helm upgrade kudurru-crds …`) and restart the
-kudurru pods. The events recorded meanwhile are in each pod's
-`audit-spool.db` and are shipped after the restart, unless the pod was
-replaced (its emptyDir is gone); the `"log":"audit"` lines keep them all.
+**Symptom:** The log shows `the AuditLog CRD is not installed`, and each replica shows only its own events.
+
+[Upgrade the chart `kudurru-crds`](upgrade.md#helm), then restart the kudurru pods.
 
 ## License key expired or invalid
 
-Symptoms: a banner on every dashboard page (**The license key has expired**,
-**The license key is invalid**), `kudurru_license_info{state="grace"}`,
-`"expired"` or `"invalid"`, a licensed feature that answers
-`402 license_required`, the dnsdist or keepalived container that stops at the
-start with "needs a kudurru license key" (a first start only) or the warning
-"the license key expired ... keeps running because it was licensed". DNS
-answering is not affected in any of these cases.
+**Symptom:** The dashboard shows a banner, or a function answers `402 license_required`. DNS continues.
 
-1. `kudurru license status` on the node (or `GET /api/v1/license`) shows the
-   state and, for an invalid key, the reason.
-2. An **expired** key works for 30 days after its date (state `grace`), then
-   the limits for running without a key apply: one node, one policy (the seeded default),
-   no licensed feature. Alert on
-   `kudurru_license_expires_timestamp_seconds - time()` before that.
-3. Put the renewed key where the node reads it (`KUDURRU_LICENSE_KEY`,
-   `KUDURRU_LICENSE_KEY_FILE`, `<node.dataDir>/license.key`, the Helm Secret
-   `license.existingSecret`). A running node reads it within a minute; no
-   restart. A supervisor (`kudurru edge run`, `kudurru vip run`) sits in the data
-   path, so an expired key never stops it, not even at a restart: it starts with
-   the warning above until you renew. It refuses only a start with no key at all.
-4. An **invalid** key is one that cannot be verified (a typo, a cut line, a
-   key from another build). `kudurru license verify <key>` says why. Request a
-   new one ([kudurru.io/license](https://kudurru.io/license)).
-5. A cluster over its node limit (`overLimit` in `GET /api/v1/license`) refuses
-   configuration changes through the API with `402`; remove nodes or add a key
-   with a higher limit.
+1. Run `kudurru license status` on the node. For an incorrect key, `kudurru license verify <key>` shows the reason.
+2. Put the new key where the node reads the old one. The node reads it in about one minute.
+
+An expired key works for 30 more days. After that, the [limits without a key](../guide/dashboard/license.md) apply.
+dnsdist and keepalived continue with an expired key, also after a restart. They refuse to start only without a valid key that includes the edge.
+
+With `externalDNS.crd.enabled`, kudurru does not read changes of `DNSEndpoint` objects after these 30 days. The records that exist stay.

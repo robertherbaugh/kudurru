@@ -8,9 +8,9 @@
 # single-edge: dnsdist in front, DNS over UDP, TCP, DoT and DoH, and the
 # client's address carried to the query log by PROXYv2.
 #
-# Runs on every pull request and push to main that touches more than
-# docs/, dev-docs/, docs-site/, website/, branding/ and license-server/
-# (hack/ci-changes.sh code), so it can be a required check: those changes
+# Runs on every pull request that changes the Go code or the images
+# (hack/ci-changes.sh go), daily on main, and on a push to main when the
+# merged pull request did not pass on the same tree, so it can be a required check: other changes
 # skip the job rather than the workflow, because a skipped job satisfies a
 # required status check and a workflow that never runs does not (the same
 # gate as ci.yml).
@@ -20,31 +20,45 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "3 9 * * *"
 permissions:
   contents: read
 concurrency:
-  group: compose-${{ github.event.pull_request.number || github.sha }}
+  group: compose-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      go: ${{ steps.filter.outputs.go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A merge to main whose pull request passed this workflow on the same
+      # tree is not tested twice (hack/ci-tested.sh says when).
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: hack/ci-tested.sh compose.yml | tee -a "$GITHUB_OUTPUT"
       - id: filter
+        env:
+          TESTED: ${{ steps.tested.outputs.tested }}
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
-        run: hack/ci-changes.sh code | tee -a "$GITHUB_OUTPUT"
+        run: hack/ci-changes.sh go | tee -a "$GITHUB_OUTPUT"
   compose:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.go == 'true'
     # Two image builds, the Go compile of the kudurru image first.
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

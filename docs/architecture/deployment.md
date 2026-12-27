@@ -1,212 +1,106 @@
 # Deployment shapes
 
-The same binary runs in every shape. What changes is the store driver, how
-many nodes answer, and whether dnsdist (load balancing, packet cache,
-encrypted transports) and keepalived (a floating VIP) stand in front. Both
-are GPL programs, so they always run as separate processes in their own
-images, each driven by a kudurru **supervisor** that is PID 1 in that
-container.
+kudurru is one program that runs in different shapes. This page compares the shapes
+and shows what happens when a part fails.
 
-| Shape | Store | Nodes answering | Leader | Files |
-|---|---|---|---|---|
-| One container | sqlite `state.db` | 1 | itself | `deploy/compose/single` |
-| One host + edge | sqlite | 1, behind dnsdist | itself | `deploy/compose/single-edge` |
-| systemd | sqlite | 1 | itself | `deploy/systemd` |
-| Kubernetes | kube (CRDs) | every replica (Deployment ≥ 2) | Lease holder | `deploy/helm/kudurru`, `deploy/kustomize/` |
-| Kubernetes standalone | sqlite on a PVC | 1 (StatefulSet) | itself | `deploy/helm/kudurru` `mode: standalone` |
-| Compose HA (static twins) | sqlite on each node | every node, behind dnsdist, one VIP | each node for itself | `deploy/compose/ha/node-{a,b,c}` |
+## The shapes
 
-Operator docs: [deploy/](../deploy/README.md). This page shows how the
-pieces talk to each other.
+| Shape | Nodes that answer | Where you change the configuration | License key |
+|---|---|---|---|
+| [One container or Linux package](../deploy/docker.md) | 1 | On the node | Optional |
+| One host with the dnsdist edge | 1, behind dnsdist | On the node | Necessary |
+| [Static twins with a virtual IP address](../deploy/compose-ha.md) | All, behind dnsdist | In files that you copy to each host | Necessary |
+| [SQLite cluster](../deploy/sqlite-cluster.md) | All | On the primary. The followers copy it | Necessary |
+| [Kubernetes](../deploy/helm.md) | All replicas, 2 by default | On any replica, or with GitOps | Necessary for more than 1 replica |
+| [Kubernetes, standalone](../deploy/helm.md#modestandalone) | 1 | On the node | Optional |
 
-The v0.1.0 [DHCPv4 server](dhcp.md) is opt-in, runs on Linux with either
-store, and independent allocators must never share a pool. On the Kubernetes
-store, scopes are `DHCPScope` objects, leases are `DHCPLease` objects, and
-the holder of the `kudurru-dhcp` Lease serves clients that a router relays
-to a LoadBalancer address (`dhcp.enabled`, `dhcp.serverAddress`); see
-[DHCP on the Kubernetes store](dhcp.md#kubernetes-store). On the SQLite
-store, it supports a standalone Linux node or three quorum voters
-with local SQLite replicas and direct broadcast access or configured trusted
-relays for its subnets. Configure the explicit
-three-voter failover group before serving the same scopes from multiple nodes. Fresh setup is
-available in the dashboard without DHCP YAML. Setup saves stage the next
-restart; live options and reservations use the active scope API. Keep both
-`dhcp-settings.json`, the DNS claim registry, lease databases and failover
-Raft state on persistent storage. A UI-owned DHCP
-startup failure leaves DNS/API running for setup repair, while file-owned
-failures remain fatal. See [DHCP deployment](../deploy/dhcp.md) for host
-networking, capabilities, adoption and conflict recovery.
+More than 1 node and the edge need a key. A free personal key covers 3 nodes.
+[License keys](licensing.md) explains what happens without a key.
 
-Licensing ([how it works](licensing.md)): more than one node, and the dnsdist
-and keepalived edge, need a license key; a free personal key covers 3 nodes.
-DNS answering never depends on a key. Every kudurru container (server,
-dnsdist supervisor, keepalived supervisor) gets it as `KUDURRU_LICENSE_KEY`,
-and the supervisors refuse a first start without a key that covers the edge
-(an expired key never stops a restart).
+[Managed devices](devices.md) work with each shape. Laptops connect to port 8443 of a node, or to an edge or a reverse proxy.
 
-## One container, and one host with the edge
+## One node
 
-![Panel A: one kudurru container with :53 and :8080. Panel B: dnsdist and kudurru share a network namespace; dnsdist forwards with PROXYv2 to 127.0.0.1:5353](diagrams/deploy-docker.excalidraw.svg)
+![Shape A is one kudurru container with DNS on port 53 and the dashboard on port 8080. In shape B, dnsdist owns the DNS ports and sends each query to kudurru on the same host](diagrams/deploy-docker.excalidraw.svg)
 
-With the edge, dnsdist owns :53, :853 and :443 and kudurru listens on
-`127.0.0.1:5353`. Because both share one network namespace, kudurru accepts
-PROXYv2 only from `127.0.0.1` and needs no shared secret. When the lists or
-the blocking toggle change, kudurru flushes dnsdist's packet cache through
-the dnsdist API, whose key the supervisor writes to the shared
-`/run/kudurru` volume.
+One node needs only its data directory. The directory contains the configuration, the query log and the downloaded lists.
+
+### What the edge adds
+
+The edge is an optional container with [dnsdist](https://www.dnsdist.org/), a DNS load balancer. It has these functions:
+
+- It distributes queries to more than one node, and it removes a node that does not answer.
+- It receives encrypted DNS: DoT, DoH, DoQ and DoH3. A node can also do this without an edge.
+- It can cache answers, but only when kudurru can prove that all clients get the same answer.
+  This cache stays off on Kubernetes, with the default rate limit, and with rules for only some clients.
+  The cache of each node always works.
+- It drops the queries of a client that you [block at the edge](../../docs-site/content/reference/cli.md#kudurru-edge-block).
+
+kudurru continues to see the address of the client, because dnsdist sends it with each query.
+A node accepts this address only from the configured edge.
 
 ## Kubernetes
 
-![The dns LoadBalancer Service points at the edge Deployment or straight at the kudurru pods; pods watch CRDs in the apiserver and elect a leader with a Lease](diagrams/deploy-kubernetes.excalidraw.svg)
-
-- The chart renders a **Deployment** (two replicas, PDB, topology spread)
-  with the kube driver, so there is no PVC for configuration. It switches to
-  a StatefulSet for per-pod query-log or `local.db` volumes, to a DaemonSet
-  with `hostNetwork.enabled`, and to a single-replica StatefulSet with the
-  sqlite driver in `mode: standalone`.
-- The **headless Service** (`publishNotReadyAddresses`) gives every pod a
-  stable name. Its EndpointSlice is how replicas find the leader on `:8082`,
-  how the Nodes page lists every replica (and fetches each one's status),
-  and how the edge builds its backend list.
-- Audit events are kept in `AuditLog` objects (`audit.kudurru.io`, from the
-  `kudurru-crds` chart) that every replica reads, so the per-pod `emptyDir`
-  can go. With `database.existingSecret` the replicas keep the audit log,
-  query log and statistics in a PostgreSQL database instead
-  ([postgres.md](../deploy/postgres.md)); DNS never waits for it.
-- Probes use the ops port: startup, readiness and liveness on
-  `/healthz/*` (:8081). `preStop` runs `kudurru lameduck`, so a pod fails
-  readiness and drains before it stops.
-- `externalTrafficPolicy: Local` keeps client addresses, which client
-  groups and the query log need. The edge can run as a Deployment (default),
-  as a sidecar in each kudurru pod, or as a `hostNetwork` DaemonSet with
-  keepalived when `vip.provider: keepalived`. `kube-vip` and `metallb` only
-  add annotations to the dns Service.
-- A NetworkPolicy (optional) admits `:5353` only from edge pods and `:8082`
-  only from kudurru and edge pods.
-- Dashboard/API traffic can use a standard Ingress or a Traefik
-  IngressRoute (`ingress.kind`). Traefik routes directly to pods with
-  `nativeLB: false` and uses the `kudurru_instance` affinity cookie by
-  default. This keeps a browser on the same replica while it is available.
-  Standard Traefik Ingress resources get the cookie settings through
-  Service annotations. Direct Service clients can enable Kubernetes
-  `ClientIP` affinity. Neither affinity mechanism changes DNS routing.
-
-## Compose HA: three nodes, one VIP
-
-![Three hosts, each with keepalived, dnsdist and kudurru; every dnsdist lists every kudurru; keepalived peers exchange VRRP; the VIP sits on node-a](diagrams/deploy-compose-ha.excalidraw.svg)
-
-Each node runs the same three containers with `network_mode: host`. The
-nodes do not share a store: each is an independent sqlite node with an
-identical, file-managed configuration that you distribute (Git, Ansible,
-rsync). keepalived decides who holds the VIP; every dnsdist sends to every
-kudurru with PROXYv2 plus the shared TLV secret.
-
-### The edge supervisor (`kudurru edge run`)
-
-```mermaid
-flowchart TD
-    START(["container start"]) --> MEM["backends: --backends list,<br/>or an EndpointSlice (ready endpoints)"]
-    MEM --> CRED["new console key, API key,<br/>dashboard password (per start)"]
-    CRED --> REN["render dnsdist.yml:<br/>pool resolver (chashed, packet cache)<br/>pool authoritative (leastOutstanding, no cache)<br/>add TLV 0xE0, refuse XFR/NOTIFY/UPDATE<br/>health check TXT health.kudurru.internal."]
-    REN --> CHK{"dnsdist --check-config"}
-    CHK -- "fails" --> KEEP["keep the running config"]
-    CHK -- "ok" --> SWAP["swap files atomically,<br/>write the API key to /run/kudurru"]
-    SWAP --> EXEC["start dnsdist --supervised"]
-    EXEC --> LOOP{"event<br/>(debounced 5 s)"}
-    LOOP -- "backends, zones or<br/>certificates changed" --> REN2["re-render"]
-    REN2 --> DIFF{"bytes changed?"}
-    DIFF -- "no" --> LOOP
-    DIFF -- "yes" --> RST["readiness 503 for 1 s,<br/>stop dnsdist, start it again"]
-    RST --> LOOP
-    LOOP -- "dnsdist exited" --> BO["restart with backoff<br/>0.5 s .. 30 s"]
-    BO --> LOOP
-```
-
-Readiness on `:8084/healthz/ready` is "dnsdist runs and at least one backend
-is up". The supervisor also polls every backend's `/internal/zones` on
-`:8082` and flushes the authoritative pool's cache when a zone serial
-changes (when that pool is cached). The poll needs the internal credentials
-(`KUDURRU_ENCRYPTION_KEY[_FILE]` or `--internal-token-file`); the shipped
-chart, Kustomize and Compose files mount the backend's encryption key into
-the edge for this.
-Membership changes restart dnsdist in
-v0.1: invisible behind a VIP or a LoadBalancer with two edge replicas, a
-sub-second gap for a lone edge.
-
-### The VIP (`kudurru vip run`)
-
-Multiple `--vip` flags define independent instances with alternating
-priority order, allowing two VIPs to prefer opposite nodes. The chart
-exposes these as `vip.keepalived.vips`. Each VIP's interface receives its
-address; `--vrrp-interface` (`vip.keepalived.vrrpInterface`) optionally
-selects a separate interface for advertisements and default unicast
-source discovery.
-
-VIP names, addresses and VRIDs must be unique. Keepalived tracks both the
-VRRP interface and each VIP's address interface; loss of either link faults
-the instance and withdraws its address. Gratuitous ARP uses the address
-interface ([Helm guide](../deploy/helm.md)).
-
-The supervisor renders `keepalived.conf` (VRRPv3 unicast, `state BACKUP`,
-`nopreempt`, `auth_hmac`, priority `200 - 10 × index`), checks it, and runs
-keepalived. keepalived itself calls two kudurru programs:
-
-- the **track script** `kudurru health --vrrp`, every second: a TXT query for
-  `health.kudurru.internal.` over UDP **and** TCP to the VIP (or loopback
-  when not holding it) through dnsdist, plus "≥ 1 backend up" from the
-  dnsdist API;
-- the **notify FIFO** consumer `kudurru vip fifo`, which writes
-  `vip-state.json`; the supervisor turns it into `kudurru_vip_master{vip}`.
-
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> BACKUP: keepalived starts (state BACKUP, nopreempt)
-    BACKUP --> MASTER: no adverts from a MASTER for ~3 s,<br/>highest priority among healthy nodes
-    MASTER --> FAULT: track script fails 3 times<br/>or the weight file says 300 (vip drain)
-    FAULT --> BACKUP: track script passes twice<br/>and the weight is back to 0
-    MASTER --> STOP: SIGTERM (15 s to release the VIP)
-    STOP --> [*]
-    note right of BACKUP
-        a recovered node does NOT
-        take the VIP back (nopreempt);
-        kudurru vip rebalance moves it
-    end note
-```
-
-`kudurru lameduck` never touches the VIP (decision D51): it makes the local
-kudurru answer the health name with SERVFAIL, so every dnsdist drops that
-backend, while the VIP stays as long as the local dnsdist has a healthy
-backend. Only `kudurru vip drain` (weight 300 → FAULT) moves the VIP on
-purpose.
-
-### What happens when something fails
-
 ```mermaid
 flowchart LR
-    subgraph k["kudurru on node X dies or lameducks"]
-        k1["dnsdist health checks fail twice (~2 s)"] --> k2["X leaves every pool;<br/>chashed remaps its share"] --> k3["VIP stays put"]
-    end
-    subgraph d["dnsdist on the VIP holder dies"]
-        d1["supervisor restarts it (backoff)"] --> d2["track script fails 3× (~3 s)"] --> d3["FAULT: the VIP moves<br/>to the next priority"]
-    end
-    subgraph n["node lost"]
-        n1["VRRP adverts stop"] --> n2["highest BACKUP becomes MASTER (~3 s)"] --> n3["on return, the VIP stays<br/>where it is (nopreempt)"]
-    end
-    subgraph a["every backend down"]
-        a1["dnsdist answers SERVFAIL"] --> a2["track script fails on every node"] --> a3["no node holds the VIP:<br/>nothing healthy to send to"]
-    end
+    C["Clients"] --> S["DNS Service"]
+    S --> E["dnsdist edge<br/>(optional)"]
+    E --> A["Replica A<br/>(leader)"]
+    E --> B["Replica B"]
+    A --> K[("Kubernetes API:<br/>objects and Lease")]
+    B --> K
+    G["GitOps, kubectl"] --> K
 ```
 
-In Kubernetes without a VIP, the Service follows readiness on `:8081`, the
-lameduck `preStop` drains a pod before it stops, and the edge re-renders
-within 5 s of an EndpointSlice change.
+Without the edge, the Service sends queries directly to the replicas.
+Each replica reads the objects from the Kubernetes API and answers from memory.
+A Lease selects the leader. The configuration needs no volume.
 
-## Not built yet
+By default, the query log and the saved copy of the configuration go away with the pod.
+You can add volumes, or keep the query log in [a central database](../deploy/postgres.md).
 
-`kudurru serve` does not write the keepalived weight file itself (only
-`kudurru vip drain` and `vip rebalance` do), so "prefer-not" (weight 60) is
-unused. The compose twins have no read-only mode, and a zone transfer from
-twins should name one node, because each twin stamps its own serials. The
-follower driver (v0.2) and raft (v1.0) replace twins with one writable
-primary.
+## Static twins
+
+![Three hosts, each with keepalived, dnsdist and kudurru. Each dnsdist sends queries to all kudurru nodes. Host A has the virtual IP address](diagrams/deploy-compose-ha.excalidraw.svg)
+
+Clients use one virtual IP address. keepalived gives this address to one host.
+The dnsdist on that host sends the queries to all kudurru nodes, not only to its own node.
+
+The nodes do not share data. Each node reads its own copy of the same files, so the API refuses changes with `503 read_only`.
+After the first start, a change of a [cluster setting](configuration-and-store.md#who-owns-a-cluster-setting) in the files has no effect.
+
+## SQLite cluster
+
+One node is the primary and accepts changes. The followers copy its complete state every 5 seconds
+and answer DNS from their own copy. A follower sends most object changes to the primary for you.
+kudurru does not promote a follower automatically, because two primaries can make different changes.
+This shape has no virtual IP address of its own. Give the clients the address of more than one node, or add an edge.
+
+## What happens when a part fails
+
+| Failure | What happens | What a client notices |
+|---|---|---|
+| The only node stops | No DNS from this node | No answers, if the client has no other DNS server |
+| A node behind the edge stops | dnsdist removes it after 2 failed checks, about 2 seconds | Some queries are slow or fail for a moment |
+| dnsdist stops on the host with the virtual IP address | The supervisor starts dnsdist again. After 3 failed checks, about 3 seconds, the address moves | A short interruption |
+| The host with the virtual IP address stops | A different host takes the address after about 3 seconds | A short interruption |
+| All kudurru nodes stop | No host keeps the virtual IP address | No answers |
+| A Kubernetes replica stops | The Service sends queries to the other replicas | A short interruption for some clients |
+| The leader stops | DNS continues. Downloads and status updates wait for a new leader | Nothing |
+| The primary of a SQLite cluster stops | The followers continue to answer. Changes wait until the primary returns or you promote a follower | Nothing, if the client can use a follower |
+| The Kubernetes API is away | DNS continues from memory. [A restart is different](configuration-and-store.md#when-the-store-is-away) | Nothing |
+| The central database is away | Each node keeps its data and sends it later | Nothing |
+| All upstreams are away | Local zones and cached names continue | Other names fail |
+
+When a host comes back, it does not take the virtual IP address back. This prevents a second interruption.
+An administrator can move the address with `kudurru vip rebalance`.
+
+## A planned stop
+
+When a node gets the signal to stop, it first reports that it is not ready. This state is `lameduck`.
+The edge and Kubernetes then use other nodes, while the node continues to answer the remaining queries.
+The default time is 2 seconds, and the Helm chart adds 5 seconds.
+Thus you can upgrade one node at a time while the other nodes answer.
+[Upgrade kudurru](../deploy/upgrade.md) gives the steps.
+
+Engineering detail: [Deployment shapes](../../dev-docs/architecture/deployment.md).

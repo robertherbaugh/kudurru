@@ -21,6 +21,7 @@ import { usd } from '@shared/pricing';
 import { useCan, useMe } from '../api/context';
 import { useMyLicenses, useMyOrderForms, useMyRequests } from '../api/hooks';
 import { OrderFormStatusBadge, StateBadge } from '../components/badges';
+import { devicesCell } from '../components/licenseColumns';
 import { PersonalRequestDialog } from '../components/PersonalRequestDialog';
 import { utcDay } from '../lib/dates';
 import { featuresInWords } from '../ui/fields/FeaturesField';
@@ -45,8 +46,9 @@ const orderColumns: TableColumn<OrderRow>[] = [
     ),
   },
   { key: 'edition', header: 'Plan', width: proportional(1, { minWidth: 140 }), renderCell: (f) => editionLabel(f.terms.edition) },
-  { key: 'nodes', header: 'Nodes', width: pixel(90), align: 'end', renderCell: (f) => formatExact(f.terms.nodes) },
-  { key: 'fee', header: 'Annual fee', width: pixel(130), align: 'end', renderCell: (f) => usd(f.terms.annualFeeCents) },
+  { key: 'nodes', header: 'Nodes', width: pixel(80), align: 'end', renderCell: (f) => formatExact(f.terms.nodes) },
+  { key: 'devices', header: 'Devices', width: pixel(90), align: 'end', renderCell: (f) => (f.terms.devices === 0 ? '–' : formatExact(f.terms.devices)) },
+  { key: 'fee', header: 'Annual fee', width: pixel(120), align: 'end', renderCell: (f) => usd(f.terms.annualFeeCents) },
   { key: 'term', header: 'Term (UTC)', width: pixel(200), renderCell: (f) => `${f.terms.subscriptionStart} to ${f.terms.subscriptionEnd}` },
   {
     key: 'status',
@@ -73,11 +75,12 @@ const licenseColumns: TableColumn<LicenseRow>[] = [
       </VStack>
     ),
   },
-  { key: 'plan', header: 'Plan', width: proportional(1, { minWidth: 140 }), renderCell: (l) => planLabel(l.plan) },
-  { key: 'state', header: 'State', width: pixel(170), renderCell: (l) => <StateBadge state={l.state} /> },
-  { key: 'nodes', header: 'Nodes', width: pixel(90), align: 'end', renderCell: (l) => formatExact(l.nodes) },
+  { key: 'plan', header: 'Plan', width: proportional(1, { minWidth: 120 }), renderCell: (l) => planLabel(l.plan) },
+  { key: 'state', header: 'State', width: pixel(130), renderCell: (l) => <StateBadge state={l.state} /> },
+  { key: 'nodes', header: 'Nodes', width: pixel(80), align: 'end', renderCell: (l) => formatExact(l.nodes) },
+  { key: 'devices', header: 'Devices', width: pixel(90), align: 'end', renderCell: (l) => devicesCell(l) },
   { key: 'features', header: 'Features', width: proportional(2, { minWidth: 160 }), renderCell: (l) => featuresInWords(l.features) },
-  { key: 'expiresOn', header: 'Expires (UTC)', width: pixel(170), renderCell: (l) => utcDay(l.expiresOn) },
+  { key: 'expiresOn', header: 'Expires (UTC)', width: pixel(150), renderCell: (l) => utcDay(l.expiresOn) },
 ];
 
 const requestColumns: TableColumn<RequestRow>[] = [

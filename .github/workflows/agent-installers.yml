@@ -1,0 +1,173 @@
+# The installers of the Kudurru Agent for Windows (dev-docs/device-agent.md 15.2
+# and 15.3), added to a release that publish.yml has just made: GoReleaser builds
+# the programs, this workflow signs them, builds the MSI files on Linux and signs
+# those (hack/agent-installers.sh). Linux does not wait for it: deb, rpm and all
+# archives are in the release already. macOS has no installer yet, only the
+# archive of the preview (14.1).
+#
+# Signing is off until the repository variable AGENT_SIGNING_ENABLED is "true".
+# Until then the installers are previews: their names end in _unsigned, and
+# Windows warns about them. Afterwards every file has to be signed.
+#
+# The signing job is the only one with access to the certificate, by the
+# identity of the workflow (OIDC) in the GitHub environment "agent-signing". To
+# set up: create that environment, allow only the branches release and
+# release-candidate and require an approval; in Azure, give the subject
+# repo:<owner>/<repository>:environment:agent-signing the right to sign for
+# "Kudurru Security, LLC"; store the variables AZURE_* below in the environment.
+# No secret exists, and no workflow that runs code of a pull request may name the
+# environment.
+name: agent-installers
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Git tag of the published release (v<version> or v<version>-rc.<N>)
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  windows-preview:
+    if: vars.AGENT_SIGNING_ENABLED != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v2.6.5
+      - name: Take the programs from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: hack/agent-installers.sh fetch "$TAG" "$RUNNER_TEMP/programs"
+      - name: Build the installers without a signature
+        env:
+          TAG: ${{ inputs.tag }}
+        run: hack/agent-installers.sh build "$TAG" "$RUNNER_TEMP/programs" "$RUNNER_TEMP/installers"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-installers
+          path: ${{ runner.temp }}/installers/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+  windows-signed:
+    if: vars.AGENT_SIGNING_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: agent-signing
+    permissions:
+      contents: read
+      id-token: write        # proves this workflow's identity to Azure
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v2.6.5
+      - name: Take the programs from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: hack/agent-installers.sh fetch "$TAG" "$RUNNER_TEMP/programs"
+      - name: Sign the programs, build the installers, sign them
+        env:
+          AGENT_SIGNING_ENABLED: "true"
+          TAG: ${{ inputs.tag }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: hack/agent-installers.sh build "$TAG" "$RUNNER_TEMP/programs" "$RUNNER_TEMP/installers"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-installers
+          path: ${{ runner.temp }}/installers/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+  # Windows itself has to accept the signatures, of the installer and of the
+  # programs in it.
+  windows-check:
+    needs: windows-signed
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-installers
+          path: installers
+      - name: Signatures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem installers -Filter *.msi)
+          if ($files.Count -ne 2) { throw "expected two installers, got $($files.Count)" }
+          foreach ($msi in $files) {
+            $dir = Join-Path $env:RUNNER_TEMP $msi.BaseName
+            # An administrative installation only unpacks the files.
+            $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/a', "`"$($msi.FullName)`"", '/qn', "TARGETDIR=`"$dir`""
+            if ($p.ExitCode -ne 0) { throw "$($msi.Name): msiexec ended with $($p.ExitCode)" }
+            $programs = @(Get-ChildItem $dir -Recurse -Filter *.exe)
+            if ($programs.Count -ne 2) { throw "$($msi.Name) has $($programs.Count) programs, not 2" }
+            foreach ($file in @($msi) + $programs) {
+              $s = Get-AuthenticodeSignature $file.FullName
+              "$($file.Name): $($s.Status), $($s.SignerCertificate.Subject)"
+              if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O="Kudurru Security, LLC"' -or -not $s.TimeStamperCertificate) {
+                throw "$($file.Name) is not signed as it should be: $($s.StatusMessage)"
+              }
+            }
+          }
+  # The only job that writes to the release.
+  publish:
+    needs: [windows-preview, windows-check]
+    if: ${{ !cancelled() && !failure() && (needs.windows-preview.result == 'success' || needs.windows-check.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write        # GitHub release assets
+      id-token: write        # cosign keyless signing, provenance
+      attestations: write    # SLSA build provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v2.6.5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-installers
+          path: ${{ runner.temp }}/installers
+      - name: Refuse unsigned files once signing is enabled, write the checksums
+        env:
+          AGENT_SIGNING_ENABLED: ${{ vars.AGENT_SIGNING_ENABLED }}
+        run: hack/agent-installers.sh check "$RUNNER_TEMP/installers"
+      # The identity in the certificate is that of this workflow file:
+      # .github/workflows/agent-installers.yml@refs/heads/release(-candidate).
+      - name: Sign the checksums
+        run: |
+          cd "$RUNNER_TEMP/installers"
+          cosign sign-blob --yes --output-signature checksums-installers.txt.sig \
+            --output-certificate checksums-installers.txt.pem checksums-installers.txt
+      - name: Build provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/installers/*.msi
+            ${{ runner.temp }}/installers/checksums-installers.txt
+      - name: Add the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" --clobber "$RUNNER_TEMP"/installers/*

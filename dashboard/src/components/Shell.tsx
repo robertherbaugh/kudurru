@@ -15,22 +15,33 @@ import { ROUTES, SECTIONS, resolveRoute } from '../routes';
 import { useLocation, Link } from '../lib/router';
 import { ScopeSelector } from './ScopeSelector';
 import { MessagesBadge } from './MessagesBadge';
+import { WaitingDevicesBadge } from './devices/WaitingDevices';
 import { AppearanceButton } from './AppearanceButton';
 import { AccountMenu } from './AccountMenu';
+import { useBranding } from '../lib/branding';
 import { BrandLogo } from './BrandLogo';
 import { SidebarStatus } from './SidebarStatus';
 import { DefaultCredentialsBanner } from './DefaultCredentialsBanner';
 import { LicenseBanner } from './LicenseBanner';
+import { FollowerBanner } from './FollowerBanner';
 import { UnblockBadge } from './UnblockBadge';
 import { Page, PageHeader } from './layout/Page';
 
 function Brand() {
+  const brand = useBranding();
   return (
-    <BrandLink href="/" label="kudurru dashboard home">
+    <BrandLink href="/" label={`${brand.name || 'kudurru'} dashboard home`}>
       <BrandLogo alt="" />
     </BrandLink>
   );
 }
+
+/** The numbers beside an item: what waits for somebody. */
+const NAV_BADGES: Record<string, ReactNode> = {
+  '/messages': <MessagesBadge compact />,
+  '/requests': <UnblockBadge />,
+  '/devices': <WaitingDevicesBadge />,
+};
 
 function Navigation({ navKey }: { navKey?: string }) {
   const { isMobile } = useAppShellMobile();
@@ -72,7 +83,7 @@ function Navigation({ navKey }: { navKey?: string }) {
                 label={r.label}
                 icon={<Icon size={16} aria-hidden="true" />}
                 isSelected={navKey === r.navKey}
-                endContent={r.path === '/messages' ? <MessagesBadge compact /> : r.path === '/requests' ? <UnblockBadge /> : undefined}
+                endContent={NAV_BADGES[r.path]}
               />
             );
           })}
@@ -137,6 +148,7 @@ export function Shell() {
     <AppShell variant="section" sideNav={<Navigation navKey={match?.route.navKey} />} topNav={top} banner={
         <>
           <DefaultCredentialsBanner />
+          <FollowerBanner />
           <LicenseBanner />
         </>
       } contentPadding={0}>

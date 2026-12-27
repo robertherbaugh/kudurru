@@ -1,282 +1,167 @@
 ---
-title: DNS cutover and rollback checklist
-linkTitle: Cutover checklist
-description: Prepare a parallel kudurru installation, test DNS and client policies, switch IPv4 and IPv6 DNS advertisements, and recover if a check fails.
+title: Cutover and rollback
+linkTitle: Cutover and rollback
+description: Prepare, test, change the DNS address of the network and go back.
 weight: 40
 ---
 
-Use this checklist with the [Pi-hole](/migrate/pihole/),
-[AdGuard Home](/migrate/adguard-home/) or
-[Technitium](/migrate/technitium/) guide. Do not change the network's DNS
-advertisements until the replacement passes the validation checks.
+These steps are the same for each product. Your network uses the old server until kudurru passes all tests.
+
+The examples use `192.0.2.53` for the old server, `192.0.2.54` for kudurru and `192.0.2.10` for a test client.
 
 ## Prepare
 
-1. Back up your current DNS server using its guide. Record its addresses,
-   DHCP options, IPv6 DNS advertisements, upstreams, local domains and reverse
-   zones. Save a copy of the router configuration before editing it.
-2. Inventory services beyond blocking: DHCP, DNSSEC, recursive resolution,
-   secondary zones, dynamic updates, encrypted endpoints and plugin behavior.
-   Choose a replacement for every feature kudurru v0.1.0 does not provide.
-   Recursion and DNSSEC validation are available in upstream groups set to
-   `mode: recursive`; DNSSEC signing is not.
-3. Give kudurru a fixed address on a separate host or VM. Two servers cannot
-   bind the same address and port. If you use one host, configure separate
-   bind addresses or publish different test ports explicitly. The examples
-   below assume separate addresses, both on port 53.
-4. Install using [Docker or packages](/deploy/docker/) or
-   [Helm](/deploy/helm/). Keep network DNS pointed at the old server.
-   Allow UDP **and** TCP port 53 from the intended client networks. Restrict
-   the management listener to administrators.
-5. Sign in to `https://<new-server>:8080/`, change the initial administrator
-   password and install an appropriate [license key](/project/licensing/)
-   before creating policies beyond `default`.
-
-The sample addresses `192.0.2.53` (old server), `192.0.2.54` (new server)
-and `192.0.2.10` (test client) are documentation placeholders. Replace them
-with reachable addresses from your network. Replace `home.arpa` if your local
-zone is different. Preserve existing names first; rename them separately later.
+1. Make a backup of the old server and of the router configuration.
+2. Write down the DNS addresses in DHCP, in the IPv6 settings and in VPN profiles.
+3. List each other function of the old server, for example DHCP, DNSSEC signing or secondary zones. Choose a replacement for each one.
+4. Install kudurru on a separate host with a fixed address: [Docker or package](/deploy/docker/) or [Helm](/deploy/helm/).
+5. Allow UDP and TCP port 53 from the clients.
+6. [Sign in](/guide/first-steps/sign-in/) and change the password.
+7. Add a [license key](/guide/dashboard/license/) if you need more than one policy.
 
 ### Connect the CLI
 
-Install the `kudurru` binary matching the server version. The CLI uses the
-management API; it does not need to run on the DNS host.
+Install the `kudurru` binary of the same version on your computer:
 
 ```sh
 kudurru login --server https://192.0.2.54:8080 --username admin \
   --name migration --default-namespace default --ca-file kudurru-ca.pem
-kudurru config get-contexts
-kudurru get policies -A -o yaml
-kudurru get clientgroups -A -o yaml
+kudurru get policies -A
 ```
 
-Use the certificate that signs the management listener as `kudurru-ca.pem`.
-For the default self-signed listener, trust its certificate, or use
-`--insecure-skip-tls-verify` instead of `--ca-file` for your isolated test.
-`--name migration` selects a context for subsequent commands. Check its
-server address before applying objects.
+For the certificate that kudurru makes itself, use `--insecure-skip-tls-verify` instead of `--ca-file` during the test.
 
-### Use the right namespace and owner
+<a id="use-the-right-namespace-and-owner"></a>
 
-The examples in these guides use `namespace: default`, matching a fresh
-standalone installation. Helm normally seeds objects in the release
-namespace; older installations may retain `default`. Inspect the output
-above and change **every** namespaced example and the CLI context to match
-where your `Policy/default` lives. Use `-n <namespace>` to override the
-context for a command. Lists and groups referenced by a policy must be in
-that policy's namespace. `DNSZone` is cluster-scoped and has no namespace.
+The second command shows the namespace of the policy `default`. Use it with `-n` in all import commands.
+On Docker it is `default`. With Helm, it is usually the namespace of the release.
+An import cannot change an object that a file or Kubernetes owns. Change it at its source.
 
-Choose one way to own an object:
+<a id="apply-results"></a>
 
-- **Dashboard or `kudurru apply -f`:** API-managed objects remain editable in
-  the dashboard. This is the path used by the examples below.
-- **`objects.d/`:** files are authoritative and their objects are read-only
-  in the dashboard. Keep list references in those files too.
-- **Kubernetes:** use `kubectl apply` for CRDs and edit their manifests.
-  `kudurru apply` refuses Kubernetes-owned objects with `managed_by`.
+If `kudurru apply` or a read answers `generation_pending` or `unavailable`, wait some seconds and run the command again.
+[API contracts](/deploy/api-contracts/#apply-several-objects) explains the other answers.
 
-Do not apply the same object through several owners. See the
-[configuration layout](/deploy/docker/#configuration).
+<a id="recreate-the-configuration"></a>
 
-## Recreate the configuration
+## Import and complete the configuration
 
-Follow your product's guide. Before testing, verify these shared details:
+Follow the page of your product: [Pi-hole](/migrate/pihole/), [AdGuard Home](/migrate/adguard-home/), [Technitium](/migrate/technitium/), [Blocky](/migrate/blocky/) or [CoreDNS](/migrate/coredns/).
+Then check these points:
 
-- A new installation includes the `starter` block list and a default policy.
-  Replace the default policy's list references deliberately; leaving starter
-  attached can explain a block that did not exist on the old server.
-- Creating a `BlockList` does not activate it. Reference it from a policy's
-  `blockListRefs` or `allowListRefs` as appropriate.
-- An exact-IP group match takes precedence over a CIDR match; a longer
-  prefix takes precedence over a shorter one. Default membership is a
-  fallback. A specific group's policy does not inherit the default policy's
-  lists. Include every baseline list that group needs.
-- Use IP/CIDR matching in v0.1.0, including IPv6 addresses or prefixes where
-  applicable. MAC, hostname and encrypted-transport client-ID fields do not
-  have production identity sources in this release.
-- Preserve source addresses. A router that proxies DNS makes all devices
-  look like the router; NAT or a Kubernetes Service can do the same. Send
-  clients directly to kudurru, or use a deployment that preserves source
-  addresses. Check the real query log before trusting a client-group rule.
-- Configure upstreams independently of the old server unless retaining it
-  as an upstream is intentional. Avoid forwarding loops. A hostname-based
-  upstream needs bootstrap resolution that does not depend on that upstream.
-- Inspect each list's status. `status.invalid` and `status.unsupported` count
-  different kinds of skipped rules. Resolve unexpected skipped rules and
-  failed downloads before proceeding.
+- A list has an effect only when a policy names it.
+- The policy `default` of a new node uses the list `starter`. Remove it if you do not want it.
+- kudurru must see the address of each client. A router that forwards DNS hides the clients behind its own address.
+- kudurru must not send queries to the old server, unless you want this. The old server must not send them back.
 
 ## Validate
 
-First check object readiness and the policy explanation:
+1. Ask kudurru for its decision:
 
-```sh
-kudurru get blocklists -o yaml
-kudurru get policies -o yaml
-kudurru query tracker.example A --client 192.0.2.10
-kudurru query example.com AAAA --client 192.0.2.10
-kudurru query nas.home.arpa A --client 192.0.2.10
-```
+   ```sh
+   kudurru query example.com AAAA --client 192.0.2.10
+   kudurru query ads.example.net A --client 192.0.2.10
+   kudurru query nas.home.arpa A --client 192.0.2.10
+   ```
 
-`tracker.example` is a deterministic rule included in the product examples.
-`kudurru query --client` evaluates the server's pipeline through the API as
-that client; it does **not** prove that a real device reaches port 53 or
-arrives with that source address. Run the following from the actual test
-client as well:
+   The line `;; kudurru status:` shows the decision. This command does not test port 53.
 
-```sh
-dig @192.0.2.53 example.com A +noall +comments +answer
-dig @192.0.2.54 example.com A +noall +comments +answer
-dig @192.0.2.54 example.com AAAA +noall +comments +answer
-dig @192.0.2.54 example.com A +tcp +noall +comments +answer
-dig @192.0.2.54 tracker.example A +noall +comments +answer
-dig @192.0.2.54 nas.home.arpa A +noall +comments +answer
-```
+2. Send real queries from the test client. Compare them with the old server:
 
-Repeat each relevant query against both servers. Public answers and TTLs can
-differ because of caching and CDN routing; compare successful resolution,
-response codes and intended filtering rather than identical output.
+   ```sh
+   dig @192.0.2.53 example.com A
+   dig @192.0.2.54 example.com A
+   dig @192.0.2.54 example.com A +tcp
+   dig @192.0.2.54 ads.example.net A
+   dig @192.0.2.54 -x 192.0.2.10
+   ```
 
-| Check | Pass condition |
+3. Set the DNS address of one device in each client group to kudurru. Use it for some hours.
+4. Open **Query log** in the dashboard.
+
+| Check | Correct result |
 |---|---|
-| Public A and AAAA, UDP and TCP | Expected records, no unexpected timeout, REFUSED or SERVFAIL |
-| Blocked name and a subdomain | Expected block response for both A and AAAA; the explanation names the intended list/rule |
-| Explicit allow exception | Resolves even when an attached block list also matches |
-| Local A, AAAA, CNAME and other records in use | Intended targets; no missing record types |
-| Reverse lookup | `dig @192.0.2.54 -x <device-address>` reaches the correct PTR data or private reverse resolver |
-| Default and custom client groups | One real device per group shows the expected source IP, group, lists and upstream |
-| Schedules and safe search, if used | Expected behavior inside and outside each time window and for the supported engines |
-| Encrypted DNS, if used | Actual client connects using the configured hostname, certificate, port and protocol |
-| IPv6 client DNS | Real queries reach kudurru and match the intended IPv6 group |
-| Recursive group, if used | `dig @192.0.2.54 isc.org A +dnssec` has the `ad` flag; a name in your router's local domain resolves through its conditional rule; the group's resolver is healthy on **Upstreams** (outbound UDP/TCP 53 is open) |
+| Public names, A and AAAA, UDP and TCP | An answer, not a timeout, `REFUSED` or `SERVFAIL`. The addresses can be different. |
+| Blocked name | Blocked for A and AAAA, by the list that you expect |
+| Allowed name | An answer, although a block list contains the name |
+| Local names and reverse lookups | The same data as on the old server |
+| Each client group | The query log shows the real address, the group and the policy |
+| Encrypted DNS, safe search, schedules, if you use them | The effect on a real device |
 
-Set one test device's DNS to kudurru while the rest of the network uses the
-old server. Test normal browsing, work VPNs, streaming, local applications
-and any service that needed an allow exception. Check **Query log** for its
-real address and investigate each unexpected result. Configure browser or
-OS secure DNS deliberately; an external DoH provider bypasses these servers.
+A browser with its own secure DNS does not use your server. Turn that off for the test.
 
-## Switch over
+<a id="switch-over"></a>
 
-1. Save the tested kudurru objects with
-   `kudurru backup --out before-cutover.yaml`. Save settings, certificates and
-   credentials separately; an object backup is not a full data-volume backup.
-2. If the old DNS server provides DHCP, complete the DHCP handoff described
-   in its migration guide. kudurru v0.1.0 includes opt-in DHCPv4 on
-   Linux with either store; use the [DHCPv4 deployment guide](/deploy/dhcp/) or keep
-   your existing DHCP server. Preserve address reservations, active leases,
-   lease ranges, gateway and search-domain options.
-3. Change DHCPv4's DNS option to kudurru. Also update DHCPv6 and router
-   advertisements (RDNSS), including mesh routers or access points that
-   advertise their own DNS settings. Review static devices and VPN profiles.
-4. Renew the test client's lease or reconnect it, remove its temporary manual
-   DNS override, and confirm the assigned resolver addresses. Test a query
-   without `@server` and confirm it appears in kudurru's query log.
-5. Renew other clients gradually and observe both servers. Keep the old
-   server running at its original address for rollback. Use an observation
-   period of at least the longest DHCP lease and relevant DNS cache lifetime,
-   plus your normal usage cycle.
+## Change the network
 
-Do not list a public resolver or the old server as a supposed standby if
-you require kudurru's policy on every query. Clients can use any advertised
-resolver. For redundancy, advertise servers with the same intended policy
-and test each independently.
+1. Save the kudurru objects:
+
+   ```sh
+   kudurru backup --out before-cutover.yaml
+   ```
+
+   This file does not contain settings, secrets or certificates: see [Back up and restore](/guide/maintenance/).
+
+2. If the old server gives out addresses, [move DHCP](#move-dhcp) first.
+3. Change the DNS address in DHCP to kudurru.
+4. Change it also in DHCPv6, in the IPv6 router advertisements and on devices with a fixed address.
+5. Connect the test client again. Remove its manual DNS address.
+6. Check that its queries are in the query log.
+7. Let the other clients renew their leases.
+8. Keep the old server on its address for longer than the longest DHCP lease.
+
+CAUTION: Do not give the old server or a public resolver as a second DNS address. Clients use any address that they have, and thus go around your policies.
+
+After the observation period, look at the query log of the old server. When it stays empty, make a new backup and stop the old server.
+
+## Move DHCP
+
+CAUTION: Two active DHCP servers in one network can give one address to two devices. Stop the old one before you start the new one.
+
+You can keep DHCP on your router. Then you change only its DNS option.
+To use the DHCPv4 server of kudurru:
+
+1. Set up the scope and the reservations, but do not activate the scope: [Set up DHCP on Linux](/guide/dhcp/).
+2. Import the active leases, or exclude their addresses: [Leases and cutover](/deploy/dhcp-leases/).
+3. Stop DHCP on the old server. Keep its DNS on.
+4. Activate the scope in kudurru.
+5. Renew the lease of one client. Check its address, gateway, search domain and DNS address.
+
+kudurru has no DHCPv6. Keep the IPv6 settings on your router.
 
 ## Roll back
 
-Roll back if clients lose required DNS, local applications fail, or policies
-differ in a way you cannot resolve during the change window.
+Go back if clients lose DNS or an application that you need.
 
-1. Restore the old DNS addresses in DHCPv4, DHCPv6, RDNSS, static devices and
-   VPN profiles. Revert any encrypted-DNS endpoint changes too.
-2. If DHCP moved, use the saved DHCP plan to restore service. Disable the
-   replacement DHCP server before re-enabling the original on the same LAN.
-3. Renew affected leases or reconnect devices. Clear client DNS caches when
-   necessary. Restoring a DHCP option alone does not update existing clients
-   immediately.
-4. Confirm an ordinary query reaches the old server and the failed
-   application works again. Leave kudurru on its separate address to
-   investigate logs and configuration.
+1. Set the old DNS addresses again in DHCP, in the IPv6 settings, on fixed devices and in VPN profiles.
+2. If you moved DHCP, stop it in kudurru. Then start it on the old server.
+3. Renew the leases or connect the devices again.
+4. Check that queries arrive at the old server.
 
-After a successful migration, take a new backup, record the final DNS
-advertisements and retire the old service only after its query log stays
-quiet through the observation period. Use the [backup instructions](/deploy/docker/#persistence-and-backups)
-for ongoing recovery.
+A client keeps the kudurru address until it renews its lease. Thus, keep kudurru on until all clients changed.
 
-## Replace imported authoritative nameservers
+<a id="replace-imported-authoritative-nameservers"></a>
 
-API imports preserve source authority by default. To advertise kudurru's DNS
-names immediately, select **Update nameservers during import** in the Tools
-migration wizard. **DNS names** starts with the hostname used to open the
-dashboard. It stays editable: a management proxy may resolve to a different
-address from the DNS service. Confirm the name resolves directly to kudurru
-on UDP and TCP port 53. Opening the dashboard through an IP selects
-**Serving IPs or VIPs** instead. **Use detected VIPs** fills the observed cluster
-VIP addresses when you have `edge.read`; you can also enter serving addresses.
-Discovery never replaces edits automatically.
+## Name servers of imported zones
 
-The address option generates a stable name in every imported zone for each
-address and creates matching A/AAAA records. For example, `192.0.2.53` becomes
-`ns-c0000235.home.arpa.` in `home.arpa`, with an A record pointing to the VIP.
-IPv6 addresses generate AAAA records. The first address supplies the SOA
-primary name. Review the generated names and addresses before applying.
-Loopback and link-local addresses are refused; choose addresses reachable by
-the clients that will query these zones.
-Conflicting existing records are refused. Later cutovers create address
-records before changing authority; failed writes remain in migration history.
-Zones with custom record-set selectors require explicit DNS names.
+Imported zones from Pi-hole and Technitium keep the NS names of the old server. Change them before you stop it.
 
-The CLI can use the destination context with `--update-nameservers`, discover
-VIPs with `--use-vips` (requires `edge.read`), or accept repeatable
-`--nameserver-address 192.0.2.53 --nameserver-address 2001:db8::53`.
-Explicit DNS names use repeatable
-`--nameserver dns1.example.com --nameserver dns2.example.com`
-on `import technitium` or `import pihole`. The first name becomes SOA MNAME;
-all names replace the zone's apex NS set. Existing records, the SOA mailbox and
-timers, and zone access policies are preserved.
-
-Alternatively, keep the source names during parallel validation. **Tools →
-Migration history** records each API import, its source server origin, actor,
-time, per-object outcomes, warnings and subsequent cutovers. Source
-credentials are never saved. Open **Review run → Decommission source
-nameservers**, review the suggested hostname or choose serving IPs/VIPs, then
-review the changes and apply them when ready. Failed writes remain visible, and successful writes remain in place;
-preview again before retrying. Zones reimported by a newer run, recreated,
-or whose authority was edited are refused by older runs.
-Cutover checks journal capacity before writing DNS changes. If a run has no
-room for another complete attempt, start a new run with fewer zones.
-
-For imports made before migration history was available, choose **Track
-previous imports**, select the recognized API imports, and review them before
-tracking. This adds a run for their current state without reimporting records;
-the original import time and source URL are unknown. It only offers
-API-managed zones whose names match the API importer's stable naming format.
-File-managed and Kubernetes-managed objects must be edited at their source.
-
-CLI users can save and review a versioned cutover plan. A preview without
-nameserver options uses the destination context hostname or IP. Use explicit
-names, addresses, or `--use-vips` to override it:
+- During the import: select **Update nameservers during import**, or use `--nameserver dns1.example.com`.
+- After the import, in the dashboard: open **System** > **Tools**, click **Review run** in **Migration history**, then **Decommission source nameservers**.
+- After the import, with the command line: save a plan, read it and apply it.
 
 ```sh
 kudurru import runs
-kudurru import runs <run-id>
 kudurru import decommission <run-id> \
   --nameserver dns1.example.com --nameserver dns2.example.com \
   -o json > cutover.json
 kudurru import decommission <run-id> --apply --plan-file cutover.json
 ```
 
-To track older imports first:
+- The first name becomes the SOA primary. The names must resolve to kudurru.
+- `--nameserver-address` makes the names from the addresses of your nodes, with A and AAAA records. `--use-vips` finds the virtual IPs.
+- If a zone changes after the preview, kudurru refuses the plan. Make a new preview.
+- If you imported a zone again, use the newest run. An older run cannot change the zone.
+- Change the delegation at the parent zone and the glue records by hand.
 
-```sh
-kudurru import track-existing -o json > previous-imports.json
-# Review items; remove any zones you do not want to track.
-kudurru import track-existing --apply --plan-file previous-imports.json
-```
-
-Use names that resolve to kudurru's serving addresses, including IPv6 where
-applicable. Existing hostname address records, parent/registrar delegations,
-glue and delegations in other zones need separate updates. The flow changes
-the imported zones' apex NS and SOA primary and adds address records for
-generated names when serving IPs/VIPs are selected. It does not shut down the
-source, change DHCP DNS advertisements, or migrate DNSSEC signing. Wait for relevant TTLs and
-validate authoritative answers before retiring the old service.
+If the import is not in the history, click **Track previous imports**, or use `kudurru import track-existing`.

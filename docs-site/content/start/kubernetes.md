@@ -2,85 +2,34 @@
 title: Kubernetes with Helm
 linkTitle: Kubernetes
 audience: Kubernetes operator
-description: Two charts, CRDs as the source of truth, replicas that answer from memory through an apiserver outage, and aggregated RBAC roles.
+description: Install with Helm and store zones and policies as Kubernetes objects.
 weight: 20
 ---
 
-In a cluster the `kudurru.io` CRDs are the configuration: zones, record
-sets, lists, client groups and policies are objects you `kubectl apply`,
-review in Git and sync with your GitOps tool. Every replica watches them,
-serves from memory and keeps the last good snapshot in `local.db`, so DNS
-keeps answering while the apiserver is down. One replica, elected with a
-Lease, runs the controller (serials, list fetching, NOTIFY).
+On Kubernetes, the zones, block lists, client groups and policies are Kubernetes objects.
+You can change them with `kubectl`, with GitOps or in the dashboard. All replicas answer DNS, also when the API server is down.
 
-## Install
+## Checklist
 
-Two charts, so that `helm uninstall` never deletes the CRDs and with them
-every object: `kudurru-crds` and `kudurru`. The [Helm guide](/deploy/helm/)
-covers the install, the first login, every deployment shape and the values;
-[kustomize](/deploy/kustomize/) has the same manifests as overlays.
+1. Install the two charts with the [Helm](/deploy/helm/) page. [Kustomize](/deploy/kustomize/) is the alternative.
+2. Add a [license key](/deploy/helm/#license-key), or set `replicaCount=1`. Two or more replicas need a key.
+3. Give the DNS Service a fixed address, and keep the client addresses visible: see [Helm](/deploy/helm/).
+4. Create your first zone and policy. The [Kubernetes objects](/reference/crds/) reference has an example for each kind.
+5. Connect your sign-in provider: [Users and sign-in](/guide/dashboard/identity/).
+6. Turn on the ServiceMonitor and the alerts: [Metrics and alerts](/deploy/monitoring/).
+7. Prepare for a cluster start without the API server: [Runbooks](/deploy/runbooks/).
 
-```sh
-kubectl create namespace kudurru-system
-kubectl label namespace kudurru-system pod-security.kubernetes.io/enforce=restricted
-helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.1.0
-helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.1.0 \
-  --namespace kudurru-system --set replicaCount=1
-kubectl create namespace dns && kubectl create namespace apps   # the samples' namespaces
-kubectl apply -k deploy/kustomize/samples/
-kubectl get zone,rrset,blocklist,cg,pol -A
-```
+CAUTION: Do not delete the CustomResourceDefinitions of kudurru. This deletes all kudurru objects.
 
-The example starts one replica without a license key. Two or more replicas
-need a key: without one kudurru runs as one node, so
-changes through the API and the dashboard answer `402 license_required` until
-you add a key (a free personal key covers 3 nodes) or set `replicaCount=1`
-([license key](/deploy/helm/#license-key)). DNS answering is not affected.
+## More tasks
 
-The defaults follow the Restricted Pod Security Standard: two replicas, a
-PodDisruptionBudget, topology spread and one mixed-protocol `LoadBalancer`
-Service with `externalTrafficPolicy: Local`, because client addresses are
-what client groups and the query log are about.
-
-## Choose a shape
-
-| Goal | Where |
+| Task | Page |
 |---|---|
-| Pin the Service address with MetalLB or kube-vip | [Shapes](/deploy/helm/#shapes): `vip.provider` |
-| A load balancer without mixed-protocol support | `service.dns.splitProtocols=true` |
-| One pod per node on the host network | `hostNetwork.enabled=true` |
-| One node and no CRDs | [`mode=standalone`](/deploy/helm/#modestandalone) |
-| dnsdist in front (DoT/DoH/DoQ, packet cache) | [Edge](/deploy/helm/#edge-dnsdist): `edge.enabled=true` |
-| DNS that starts before the control plane | `priorityClassName`, `persistence.local.enabled` |
+| Run one node without Kubernetes objects | [Standalone mode](/deploy/helm/#modestandalone) |
+| Write records from external-dns | [Webhooks](/deploy/integrations-webhook/#receive-records-from-external-dns) |
+| Let a workload use the API with its ServiceAccount | [Kubernetes ServiceAccounts](/deploy/kubernetes-service-account-auth/) |
+| Keep laptops on this DNS on every network | [Managed devices](/deploy/devices/#kubernetes) |
+| Assign addresses with DHCP | [Set up DHCP on Kubernetes](/guide/dhcp/kubernetes/) |
+| Upgrade from version 0.1 | [Upgrade](/deploy/upgrade/), then [Kubernetes IAM upgrade](/deploy/iam-upgrade/) |
 
-## Objects and settings
-
-- The objects: [CRD reference](/reference/crds/), with the validation the
-  apiserver enforces. `kubectl explain dnszone.spec` works as well.
-- The server settings (`config.node` and `config.settings` in the values):
-  [settings reference](/reference/configuration/). Keys flagged *restart*
-  roll the pods through the ConfigMap checksum.
-- external-dns writes records through kudurru's webhook provider
-  (`externalDNS.webhook.*`; it needs a license key that includes
-  integrations); the records land in `DNSRecordSet` objects managed by
-  `integration:external-dns`.
-
-## Access
-
-People sign in with OIDC (`auth.oidc.providers`) or the local admin; OIDC and
-roles other than the built-in administrator need a license key
-([what a key unlocks](/project/licensing/)). Their roles come from role bindings (viewer, auditor, operator, zone-admin,
-admin, scoped per zone). ServiceAccount tokens are authorized with a
-SubjectAccessReview against the aggregated ClusterRoles the chart renders
-from `internal/rbac/permissions.yaml`; with `rbac.aggregateToDefaultRoles`
-the built-in `view`, `edit` and `admin` roles carry the matching kudurru
-permissions. See [RBAC](/deploy/helm/#rbac).
-
-## Day two
-
-- [Runbooks](/deploy/runbooks/): cold start without the apiserver,
-  rotating the encryption key, upgrades.
-- [Monitoring](/deploy/helm/#monitoring): ServiceMonitor or PodMonitor,
-  PrometheusRule and the Grafana dashboard from the chart.
-- `kudurru nodes` lists the replicas with their readiness and the leader;
-  `kudurru doctor` diagnoses one node's configuration and environment.
+Some functions work only on one store. [What works where](/deploy/capabilities/) lists them.

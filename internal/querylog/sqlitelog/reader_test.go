@@ -3,6 +3,8 @@ package sqlitelog
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -357,6 +359,16 @@ func TestReaderQueries(t *testing.T) {
 	if _, err := r.Queries(ctx, QueryFilter{StatusClass: "purple", Status: []pipeline.Status{pipeline.StatusCached}}); err == nil {
 		t.Error("unknown status class accepted")
 	}
+	// SQLite reads a LIKE pattern as a C string: "*\x00" would match every
+	// row as "*". A NUL in any text field is refused instead.
+	for _, f := range []QueryFilter{
+		{Domain: "*\x00"}, {Domain: "*\x00nope"}, {Domain: "ads.example\x00"}, {Client: "ph*\x00"}, {Client: "\x00"},
+		{Upstream: "internal-ad\x00"}, {List: "oisd\x00"}, {Zone: "home.lan\x00"}, {Policy: "a/b\x00"},
+	} {
+		if p, err := r.Queries(ctx, f); !errors.Is(err, ErrInvalidFilter) {
+			t.Errorf("filter %+v: page %v, err %v, want ErrInvalidFilter", f, p, err)
+		}
+	}
 
 	// Row shape.
 	row := p1.Queries[0]
@@ -396,6 +408,9 @@ func TestReaderSuggestions(t *testing.T) {
 	}
 	if _, err := r.Suggestions(context.Background(), "rule", "", 0); err == nil {
 		t.Error("unknown field accepted")
+	}
+	if s, err := r.Suggestions(context.Background(), FieldDomain, "a\x00", 0); !errors.Is(err, ErrInvalidFilter) {
+		t.Errorf("NUL prefix: %v, %v, want ErrInvalidFilter", s, err)
 	}
 }
 
@@ -486,40 +501,6 @@ func TestReopenRebuildsPendingHours(t *testing.T) {
 	}
 }
 
-// TestFullPendingHourReadsFacts: a pending hour with more distinct domains
-// than maxHourDomains drops its in-memory domain counts, and the read API
-// takes that hour from the fact table with the same answers.
-func TestFullPendingHourReadsFacts(t *testing.T) {
-	ctx := context.Background()
-	q := TopQuery{Window: allTime}
-	w, _ := seeded(t)
-	want, err := w.Reader().TopDomains(ctx, q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantSum, _ := w.Reader().Summary(ctx, SummaryQuery{Window: allTime})
-
-	defer func(n int) { maxHourDomains = n }(maxHourDomains)
-	maxHourDomains = 2 // 11:00 has three domains, 12:00 two
-	w2, _ := seeded(t)
-	h11 := w2.acc.hours[time.Date(2026, 10, 11, 11, 0, 0, 0, time.UTC).Unix()]
-	h12 := w2.acc.hours[time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC).Unix()]
-	if h11 == nil || !h11.full || h11.domains != nil || h12 == nil || h12.full || len(h12.domains) != 2 {
-		t.Fatalf("pending hours: 11:00 %+v, 12:00 %+v", h11, h12)
-	}
-	got, err := w2.Reader().TopDomains(ctx, q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(keys(want.Items), keys(got.Items)) {
-		t.Errorf("top domains with a full hour: %v, want %v", keys(got.Items), keys(want.Items))
-	}
-	gotSum, _ := w2.Reader().Summary(ctx, SummaryQuery{Window: allTime})
-	if gotSum.Queries != wantSum.Queries {
-		t.Errorf("summary with a full hour:\n%+v\nwant\n%+v", gotSum.Queries, wantSum.Queries)
-	}
-}
-
 // TestDirtyHourReadsFinerTiers: a new database counts the hour it was
 // opened in as derived, so events for the hour before (here 11:58 on a
 // database opened at 12:00:10) mark that hour dirty. Until the next
@@ -607,5 +588,89 @@ func TestDirtyHourReadsFinerTiers(t *testing.T) {
 	}
 	if after := read(); !reflect.DeepEqual(after, before) {
 		t.Errorf("answers changed when 11:00 was re-derived:\n%+v\n%+v", before, after)
+	}
+}
+
+func TestDirtyHourSurvivesRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		boundary time.Time
+	}{
+		{"noon", t0},
+		{"midnight", t0.Truncate(24 * time.Hour)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			boundary := tc.boundary
+			dirtyHour := boundary.Add(-time.Hour)
+			readAt := boundary.Add(30 * time.Second)
+			dbPath := filepath.Join(t.TempDir(), FileName)
+			path := func(opts *Options) { opts.Path = dbPath }
+			w, _ := newWriter(t, boundary.Add(10*time.Second), path)
+			mustWrite(t, w,
+				event(boundary.Add(-4*time.Minute+10*time.Second), "10.0.0.1", "a.example"),
+				event(boundary.Add(-2*time.Minute+10*time.Second), "10.0.0.2", "b.example"),
+				event(boundary.Add(-2*time.Minute+11*time.Second), "10.0.0.2", "c.example"),
+			)
+			if err := w.Flush(ctx); err != nil {
+				t.Fatal(err)
+			}
+			check := func(stage string, hourDone, dayDone time.Time) {
+				t.Helper()
+				if hour, day := w.RollupProgress(); hour != hourDone.Unix() || day != dayDone.Unix() {
+					t.Errorf("%s: rollup progress = %s, %s; want %s, %s", stage, time.Unix(hour, 0), time.Unix(day, 0), hourDone, dayDone)
+				}
+				for _, window := range []struct {
+					name           string
+					from           time.Time
+					total, clients int64
+				}{
+					{"rolling hour", readAt.Add(-time.Hour), 3, 2},
+					{"rolling day", readAt.Add(-24 * time.Hour), 3, 2},
+					{"from UTC day start", dirtyHour.Truncate(24 * time.Hour), 3, 2},
+					{"partial hour", boundary.Add(-3 * time.Minute), 2, 1},
+				} {
+					win := Window{From: window.from, Until: readAt}
+					reader := w.Reader()
+					page, err := reader.Queries(ctx, QueryFilter{Since: win.From, Until: win.Until})
+					if err != nil {
+						t.Fatal(err)
+					}
+					summary, err := reader.Summary(ctx, SummaryQuery{Window: win})
+					if err != nil {
+						t.Fatal(err)
+					}
+					shard, err := reader.SummaryShard(ctx, SummaryQuery{Window: win})
+					if err != nil {
+						t.Fatal(err)
+					}
+					clients, _ := shard.ActiveClients.Count()
+					domains, _ := shard.Domains.Count()
+					if int64(len(page.Queries)) != window.total || page.RecordsFiltered != window.total || page.RecordsTotal != 3 ||
+						summary.Queries.Total != window.total || summary.Clients.Active != window.clients || summary.Queries.UniqueDomains != window.total ||
+						shard.Queries.Total != window.total || clients != window.clients || domains != window.total {
+						t.Errorf("%s %s: rows/filtered/all=%d/%d/%d summary total/clients/domains=%d/%d/%d shard=%d/%d/%d; want total %d, clients %d",
+							stage, window.name, len(page.Queries), page.RecordsFiltered, page.RecordsTotal, summary.Queries.Total, summary.Clients.Active, summary.Queries.UniqueDomains,
+							shard.Queries.Total, clients, domains, window.total, window.clients)
+					}
+				}
+			}
+			check("before restart", dirtyHour, dirtyHour.Truncate(24*time.Hour))
+			reopen := func() {
+				t.Helper()
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+				w, _ = newWriter(t, readAt, path)
+			}
+			reopen()
+			check("after restart", dirtyHour, dirtyHour.Truncate(24*time.Hour))
+			if err := w.Maintain(ctx); err != nil {
+				t.Fatal(err)
+			}
+			check("after maintenance", boundary, boundary.Truncate(24*time.Hour))
+			reopen()
+			check("after maintenance and restart", boundary, boundary.Truncate(24*time.Hour))
+		})
 	}
 }

@@ -265,12 +265,17 @@ func (w *Writer) Open(ctx context.Context, _ json.RawMessage, _ prometheus.Regis
 			w.closeDBs()
 		}
 	}()
+	// A file without a database yet gets the auto_vacuum mode (dsn).
+	fresh := true
+	if info, err := os.Stat(w.opts.Path); err == nil && info.Size() > 0 {
+		fresh = false
+	}
 	// Create the file 0600 before SQLite does (it would use 0644): the
 	// query log is personal data.
 	if f, err := os.OpenFile(w.opts.Path, os.O_RDWR|os.O_CREATE, 0o600); err == nil { // #nosec G304 -- operator-supplied data path
 		_ = f.Close()
 	}
-	if w.w, err = sql.Open("sqlite", dsn(w.opts.Path, true)); err != nil {
+	if w.w, err = sql.Open("sqlite", dsn(w.opts.Path, true, fresh)); err != nil {
 		return fmt.Errorf("sqlitelog: open %s: %w", w.opts.Path, err)
 	}
 	w.w.SetMaxOpenConns(1)
@@ -287,7 +292,7 @@ func (w *Writer) Open(ctx context.Context, _ json.RawMessage, _ prometheus.Regis
 	if err := w.loadState(ctx, created); err != nil {
 		return err
 	}
-	if w.r, err = sql.Open("sqlite", dsn(w.opts.Path, false)); err != nil {
+	if w.r, err = sql.Open("sqlite", dsn(w.opts.Path, false, false)); err != nil {
 		return fmt.Errorf("sqlitelog: open %s: %w", w.opts.Path, err)
 	}
 	w.r.SetMaxOpenConns(w.opts.ReadConns)
@@ -351,6 +356,15 @@ func (w *Writer) loadState(ctx context.Context, created bool) error {
 	now := w.clock.Now().Unix()
 	w.hourDone = metaInt(meta, metaHourDone, floorTo(now, 3600))
 	w.dayDone = metaInt(meta, metaDayDone, floorTo(now, 86400))
+	for key := range meta {
+		if raw, ok := strings.CutPrefix(key, metaDirtyHour); ok {
+			hour, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				return fmt.Errorf("sqlitelog: read dirty hour: %w", err)
+			}
+			w.acc.dirty[hour] = struct{}{}
+		}
+	}
 	w.firstTS = metaInt(meta, metaFirstTS, 0)
 	if la := metaInt(meta, metaLastAnalyze, 0); la > 0 {
 		w.lastAnalyze = time.Unix(la, 0)
@@ -386,8 +400,6 @@ func (w *Writer) seedHours(ctx context.Context) error {
 		add func(h *hourAcc, k, a, b int64)
 	}
 	for _, s := range []q{
-		{`SELECT (ts/3600000000)*3600, domain, count(*), sum(status BETWEEN 16 AND 23) FROM query WHERE ts >= ? GROUP BY 1, 2`,
-			func(h *hourAcc, k, a, b int64) { h.addDomain(k, a, b) }},
 		{`SELECT (ts/3600000000)*3600, list, sum(status BETWEEN 16 AND 23), sum(status NOT BETWEEN 16 AND 23) FROM query WHERE ts >= ? AND list IS NOT NULL GROUP BY 1, 2`,
 			func(h *hourAcc, k, a, b int64) { addPair(h.lists, k, a, b) }},
 		{`SELECT (ts/3600000000)*3600, zone, count(*), 0 FROM query WHERE ts >= ? AND zone IS NOT NULL GROUP BY 1, 2`,
@@ -430,22 +442,28 @@ func (w *Writer) Reader() *Reader { return &Reader{w: w} }
 
 // Write implements querylog.Sink: one transaction per batch.
 func (w *Writer) Write(batch []*querylog.Event) error {
+	return w.WriteBatch(context.Background(), batch, w.privacy())
+}
+
+// WriteBatch preserves the original captured privacy mode and context through
+// the transaction. A successor's operational privacy cannot reclassify it.
+func (w *Writer) WriteBatch(ctx context.Context, batch []*querylog.Event, mode querylog.Mode) error {
 	if len(batch) == 0 {
 		return nil
 	}
-	w.mu.Lock()
+	if err := w.lockContext(ctx); err != nil {
+		return err
+	}
 	defer w.mu.Unlock()
 	if w.closed {
 		return ErrClosed
 	}
 	start := time.Now()
-	ctx := context.Background()
 	delta := newAccSet()
 	tx, err := w.w.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("sqlitelog: begin: %w", err)
 	}
-	mode := w.privacy()
 	facts := mode.StoresFacts()
 	ins := tx.StmtContext(ctx, w.ins)
 	maxID, first := w.maxID, w.firstTS
@@ -583,7 +601,6 @@ func (w *Writer) add(ctx context.Context, tx *sql.Tx, ins *sql.Stmt, ev *querylo
 	addPair(m.clients, clientID, 1, b)
 	if hour >= w.hourDone {
 		h := delta.hour(hour)
-		h.addDomain(domainID, 1, b)
 		if listID != 0 {
 			addPair(h.lists, listID, b, 1-b)
 		}
@@ -623,7 +640,11 @@ func (w *Writer) flushMinutes(ctx context.Context, cutoff int64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	base, cl, qt, up := tx.StmtContext(ctx, w.upBase), tx.StmtContext(ctx, w.upClient), tx.StmtContext(ctx, w.upQType), tx.StmtContext(ctx, w.upUp)
+	dirty := map[int64]struct{}{}
 	for _, ts := range due {
+		if hour := floorTo(ts, 3600); hour < w.hourDone {
+			dirty[hour] = struct{}{}
+		}
 		m := w.acc.minutes[ts]
 		args := []any{ts, w.nodeID}
 		for _, v := range m.base {
@@ -652,6 +673,11 @@ func (w *Writer) flushMinutes(ctx context.Context, cutoff int64) error {
 			}
 		}
 	}
+	for hour := range dirty {
+		if err := writeMeta(ctx, tx, dirtyHourKey(hour), 1); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -666,7 +692,15 @@ func (w *Writer) flushMinutes(ctx context.Context, cutoff int64) error {
 // Close implements querylog.Sink: flushes the accumulators, writes back
 // dictionary last_seen values, runs PRAGMA optimize and checkpoints the WAL.
 func (w *Writer) Close() error {
-	w.mu.Lock()
+	return w.CloseContext(context.Background())
+}
+
+// CloseContext performs final maintenance under the caller's original shutdown
+// deadline. The collector must join all writes before closing the owner.
+func (w *Writer) CloseContext(ctx context.Context) error {
+	if err := w.lockContext(ctx); err != nil {
+		return err
+	}
 	defer w.mu.Unlock()
 	if w.closed {
 		return nil
@@ -675,7 +709,6 @@ func (w *Writer) Close() error {
 	if w.w == nil {
 		return nil
 	}
-	ctx := context.Background()
 	var errs []error
 	errs = append(errs, w.flushMinutes(ctx, math.MaxInt64))
 	if tx, err := w.w.BeginTx(ctx, nil); err == nil {
@@ -694,6 +727,29 @@ func (w *Writer) Close() error {
 	}
 	w.closeDBs()
 	return errors.Join(errs...)
+}
+
+// lockContext bounds waiting behind maintenance or a reader snapshot as well
+// as the transaction itself. A timed-out batch is never resumed or replayed.
+func (w *Writer) lockContext(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if w.mu.TryLock() {
+		return nil
+	}
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+			if w.mu.TryLock() {
+				return nil
+			}
+		}
+	}
 }
 
 func (w *Writer) closeDBs() {
@@ -774,6 +830,7 @@ func (w *Writer) Maintain(ctx context.Context) error {
 // dirty hour. A late event for a derived hour (or, on a new database, for
 // the hour before it was opened) leaves that hour's _1h and _1d rows stale
 // until the next derive, so reads take it from the finer tiers meanwhile.
+// A minute flush persists the dirty marker with the data it protects.
 // Caller holds mu.
 func (w *Writer) readableProgress() (hourDone, dayDone int64) {
 	hourDone, dayDone = w.hourDone, w.dayDone
@@ -829,6 +886,11 @@ func (w *Writer) derive(ctx context.Context, now time.Time) error {
 	for _, h := range hours {
 		if err := deriveHour(ctx, tx, h); err != nil {
 			return err
+		}
+		if _, dirty := w.acc.dirty[h]; dirty {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE key=?`, dirtyHourKey(h)); err != nil {
+				return fmt.Errorf("sqlitelog: clear dirty hour %d: %w", h, err)
+			}
 		}
 		if h >= newDone {
 			newDone = h + 3600
@@ -1012,6 +1074,8 @@ type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
+func dirtyHourKey(hour int64) string { return metaDirtyHour + strconv.FormatInt(hour, 10) }
+
 func writeMeta(ctx context.Context, db execer, key string, value any) error {
 	if _, err := db.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value); err != nil {
 		return fmt.Errorf("sqlitelog: write meta %s: %w", key, err)
@@ -1052,3 +1116,7 @@ func nextRetentionTime(now time.Time, minute int) time.Time {
 	}
 	return t
 }
+
+// FactsAvailable reports whether the current irreversible privacy policy keeps
+// fact rows. Central recovery cannot reconstruct suppressed dimensions.
+func (w *Writer) FactsAvailable() bool { return w.privacy().StoresFacts() }

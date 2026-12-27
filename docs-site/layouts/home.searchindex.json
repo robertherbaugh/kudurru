@@ -1,18 +1,33 @@
 {{- /*
   The client-side search index (assets/js/site.js loads it on first use):
-  title, URL, section and the page text.
+  title, sidebar label, URL, tab and group, the headings with their anchors, and the text.
+  Setting keys in tables carry anchors (<a id="...">) and count as headings.
 */ -}}
 {{- $items := slice -}}
 {{- range site.Pages -}}
-  {{- if and .File (not .Params.searchExclude) -}}
+  {{- if and .File (not .IsHome) (not .Params.searchExclude) -}}
     {{- $section := "" -}}
-    {{- if not .FirstSection.IsHome -}}
-      {{- $section = partialCached "title.html" .FirstSection .FirstSection.RelPermalink -}}
+    {{- $label := "" -}}
+    {{- $path := .Path -}}
+    {{- with partial "nav-entry.html" . -}}
+      {{- if eq .page $path }}{{ $label = .label }}{{ end -}}
+      {{- $tab := index hugo.Data.nav .tab -}}
+      {{- $section = $tab.tab -}}
+      {{- if ge .group 0 }}{{ $section = printf "%s / %s" $tab.tab (index $tab.groups .group).title }}{{ end -}}
+    {{- end -}}
+    {{- $heads := slice -}}
+    {{- range findRESubmatch `(?s)<h[23] id="?([^" >]+)"?[^>]*>(.*?)</h[23]>` .Content -}}
+      {{- $heads = $heads | append (dict "i" (index . 1) "n" (strings.TrimSpace (index . 2 | plainify | htmlUnescape))) -}}
+    {{- end -}}
+    {{- range findRESubmatch `<a id="([^"]+\.[^"]+)">` .Content -}}
+      {{- $heads = $heads | append (dict "i" (index . 1) "n" (index . 1)) -}}
     {{- end -}}
     {{- $items = $items | append (dict
       "t" (partialCached "title.html" . .RelPermalink)
+      "l" $label
       "u" .RelPermalink
       "s" $section
+      "h" $heads
       "c" (substr (.Plain | htmlUnescape) 0 40000)
     ) -}}
   {{- end -}}

@@ -9,5 +9,5 @@ import type { PartialHandlerMap } from '../http/types';
 import { catalog } from '../services/system';
 
 export const catalogHandlers: PartialHandlerMap = {
-  catalog: (ctx) => Promise.resolve(json<ResponseOf<'catalog'>>(catalog(ctx.config, ctx.signing, ctx.mailer, ctx.now))),
+  catalog: async (ctx) => json<ResponseOf<'catalog'>>(await catalog(ctx.db, ctx.signing, ctx.mailer, ctx.now)),
 };

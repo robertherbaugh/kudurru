@@ -56,7 +56,7 @@ describeDb('migrations against Postgres', () => {
   test('a second run is a no-op', async () => {
     expect(await migrate(db)).toEqual([]);
     const rows = await db<{ version: number; name: string }[]>`select version, name from schema_migrations order by version`;
-    expect(rows).toEqual(MIGRATIONS.map((m) => ({ version: m.version, name: m.name })));
+    expect([...rows]).toEqual(MIGRATIONS.map((m) => ({ version: m.version, name: m.name })));
   });
 
   test('every table of spec §4 exists', async () => {
@@ -72,6 +72,7 @@ describeDb('migrations against Postgres', () => {
       'licenses',
       'oidc_logins',
       'order_forms',
+      'portal_settings',
       'public_key_requests',
       'request_approval_links',
       'schema_migrations',
@@ -102,13 +103,73 @@ describeDb('migrations against Postgres', () => {
     expect((await migrationStatus(db)).applied).toEqual(ALL);
   });
 
+  // The step a running portal takes: rows from before it say nothing about devices.
+  test('0007 leaves the rows of a 0006 database as they were, without a device number', async () => {
+    const old = `${name}_0006`;
+    await admin.unsafe(`create database "${old}"`);
+    const upgraded = connect({ url: databaseUrl(old), tls: 'disable', max: 1 });
+    try {
+      expect(await migrate(upgraded, { migrations: MIGRATIONS.slice(0, 6) })).toEqual([1, 2, 3, 4, 5, 6]);
+      await upgraded`insert into customers (id, name, kind) values ('cus_old', 'Old Ltd', 'organization')`;
+      for (const [id, plan] of [['lic_old_p', 'personal'], ['lic_old_e', 'enterprise']] as const) {
+        await upgraded`insert into licenses (id, customer_id, licensee, plan, nodes, expires_at, source) values (${id}, 'cus_old', 'Old Ltd', ${plan}, 3, now() + interval '1 year', 'admin')`;
+      }
+      await upgraded`insert into business_requests (id, name, email, company, edition, nodes) values ('brq_old', 'P', 'p@example.org', 'C', 'core', 1)`;
+      const before = await upgraded`select * from licenses order by id`;
+      expect(await migrate(upgraded, { migrations: MIGRATIONS.slice(0, 7) })).toEqual([7]);
+      const after = await upgraded<Record<string, unknown>[]>`select * from licenses order by id`;
+      expect([...after]).toEqual([...before].map((r: Record<string, unknown>) => ({ ...r, devices: null })));
+      expect((await upgraded<{ devices: number | null }[]>`select devices from business_requests`)[0]!.devices).toBeNull();
+    } finally {
+      await upgraded.close({ timeout: 1 });
+      await admin.unsafe(`drop database if exists "${old}" with (force)`);
+    }
+  });
+
+  test('0008 leaves the requests of a 0007 database as they were, takes the new review reason and adds the one row of settings', async () => {
+    const old = `${name}_0007`;
+    await admin.unsafe(`create database "${old}"`);
+    const upgraded = connect({ url: databaseUrl(old), tls: 'disable', max: 1 });
+    try {
+      await migrate(upgraded, { migrations: MIGRATIONS.slice(0, 7) });
+      const request = (id: string, reason: string | null, decided: boolean) =>
+        upgraded`insert into license_requests (id, source, requester_email, name, use_description, attestation, review_reason, status, decided_at)
+                 values (${id}, 'web', ${`${id}@example.org`}, 'P', 'homelab', ${{ source: 'kudurru.io form' }}, ${reason}, ${decided ? 'rejected' : 'open'}, ${decided ? new Date() : null})`;
+      const reasons = ['auto_approve_off', 'daily_cap', 'withdrawn_history', 'blocked', null];
+      for (const reason of reasons) {
+        await request(`req_open_${reason}`, reason, false);
+        await request(`req_done_${reason}`, reason, true);
+      }
+      await expect(run(request('req_early', 'rejected_before', false))).rejects.toMatchObject({ errno: '23514', constraint: 'license_requests_review_reason_check' });
+      const rows = () => upgraded<Record<string, unknown>[]>`select * from license_requests order by id`;
+      const before = await rows();
+      expect(await migrate(upgraded)).toEqual(ALL.slice(7));
+      expect([...(await rows())]).toEqual([...before]);
+
+      // The new reason, and still every old one; nothing else.
+      for (const reason of ['rejected_before', ...reasons]) await request(`req_new_${reason}`, reason, false);
+      await expect(run(request('req_bad', 'no_such_reason', false))).rejects.toMatchObject({ errno: '23514', constraint: 'license_requests_review_reason_check' });
+
+      const settings = await upgraded<Record<string, unknown>[]>`select * from portal_settings`;
+      expect([...settings]).toEqual([{ id: true, personal_auto_approve: true, personal_auto_approve_max_per_day: 50, updated_at: null, updated_by: null, updated_by_label: '' }]);
+      // Never a second row, never a number the setting does not have.
+      await expect(run(upgraded`insert into portal_settings default values`)).rejects.toMatchObject({ errno: '23505' });
+      await expect(run(upgraded`insert into portal_settings (id) values (false)`)).rejects.toMatchObject({ errno: '23514' });
+      for (const max of [0, 1_000_000]) await upgraded`update portal_settings set personal_auto_approve_max_per_day = ${max}`;
+      for (const max of [-1, 1_000_001]) await expect(run(upgraded`update portal_settings set personal_auto_approve_max_per_day = ${max}`)).rejects.toMatchObject({ errno: '23514' });
+    } finally {
+      await upgraded.close({ timeout: 1 });
+      await admin.unsafe(`drop database if exists "${old}" with (force)`);
+    }
+  });
+
   test('audit_events refuses UPDATE, DELETE and TRUNCATE', async () => {
     await db`insert into audit_events (actor_label, action, target_type, target_id) values ('test', 'customer.created', 'customer', 'cus_x')`;
     await expect(run(db`update audit_events set action = 'x'`)).rejects.toMatchObject({ errno: '42501' });
     await expect(run(db`delete from audit_events`)).rejects.toMatchObject({ errno: '42501' });
     await expect(run(db`truncate audit_events`)).rejects.toMatchObject({ errno: '42501' });
     const rows = await db<{ action: string }[]>`select action from audit_events`;
-    expect(rows).toEqual([{ action: 'customer.created' }]);
+    expect([...rows]).toEqual([{ action: 'customer.created' }]);
   });
 
   test('the schema keeps the invariants', async () => {
@@ -125,6 +186,21 @@ describeDb('migrations against Postgres', () => {
     await key('key_one');
     // One current (unsuperseded) key per license.
     await expect(run(key('key_two'))).rejects.toMatchObject({ errno: '23505', constraint: 'license_keys_current_uq' });
+    // A device number is 1 to 100000 or none, and never on a personal license.
+    const devices = (id: string, plan: string, n: number | null) =>
+      db`insert into licenses (id, customer_id, licensee, plan, nodes, devices, features, expires_at, source)
+         values (${id}, 'cus_inv', 'Invariant Ltd', ${plan}, 3, ${n}, null, now() + interval '1 year', 'admin')`;
+    for (const bad of [0, -1, 100_001]) await expect(run(devices('lic_dev', 'enterprise', bad))).rejects.toMatchObject({ errno: '23514', constraint: 'licenses_devices_check' });
+    await expect(run(devices('lic_dev', 'personal', 250))).rejects.toMatchObject({ errno: '23514', constraint: 'licenses_personal_devices_check' });
+    await devices('lic_dev', 'enterprise', 100_000);
+    await devices('lic_dev_none', 'personal', null);
+    await expect(run(db`update licenses set plan = 'personal' where id = 'lic_dev'`)).rejects.toMatchObject({ errno: '23514', constraint: 'licenses_personal_devices_check' });
+    // A business request may ask about none.
+    const asks = (id: string, n: number | null) =>
+      db`insert into business_requests (id, name, email, company, edition, nodes, devices) values (${id}, 'P', 'p@example.org', 'C', 'core', 1, ${n})`;
+    await asks('brq_none', 0);
+    await asks('brq_unanswered', null);
+    for (const bad of [-1, 100_001]) await expect(run(asks('brq_bad', bad))).rejects.toMatchObject({ errno: '23514', constraint: 'business_requests_devices_check' });
     // Emails are stored lower-cased.
     await expect(run(db`insert into blocked_emails (email) values ('Someone@Example.org')`)).rejects.toMatchObject({ errno: '23514' });
     // At most one open request per email.

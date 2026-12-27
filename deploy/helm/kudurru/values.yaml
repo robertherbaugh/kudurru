@@ -96,6 +96,35 @@ service:
     name: ""
     publishNotReadyAddresses: true
 
+# Managed devices (dev-docs/device-agent.md 7): laptops with the Kudurru
+# Agent, which reach kudurru from every network.
+dns:
+  devices:
+    # -- Publish the devices listener: DNS over HTTPS and the agent API for
+    # enrolled devices, nothing else. It may face the Internet. Sets
+    # devices.enabled in the settings ConfigMap (config.settings.devices.*
+    # still win; put devices.endpoints and devices.defaultGroup there) and
+    # listeners.devices.address in the node file. The certificate is derived
+    # from the encryption key and pinned by the agent; no Secret is needed.
+    # The port joins the dns Service(s). With a separate edge (edge.mode
+    # deployment or daemonset), which this listener does not go through, it
+    # gets the Service <fullname>-devices in front of the kudurru pods.
+    enabled: false
+    # -- Port of the container and the Service. With hostNetwork it must be
+    # free on every node: network controllers often use 8443 as well.
+    port: 8443
+    # -- Also serve DNS over HTTP/3, on the UDP port of the same number.
+    http3: false
+    # The Service <fullname>-devices, rendered with a separate edge only.
+    service:
+      type: LoadBalancer
+      loadBalancerIP: ""
+      loadBalancerClass: ""
+      # -- Local preserves the addresses of the devices (the limit of failed
+      # attempts counts per address).
+      externalTrafficPolicy: Local
+      annotations: {}
+
 # -- kubernetes.io/tls Secret (tls.crt, tls.key) for the DoT/DoH/DoQ/DoH3
 # listeners of the kudurru pods, mounted at /etc/kudurru/tls.
 tls:
@@ -126,6 +155,31 @@ ingress:
         secure: true
         sameSite: lax
 
+# -- A second, separate Ingress for the Kudurru Agent. It routes only the path
+# prefix /kudurru-agent/v1/ to the API Service, never the dashboard or the
+# API, so it may be public where ingress is not. Needed when devices reach
+# kudurru through a proxy or the edge instead of the devices listener; name it
+# as api of the entry in config.settings.devices.endpoints. TLS ends at the
+# ingress controller with a certificate that laptops trust. Set
+# config.node.listeners.api.trustedProxies to the address range of the
+# controller, or all devices share its limit of failed attempts; with
+# networkPolicy.apiFrom, admit the controller there.
+agentIngress:
+  enabled: false
+  # -- Ingress (standard Kubernetes) or IngressRoute (Traefik CRDs required).
+  kind: Ingress
+  className: ""
+  # -- Not the host of ingress on the same controller: that one also routes
+  # the dashboard.
+  host: ""
+  annotations: {}
+  # -- Standard Ingress TLS entries; IngressRoute uses traefik.tls below.
+  tls: []
+  traefik:
+    entryPoints: [websecure]
+    # -- IngressRoute TLS settings, e.g. {secretName: agent-tls}.
+    tls: {}
+
 # dnsdist edge tier (§3.6, §5.4), supervised by `kudurru edge run`.
 edge:
   enabled: false
@@ -141,7 +195,7 @@ edge:
     tag: ""
     digest: ""
     pullPolicy: IfNotPresent
-  dnsdistVersion: 2.1.3
+  dnsdistVersion: 2.1.4
   # -- Port kudurru listens on behind the edge (PROXYv2 only).
   backendPort: 5353
   # -- Short max_ttl packet cache for the authoritative pool, flushed on serial change.
@@ -172,6 +226,12 @@ edge:
     - fc00::/7
   # -- kubernetes.io/tls Secret for DoT/DoH/DoQ/DoH3 terminated on dnsdist.
   tlsSecretName: ""
+  # -- Managed devices on the edge's DoH and DoH3 (kudurru edge run
+  # --devices): "off", "allow" (a query with a device credential is verified,
+  # everybody else is served as before) or "only" (a query without one is
+  # refused). Not with edge.mode sidecar, which has no PROXYv2 secret to carry
+  # the credential; dns.devices.enabled needs no edge.
+  devices: "off"
   securityContext:
     runAsNonRoot: true
     runAsUser: 953
@@ -241,6 +301,16 @@ vip:
     hmacSecret: ""
     # -- Existing Secret with the key vrrp-hmac.
     existingSecret: ""
+    # -- Explicit per-VRID Secret references (release namespace, at most 255).
+    # Nonempty requires EXACT coverage of every VIP VRID and forbids shared
+    # existingSecret/hmacSecret. Only selected keys are mounted, never values.
+    # Key material must be 1-4096 bytes; keepalived validates its syntax.
+    # Changes require coordinated restart, not seamless live key rotation.
+    hmacKeySecrets: []
+    # Example (create these Secrets separately):
+    # hmacKeySecrets:
+    #   - {vrid: 53, secretName: vrrp-a, key: hmac}
+    #   - {vrid: 54, secretName: vrrp-b, key: hmac}
     resources:
       requests:
         cpu: 10m
@@ -326,18 +396,25 @@ probes:
     failureThreshold: 3
 
 persistence:
-  # -- querylog.db on a PVC (never RWX/NFS: SQLite WAL). mode=kubernetes
-  # allows it only with replicaCount=1 because a Deployment's pods would share
-  # the claim; standalone uses a volumeClaimTemplate.
+  # -- enabled always retains the legacy shared data claim in Kubernetes
+  # mode. separate opts into a dedicated querylog directory/volume. Claims are
+  # per-pod StatefulSet templates, including with multiple Kubernetes replicas.
+  # SQLite requires compatible local/block storage, never RWX/NFS.
   querylog:
     enabled: false
+    # -- Opt in to /var/lib/kudurru-querylog. enabled=false uses an emptyDir;
+    # enabled=true adds its own claim without removing data. No files move.
+    separate: false
     storageClass: ""
     size: 10Gi
     accessModes: [ReadWriteOnce]
-  # -- local.db (last-good snapshot) on a PVC for "DNS before the control
-  # plane" clusters; same one-replica rule as querylog.
+  # -- local.db (last-good snapshot and cache) persistence. Legacy enabled
+  # selects data; separate opts into its own per-pod directory/volume.
   local:
     enabled: false
+    # -- Opt in to /var/lib/kudurru-local; enabled controls PVC vs emptyDir.
+    # Changing claim layout requires an offline migration, not a rolling move.
+    separate: false
     storageClass: ""
     size: 1Gi
     accessModes: [ReadWriteOnce]
@@ -366,7 +443,13 @@ config:
   # -- Cluster-scoped keys (upstreams, cache, blocking, querylog, ratelimit):
   # the Kudurru singleton. Rendered into the <fullname>-settings ConfigMap,
   # mounted at /etc/kudurru/settings and read through KUDURRU_SETTINGS_FILE
-  # with hot reload (D106): changing them does not roll the pods.
+  # with hot reload (D106): changing them does not roll the pods. The file is
+  # read-only in the pods, so cluster settings that the dashboard cannot save
+  # there, such as devices.endpoints, are set here. Example for managed devices
+  # (dns.devices):
+  #   devices:
+  #     endpoints:
+  #       - {id: home, dns: "https://192.0.2.53:8443/dns-query", scope: lan}
   settings:
     upstreams:
       groups:
@@ -444,6 +527,20 @@ auth:
     #      clientSecretRef: {name: kudurru-oidc, key: client-secret},
     #      redirectURL: https://dns.example.com/api/v1/auth/oidc/corp/callback}
     providers: []
+  kubernetes:
+    # -- How kudurru works with Kubernetes RBAC (auth.kubernetes.mode). sar
+    # (default): Kubernetes service accounts are authorized with a
+    # SubjectAccessReview and every write runs as the kudurru ServiceAccount.
+    # impersonate: API writes of kudurru.io objects are also sent as the
+    # signed-in principal (kudurru:user:<name>, kudurru:group:<group> for
+    # local users and OIDC bearer JWTs only, since dashboard sessions and
+    # personal tokens of OIDC users carry no groups (D48),
+    # kudurru:serviceaccount:<namespace>:<name>, or the Kubernetes service
+    # account itself), so Kubernetes RBAC must allow them and the apiserver
+    # audit log names that principal. The ClusterRole then gains the
+    # impersonate verb on users, groups and serviceaccounts, which makes a
+    # compromised kudurru pod cluster-admin-equivalent (D55, D386).
+    mode: sar
 
 # -- serviceMonitor or podMonitor with edge.enabled also render the
 # <fullname>-edge PodMonitor on the supervisors' :8084 (and :8085 with
@@ -540,10 +637,22 @@ blockPage:
     # kube-vip.io/loadbalancerIPs naming ipv4.
     annotations: {}
 
+externalZones:
+  # -- Fill DNSZones of type external from Kubernetes Ingresses, Gateway API
+  # routes and LoadBalancer Services (D402; config externalZones.enabled).
+  # Only then does the ClusterRole grant read access (get, list, watch) to
+  # networking.k8s.io ingresses and gateway.networking.k8s.io gateways,
+  # httproutes, grpcroutes and tlsroutes. Needs mode kubernetes.
+  enabled: false
+
 externalDNS:
   webhook:
-    # -- Serve the external-dns webhook provider contract on every replica
-    # (§5.6) at externalDNS.webhook.listen. The key lands with the API package.
+    # -- Turn on the external-dns webhook listener on every replica (§5.6), and
+    # open its port in the pod and the API Service. It needs a license key that
+    # includes integrations; without one the node logs a warning and serves
+    # without the listener. The listener has no authentication unless
+    # config.node.externalDNS.webhook.tokenFile is set: until then, any client
+    # that can reach the port can write records.
     enabled: false
     port: 8888
 

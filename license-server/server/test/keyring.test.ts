@@ -4,10 +4,10 @@
 // mode, empty or bad trusted dirs), no key configured = signing
 // unavailable, and a loaded signer that signs what Go would.
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decodeStdBase64Bytes, loadSigning, parsePublicKey, readKeyring } from '../licensing/keyring';
+import { decodeStdBase64Bytes, E2E_TEST_KIDS, loadSigning, parsePublicKey, readKeyring, TEST_PUBLIC_KEYS } from '../licensing/keyring';
 import { verify } from '../licensing/jws';
 import type { Claims } from '../licensing/types';
 import { MemoryLogger } from '../log';
@@ -113,6 +113,14 @@ describe('loadSigning', () => {
       'is a test key',
     ],
     [
+      'the e2e-test-2 kid outside dev mode',
+      async () => {
+        const pair = await newKeyPair();
+        return signingConfig({ keyFile: keyFile(pair.seed), kid: 'e2e-test-2', trustedKeysDir: trustedDir({ 'e2e-test-2.pub': pair.publicKey }) }, false);
+      },
+      'is a test key',
+    ],
+    [
       'the golden public key under another kid outside dev mode',
       () => Promise.resolve(signingConfig({ keyFile: keyFile(GOLDEN.seed), kid: 'kudurru-2030-1', trustedKeysDir: trustedDir({ 'kudurru-2030-1.pub': GOLDEN.publicKey }) }, false)),
       'published test key',
@@ -138,6 +146,14 @@ describe('loadSigning', () => {
       expect((err as Error).message).not.toContain(GOLDEN.seed);
     });
   }
+});
+
+// A test build trusts these keys, so none may ever sign for a customer.
+test('the kids and public keys of internal/license/testkey.go are all known as test keys', () => {
+  const source = readFileSync(join(import.meta.dir, '..', '..', '..', 'internal', 'license', 'testkey.go'), 'utf8');
+  const keys = [...source.matchAll(/"([a-z0-9-]+)":\s+"([A-Za-z0-9+/]{43}=)"/g)].map((m) => ({ kid: m[1]!, publicKey: m[2]! }));
+  expect(keys.map((k) => k.kid).sort()).toEqual([...E2E_TEST_KIDS].sort());
+  for (const k of keys) expect(TEST_PUBLIC_KEYS.has(k.publicKey)).toBe(true);
 });
 
 describe('key file formats', () => {

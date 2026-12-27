@@ -3,6 +3,8 @@ package deploy_test
 import (
 	"bufio"
 	"bytes"
+	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,13 +15,18 @@ import (
 	"testing"
 
 	yamlv3 "go.yaml.in/yaml/v3"
+
+	"github.com/robertherbaugh/kudurru/ee/devices"
+	"github.com/robertherbaugh/kudurru/internal/testutil/kudurrutest"
 )
 
 // TestGoreleaserConfig pins the release contract of .goreleaser.yaml
 // (dev-docs/design-record.md §12, D68): CGO_ENABLED=0 binaries for linux and
 // darwin on amd64 and arm64, distroless nonroot ko images for linux/amd64
 // and linux/arm64 plus a -debug variant, deb/rpm/apk with the systemd unit,
-// cosign signatures. `goreleaser check` in CI validates the schema.
+// cosign signatures. For the agent (dev-docs/device-agent.md 15.1): its programs
+// for every system, a zip for Windows, deb and rpm with the unit and the script
+// that restores the DNS settings. `goreleaser check` in CI validates the schema.
 func TestGoreleaserConfig(t *testing.T) {
 	root := repoRoot(t)
 	b := readRepoFile(t, ".goreleaser.yaml")
@@ -30,22 +37,22 @@ func TestGoreleaserConfig(t *testing.T) {
 	if cfg["version"] != 2 {
 		t.Errorf("goreleaser config version = %v, want 2", cfg["version"])
 	}
-	builds := list(cfg["builds"])
-	if len(builds) != 1 {
-		t.Fatalf("want one build, got %d", len(builds))
-	}
-	build := mapOf(builds[0])
-	if !slices.Contains(list(build["env"]), any("CGO_ENABLED=0")) {
-		t.Errorf("build must set CGO_ENABLED=0")
-	}
-	for _, want := range []string{"linux", "darwin"} {
-		if !slices.Contains(list(build["goos"]), any(want)) {
-			t.Errorf("goos lacks %s", want)
+	builds := byID(t, cfg["builds"], "kudurru", "kudurru-agent", "kudurru-agent-tray")
+	for id, goos := range map[string][]any{
+		"kudurru":            {"linux", "darwin"},
+		"kudurru-agent":      {"linux", "darwin", "windows"},
+		"kudurru-agent-tray": {"linux", "windows"}, // macOS has no status icon
+	} {
+		build := builds[id]
+		if !slices.Contains(list(build["env"]), any("CGO_ENABLED=0")) || !slices.Contains(list(build["env"]), any("GOPROXY=off")) {
+			t.Errorf("build %s must set CGO_ENABLED=0 and GOPROXY=off", id)
 		}
-	}
-	for _, want := range []string{"amd64", "arm64"} {
-		if !slices.Contains(list(build["goarch"]), any(want)) {
-			t.Errorf("goarch lacks %s", want)
+		if !slices.Equal(list(build["goos"]), goos) || !slices.Equal(list(build["goarch"]), []any{"amd64", "arm64"}) {
+			t.Errorf("build %s is for %v on %v, want %v on amd64 and arm64", id, build["goos"], build["goarch"], goos)
+		}
+		if ld := fmt.Sprint(build["ldflags"]); !strings.Contains(ld, "internal/version.Version={{ .Version }}") ||
+			strings.Contains(ld, "windowsgui") != (id == "kudurru-agent-tray") {
+			t.Errorf("build %s: ldflags %v", id, build["ldflags"])
 		}
 	}
 	tags := map[string]bool{}
@@ -95,27 +102,83 @@ func TestGoreleaserConfig(t *testing.T) {
 	if !slices.Contains(list(mapOf(cfg["before"])["hooks"]), any("make dashboard-build")) {
 		t.Errorf("before hooks must run make dashboard-build, or the binaries embed the placeholder dashboard")
 	}
-	for _, n := range list(cfg["nfpms"]) {
-		nm := mapOf(n)
-		for _, f := range []string{"deb", "rpm", "apk"} {
-			if !slices.Contains(list(nm["formats"]), any(f)) {
-				t.Errorf("nfpm lacks %s", f)
-			}
+	if !slices.Contains(list(mapOf(cfg["before"])["hooks"]), any("make release-manifests RELEASE_ARTIFACT_VERSION={{ .Version }}")) {
+		t.Error("release artifacts must use the actual GA, RC or snapshot version")
+	}
+	for _, want := range []string{"go run ./hack/agent-winres -version {{ .Version }}", "hack/agent-licenses.sh " + agentLicenses} {
+		if !slices.Contains(list(mapOf(cfg["before"])["hooks"]), any(want)) {
+			t.Errorf("before hooks must run %s", want)
 		}
-		unit := false
+	}
+	archives := byID(t, cfg["archives"], "kudurru", "kudurru-agent", "compose")
+	if ids := list(archives["kudurru"]["ids"]); !slices.Equal(ids, []any{"kudurru"}) {
+		t.Errorf("the server's archive has the builds %v", ids)
+	}
+	files := list(archives["compose"]["files"])
+	if len(files) != 1 || dig(files[0], "src") != "bin/release/compose/**/*" {
+		t.Error("Compose archive must use staged release files")
+	} else if dig(files[0], "dst") != "compose" || dig(files[0], "strip_parent") != false {
+		t.Error("Compose archive must preserve nested paths under compose/")
+	}
+	agent := archives["kudurru-agent"]
+	if ids := list(agent["ids"]); !slices.Equal(ids, []any{"kudurru-agent", "kudurru-agent-tray"}) {
+		t.Errorf("the agent's archive has the builds %v", ids)
+	}
+	// The macOS archive has one program less than the others.
+	if agent["allow_different_binary_count"] != true || agent["name_template"] != "kudurru-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}" {
+		t.Errorf("the agent's archive: %v", agent)
+	}
+	if o := list(agent["format_overrides"]); len(o) != 1 || dig(o[0], "goos") != "windows" || !slices.Equal(list(dig(o[0], "formats")), []any{"zip"}) {
+		t.Errorf("the agent's archive for Windows must be a zip, got %v", o)
+	}
+	for _, f := range agent["files"].([]any) {
+		src := str(f)
+		if m, ok := f.(map[string]any); ok {
+			src = str(m["src"])
+		}
+		if _, err := os.Stat(filepath.Join(root, src)); src != agentLicenses && err != nil {
+			t.Errorf("the agent's archive: %v", err)
+		}
+	}
+	if !strings.Contains(publish, "\n            dist/*.zip\n") {
+		t.Error("publish.yml has no build provenance for the zip archives")
+	}
+
+	packages := byID(t, cfg["nfpms"], "packages", "kudurru-agent")
+	for id, want := range map[string]struct{ builds, formats, files []any }{
+		"packages": {
+			[]any{"kudurru"}, []any{"deb", "rpm", "apk"},
+			[]any{"/usr/lib/systemd/system/kudurru.service"},
+		},
+		"kudurru-agent": {
+			[]any{"kudurru-agent", "kudurru-agent-tray"}, []any{"deb", "rpm"},
+			[]any{
+				"/usr/lib/systemd/system/kudurru-agent.service", "/usr/lib/kudurru-agent/restore-dns.sh",
+				"/usr/lib/udev/rules.d/80-kudurru-agent.rules", "/usr/lib/systemd/network/00-kudurru-agent.network",
+				"/etc/xdg/autostart/kudurru-agent-tray.desktop", "/etc/kudurru-agent",
+			},
+		},
+	} {
+		nm := packages[id]
+		if !slices.Equal(list(nm["ids"]), want.builds) || !slices.Equal(list(nm["formats"]), want.formats) {
+			t.Errorf("%s: %v of %v, want %v of %v", id, nm["formats"], nm["ids"], want.formats, want.builds)
+		}
+		var dst []any
 		for _, c := range list(nm["contents"]) {
-			src := str(mapOf(c)["src"])
-			if src != "" {
+			dst = append(dst, mapOf(c)["dst"])
+			if src := str(mapOf(c)["src"]); src != "" && src != agentLicenses {
 				if _, err := os.Stat(filepath.Join(root, src)); err != nil {
 					t.Errorf("nfpm content %s: %v", src, err)
 				}
 			}
-			if str(mapOf(c)["dst"]) == "/usr/lib/systemd/system/kudurru.service" {
-				unit = true
+		}
+		for _, f := range want.files {
+			if !slices.Contains(dst, f) {
+				t.Errorf("%s must install %s", id, f)
 			}
 		}
-		if !unit {
-			t.Errorf("packages must install the systemd unit")
+		if len(mapOf(nm["scripts"])) == 0 {
+			t.Errorf("%s has no scripts", id)
 		}
 		for _, s := range mapOf(nm["scripts"]) {
 			st, err := os.Stat(filepath.Join(root, str(s)))
@@ -128,6 +191,180 @@ func TestGoreleaserConfig(t *testing.T) {
 	}
 	if len(list(cfg["signs"])) == 0 || len(list(cfg["docker_signs"])) == 0 {
 		t.Errorf("releases are cosign-signed (signs and docker_signs)")
+	}
+}
+
+// agentLicenses is a file that a hook of .goreleaser.yaml makes.
+const agentLicenses = "bin/release/agent/THIRD_PARTY_LICENSES.txt"
+
+// byID returns the entries of a goreleaser section, which must have exactly these IDs.
+func byID(t *testing.T, section any, want ...string) map[string]map[string]any {
+	t.Helper()
+	out := map[string]map[string]any{}
+	for _, e := range list(section) {
+		out[str(mapOf(e)["id"])] = mapOf(e)
+	}
+	if got := slices.Sorted(maps.Keys(out)); !slices.Equal(got, slices.Sorted(slices.Values(want))) || len(got) != len(list(section)) {
+		t.Fatalf("entries %v, want %v", got, want)
+	}
+	return out
+}
+
+// TestAgentSigning holds the rules of dev-docs/device-agent.md 15.3: signing happens only
+// in the protected environment, which only the release can reach, and only while it is
+// enabled; the one job that writes to the release has no access to it.
+func TestAgentSigning(t *testing.T) {
+	type job struct {
+		If          string            `yaml:"if"`
+		Environment string            `yaml:"environment"`
+		Permissions map[string]string `yaml:"permissions"`
+		Uses        string            `yaml:"uses"`
+	}
+	type workflow struct {
+		On          map[string]any    `yaml:"on"`
+		Permissions map[string]string `yaml:"permissions"`
+		Jobs        map[string]job    `yaml:"jobs"`
+	}
+	files, err := filepath.Glob(filepath.Join(repoRoot(t), ".github", "workflows", "*.yml"))
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	for _, f := range files {
+		name := filepath.Base(f)
+		text := readRepoFile(t, ".github/workflows/"+name)
+		if !strings.HasPrefix(name, "agent") {
+			if strings.Contains(string(text), "agent-signing") {
+				t.Errorf("%s names the environment agent-signing", name)
+			}
+			continue
+		}
+		if strings.Contains(string(text), "secrets.") {
+			t.Errorf("%s uses a secret", name)
+		}
+		var w workflow
+		if err := yamlv3.Unmarshal(text, &w); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(w.Permissions) != 1 || w.Permissions["contents"] != "read" {
+			t.Errorf("%s: permissions %v", name, w.Permissions)
+		}
+		if name != "agent-installers.yml" {
+			for id, j := range w.Jobs {
+				write := slices.ContainsFunc(slices.Collect(maps.Values(j.Permissions)), func(p string) bool { return p != "read" })
+				if j.Environment != "" || write {
+					t.Errorf("%s: %s has %q and %v; it runs the code of pull requests", name, id, j.Environment, j.Permissions)
+				}
+			}
+			continue
+		}
+		if _, ok := w.On["workflow_call"]; !ok || len(w.On) != 1 {
+			t.Errorf("%s must start from publish.yml only: %v", name, w.On)
+		}
+		for id, j := range w.Jobs {
+			if (j.Environment != "") != (id == "windows-signed") || (j.Permissions["contents"] == "write") != (id == "publish") {
+				t.Errorf("%s: %s has %q and %v", name, id, j.Environment, j.Permissions)
+			}
+		}
+		if s, p := w.Jobs["windows-signed"], w.Jobs["windows-preview"]; s.Environment != "agent-signing" ||
+			s.If != "vars.AGENT_SIGNING_ENABLED == 'true'" || p.If != "vars.AGENT_SIGNING_ENABLED != 'true'" {
+			t.Errorf("%s: signing runs in %q if %s, the preview if %s", name, s.Environment, s.If, p.If)
+		}
+	}
+}
+
+// TestAgentInstallers runs the gate before the publication of the installers.
+func TestAgentInstallers(t *testing.T) {
+	const x64, arm64 = "kudurru-agent_1.2.3_windows_x64", "kudurru-agent_1.2.3_windows_arm64"
+	for name, c := range map[string]struct {
+		files   []string
+		enabled string
+		ok      bool
+	}{
+		"a preview":                     {[]string{x64 + "_unsigned.msi", arm64 + "_unsigned.msi"}, "", true},
+		"signed":                        {[]string{x64 + ".msi", arm64 + ".msi"}, "true", true},
+		"a preview, signing enabled":    {[]string{x64 + "_unsigned.msi", arm64 + "_unsigned.msi"}, "true", false},
+		"one unsigned, signing enabled": {[]string{x64 + ".msi", arm64 + "_unsigned.msi"}, "true", false},
+		"no mark, signing off":          {[]string{x64 + ".msi", arm64 + ".msi"}, "", false},
+		"one is missing":                {[]string{x64 + ".msi"}, "true", false},
+		"one too many":                  {[]string{x64 + ".msi", arm64 + ".msi", "kudurru-agent.exe"}, "true", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, f := range c.files {
+				if err := os.WriteFile(filepath.Join(dir, f), []byte(f), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), filepath.Join(repoRoot(t), "hack", "agent-installers.sh"), "check", dir) //nolint:gosec // G204: a script of the repository
+			cmd.Env = append(os.Environ(), "AGENT_SIGNING_ENABLED="+c.enabled)
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != c.ok {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			sums, _ := os.ReadFile(filepath.Join(dir, "checksums-installers.txt")) //nolint:gosec // G304: a file of this test
+			if n := strings.Count(string(sums), "\n"); c.ok && n != 2 || !c.ok && n != 0 {
+				t.Errorf("the list has %d lines:\n%s", n, sums)
+			}
+		})
+	}
+}
+
+// TestInstallerNames: the commands of the server and the texts of the dashboard name files
+// that a release has. ee/devices.InstallersSigned decides alone.
+func TestInstallerNames(t *testing.T) {
+	root, signed := repoRoot(t), strconv.FormatBool(devices.InstallersSigned)
+	script := func(enabled string, args ...string) error {
+		cmd := exec.CommandContext(t.Context(), filepath.Join(root, "hack", "agent-installers.sh"), args...) //nolint:gosec // G204: a script of the repository
+		cmd.Env = append(os.Environ(), "AGENT_SIGNING_ENABLED="+enabled)
+		out, err := cmd.CombinedOutput()
+		t.Logf("%v, signing %s: %v\n%s", args, enabled, err, out)
+		return err
+	}
+	if err := script(signed, "names"); err != nil {
+		t.Error("the script refuses the constant of the server")
+	}
+	if err := script(strconv.FormatBool(!devices.InstallersSigned), "names"); err == nil {
+		t.Error("the script accepts names of files that do not exist")
+	}
+
+	// What check accepts is what the workflow publishes.
+	dir := t.TempDir()
+	for _, arch := range []string{"x64", "arm64"} {
+		if err := os.WriteFile(filepath.Join(dir, devices.WindowsInstaller("v1.2.3", arch)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := script(signed, "check", dir); err != nil {
+		t.Error("the server names other files than the workflow publishes")
+	}
+	if _, err := os.Stat(filepath.Join(dir, devices.WindowsInstaller("1.2.3", "x64"))); err != nil {
+		t.Error(err)
+	}
+	build := string(readRepoFile(t, "ee/agent/packaging/windows/build-msi.sh"))
+	if !strings.Contains(build, `out="$dir/kudurru-agent_${version}_windows_$arch$mark.msi"`) {
+		t.Error("build-msi.sh gives the installers another name")
+	}
+
+	publish, installers := string(readRepoFile(t, ".github/workflows/publish.yml")), string(readRepoFile(t, ".github/workflows/agent-installers.yml"))
+	if before, _, ok := strings.Cut(publish, "\n  release:\n"); !ok || !strings.Contains(before, "AGENT_SIGNING_ENABLED: ${{ vars.AGENT_SIGNING_ENABLED }}\n        run: hack/agent-installers.sh names\n") {
+		t.Error("publish.yml does not compare the names before it publishes")
+	}
+	var cfg struct {
+		Checksum struct {
+			Name string `yaml:"name_template"`
+		} `yaml:"checksum"`
+	}
+	if err := yamlv3.Unmarshal(readRepoFile(t, ".goreleaser.yaml"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	dashboard := string(readRepoFile(t, "dashboard/src/lib/devices.ts"))
+	for name, file := range map[string]string{"CHECKSUMS_FILE": cfg.Checksum.Name, "INSTALLER_CHECKSUMS_FILE": "checksums-installers.txt"} {
+		if !strings.Contains(dashboard, "export const "+name+" = '"+file+"';") {
+			t.Errorf("the dashboard has another name for %s", file)
+		}
+	}
+	if !strings.Contains(installers, "/installers/checksums-installers.txt\n") {
+		t.Error("agent-installers.yml publishes no checksums-installers.txt")
 	}
 }
 
@@ -252,11 +489,11 @@ func TestDockerfile(t *testing.T) {
 	if !strings.Contains(kb, "ARG BASE_IMAGE="+base["kudurru"]+"\n") || !strings.Contains(kb, "USER 65532:65532") {
 		t.Errorf("images/base/Dockerfile must default BASE_IMAGE to %s and run as 65532", base["kudurru"])
 	}
-	// Every image has /var/lib/kudurru (0755) and /run/kudurru (1777) owned
+	// Every image has the three SQLite mount targets (0755) and /run/kudurru (1777) owned
 	// by 65532: a fresh named volume takes their owner and mode
 	// (hack/volume-check.sh runs the images).
 	for f, src := range map[string]string{"Dockerfile": s, "images/hostnetwork/Dockerfile": hn, "images/base/Dockerfile": kb} {
-		for _, want := range []string{"chmod 0755 /out/var/lib/kudurru && chmod 1777 /out/run/kudurru", "chown 65532:65532 /out/var/lib/kudurru /out/run/kudurru", " /out/var/lib/ /var/lib/\n", " /out/run/ /run/\n"} {
+		for _, want := range []string{"chmod 0755 /out/var/lib/kudurru /out/var/lib/kudurru-querylog /out/var/lib/kudurru-local && chmod 1777 /out/run/kudurru", "chown 65532:65532 /out/var/lib/kudurru /out/var/lib/kudurru-querylog /out/var/lib/kudurru-local /out/run/kudurru", " /out/var/lib/ /var/lib/\n", " /out/run/ /run/\n"} {
 			if !strings.Contains(src, want) {
 				t.Errorf("%s lacks %q (the writable directories)", f, want)
 			}
@@ -268,7 +505,8 @@ func TestDockerfile(t *testing.T) {
 // (<program version>-k<appVersion>) on the versions the release builds:
 // publish.yml tags kudurru-dnsdist with the version of the FROM line in
 // images/dnsdist/Dockerfile, which Dependabot bumps, and kudurru-keepalived
-// with KEEPALIVED_VERSION.
+// with KEEPALIVED_VERSION. kudurrutest.DnsdistImage, the program of the live
+// dnsdist suites, must be that same FROM reference.
 func TestSupervisorVersions(t *testing.T) {
 	var values struct {
 		Edge struct {
@@ -289,6 +527,10 @@ func TestSupervisorVersions(t *testing.T) {
 	}
 	if got := values.Edge.DnsdistVersion; got != m[2] {
 		t.Errorf("values.yaml edge.dnsdistVersion is %q, images/dnsdist/Dockerfile builds dnsdist %s", got, m[2])
+	}
+	// The live dnsdist suites run the same upstream image by digest (D383).
+	if kudurrutest.DnsdistImage != m[1] {
+		t.Errorf("kudurrutest.DnsdistImage is %q, images/dnsdist/Dockerfile builds FROM %s", kudurrutest.DnsdistImage, m[1])
 	}
 	k := regexp.MustCompile(`(?m)^ARG KEEPALIVED_VERSION=(\S+)$`).FindStringSubmatch(string(readRepoFile(t, "images/keepalived/Dockerfile")))
 	if k == nil {
@@ -311,6 +553,23 @@ func TestVersionFile(t *testing.T) {
 	}
 	if !strings.Contains(string(readRepoFile(t, "Makefile")), "RELEASE_VERSION := $(shell tr -d '[:space:]' < VERSION") {
 		t.Errorf("the Makefile's RELEASE_VERSION must come from VERSION")
+	}
+	for _, path := range []string{"deploy/helm/kudurru/Chart.yaml", "deploy/helm/kudurru-crds/Chart.yaml"} {
+		var chart map[string]any
+		if err := yamlv3.Unmarshal(readRepoFile(t, path), &chart); err != nil {
+			t.Fatal(err)
+		}
+		if chart["version"] != v || chart["appVersion"] != v {
+			t.Errorf("%s must match VERSION=%s; run make version-sync", path, v)
+		}
+	}
+}
+
+func TestVersionSyncScript(t *testing.T) {
+	cmd := exec.Command("python3", "hack/test_sync_version.py")
+	cmd.Dir = repoRoot(t)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("version synchronization: %v\n%s", err, out)
 	}
 }
 

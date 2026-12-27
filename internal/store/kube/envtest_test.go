@@ -26,6 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/transport"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -97,6 +98,12 @@ func startControlPlane(assets string) (*envtest.Environment, *rest.Config, clien
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	return startControlPlaneWith(assets, crds)
+}
+
+// startControlPlaneWith is startControlPlane with the given CRDs installed
+// instead of this checkout's.
+func startControlPlaneWith(assets string, crds []*apiextensionsv1.CustomResourceDefinition) (*envtest.Environment, *rest.Config, client.Client, error) {
 	env := &envtest.Environment{CRDs: crds, BinaryAssetsDirectory: assets}
 	// Hosts without a default route (CI sandboxes) make kube-apiserver
 	// fail to pick an advertise address. Loopback works everywhere once the
@@ -242,7 +249,7 @@ func newTestStore(t testing.TB, opts Options) *Store {
 	return newStoreOn(t, shared.cfg, opts)
 }
 
-func newStoreOn(t testing.TB, cfg *rest.Config, opts Options) *Store {
+func newStoreOn(t testing.TB, cfg *rest.Config, opts Options, wrap ...transport.WrapperFunc) *Store {
 	t.Helper()
 	if opts.Namespace == "" {
 		opts.Namespace = "kudurru-system"
@@ -253,7 +260,7 @@ func newStoreOn(t testing.TB, cfg *rest.Config, opts Options) *Store {
 	if opts.Logger == nil {
 		opts.Logger = testLogger()
 	}
-	s, err := New(cfg, opts)
+	s, err := newStore(cfg, opts, true, nil, wrap...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,6 +37,20 @@ var chartCases = []chartCase{
 		r.wantObject(t, "ClusterRole", "kudurru")
 		r.wantObject(t, "Role", "kudurru")
 		r.wantObject(t, "PodDisruptionBudget", "kudurru")
+		// D386: SubjectAccessReview by default, no impersonate grant.
+		if rules := fmt.Sprint(dig(r.object(t, "ClusterRole", "kudurru"), "rules")); strings.Contains(rules, "impersonate") {
+			t.Errorf("the default ClusterRole grants impersonate: %s", rules)
+		}
+		if m := r.config(t).Auth.Kubernetes.Mode; m != "sar" {
+			t.Errorf("default auth.kubernetes.mode = %q, want sar", m)
+		}
+		// D402: no read access to external zone sources by default.
+		if rules := fmt.Sprint(dig(r.object(t, "ClusterRole", "kudurru"), "rules")); strings.Contains(rules, "ingresses") || strings.Contains(rules, "gateway.networking.k8s.io") {
+			t.Errorf("the default ClusterRole reads external zone sources: %s", rules)
+		}
+		if r.config(t).ExternalZones.Enabled {
+			t.Error("externalZones.enabled is on by default")
+		}
 		r.wantObject(t, "Secret", "kudurru-encryption-key")
 		r.wantObject(t, "Secret", "kudurru-admin")
 		svc := r.object(t, "Service", "kudurru-dns")
@@ -196,10 +210,13 @@ var chartCases = []chartCase{
 			t.Fatal("keepalived container missing")
 		}
 		caps := list(dig(k, "securityContext", "capabilities", "add"))
-		for _, c := range []string{"NET_ADMIN", "NET_RAW", "NET_BROADCAST"} {
+		for _, c := range []string{"NET_ADMIN", "NET_RAW", "NET_BROADCAST", "SETUID", "SETGID"} {
 			if !slices.Contains(caps, any(c)) {
 				t.Errorf("keepalived lacks %s", c)
 			}
+		}
+		if len(caps) != 5 || !slices.Equal(list(dig(k, "securityContext", "capabilities", "drop")), []any{"ALL"}) {
+			t.Error("keepalived capabilities must stay limited to networking and its unprivileged script identity")
 		}
 		if !slices.Contains(list(k["args"]), any("--vip=dns=10.0.0.53/24@eth0#53")) {
 			t.Errorf("keepalived args = %v", k["args"])
@@ -312,6 +329,87 @@ var chartCases = []chartCase{
 			t.Errorf("disabled API affinity must omit its configuration: %v", dig(svc, "spec"))
 		}
 	}},
+	{name: "agent-ingress", values: "agentIngress: {enabled: true, className: nginx, host: agent.example.com, annotations: {example.com/custom: kept}, tls: [{secretName: agent-tls, hosts: [agent.example.com]}]}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		// The dashboard's own Ingress stays off; the agent one routes its prefix.
+		r.wantNoObject(t, "Ingress", "kudurru")
+		ing := r.object(t, "Ingress", "kudurru-agent")
+		if dig(ing, "spec", "rules", 0, "host") != "agent.example.com" || dig(ing, "spec", "ingressClassName") != "nginx" || dig(ing, "spec", "tls", 0, "secretName") != "agent-tls" || dig(ing, "metadata", "annotations", "example.com/custom") != "kept" {
+			t.Errorf("agent Ingress = %v", ing)
+		}
+		if r.config(t).Listeners.Devices.Address != "0.0.0.0:8443" || strings.Contains(r.settingsFile(t), "devices") {
+			t.Errorf("the agent Ingress alone turns nothing on")
+		}
+	}},
+	{name: "agent-ingress-and-dashboard", values: "edge: {enabled: true, tlsSecretName: dns-tls, devices: allow}\nservice: {doh: {enabled: true}}\ningress: {enabled: true, className: internal, host: dns.example.com}\nagentIngress: {enabled: true, className: public, host: dns.example.com}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		r.wantObject(t, "Ingress", "kudurru")
+		r.wantObject(t, "Ingress", "kudurru-agent")
+		if args := r.edgeArgs(t); !slices.Contains(args, "--devices=allow") {
+			t.Errorf("edge args lack --devices=allow: %v", args)
+		}
+	}},
+	{name: "agent-ingressroute", values: "service: {api: {port: 8090}}\nagentIngress: {enabled: true, kind: IngressRoute, className: traefik, host: agent.example.com, traefik: {entryPoints: [websecure, dmz-websecure], tls: {secretName: agent-tls}}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		route := r.object(t, "IngressRoute", "kudurru-agent")
+		if route["apiVersion"] != "traefik.io/v1alpha1" || dig(route, "metadata", "annotations", "kubernetes.io/ingress.class") != "traefik" || len(list(dig(route, "spec", "entryPoints"))) != 2 || dig(route, "spec", "tls", "secretName") != "agent-tls" {
+			t.Errorf("agent IngressRoute = %v", route)
+		}
+		if dig(route, "spec", "routes", 0, "services", 0, "port") != 8090 {
+			t.Errorf("agent IngressRoute backend = %v", dig(route, "spec", "routes", 0))
+		}
+	}},
+	{name: "devices", values: "dns: {devices: {enabled: true, http3: true}}\nservice: {dns: {splitProtocols: true}}\nnetworkPolicy: {enabled: true}\nconfig: {settings: {devices: {defaultGroup: default/laptops, endpoints: [{id: home, dns: 'https://192.0.2.53:8443/dns-query', scope: lan}]}}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		if l := r.config(t).Listeners.Devices; l.Address != "0.0.0.0:8443" || !l.HTTP3 {
+			t.Errorf("devices listener = %+v", l)
+		}
+		s := r.settings(t)
+		if !s.Devices.Enabled || s.Devices.DefaultGroup != "default/laptops" || len(s.Devices.Endpoints) != 1 {
+			t.Errorf("devices settings = %+v", s.Devices)
+		}
+		for name, port := range map[string][2]string{"kudurru-dns-tcp": {"devices", "TCP"}, "kudurru-dns-udp": {"devices-http3", "UDP"}} {
+			r.wantServicePort(t, name, port[0], port[1], 8443)
+		}
+		r.wantNoObject(t, "Service", "kudurru-devices")
+		r.wantPortOpen(t, "kudurru", 8443, "TCP", "UDP")
+	}},
+	{name: "devices-off", values: "networkPolicy: {enabled: true}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		if strings.Contains(r.settingsFile(t), "devices") {
+			t.Errorf("settings name devices while dns.devices is off:\n%s", r.settingsFile(t))
+		}
+		if ports := r.openPorts(t, "kudurru"); slices.Contains(ports, "8443/TCP") {
+			t.Errorf("the NetworkPolicy opens the devices port while dns.devices is off: %v", ports)
+		}
+	}},
+	{name: "devices-edge", values: "dns: {devices: {enabled: true, port: 9443, service: {loadBalancerIP: 192.0.2.60, annotations: {metallb.io/address-pool: lan}}}}\nedge: {enabled: true}\nnetworkPolicy: {enabled: true}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		// The edge does not serve this listener: a Service of its own selects
+		// the kudurru pods.
+		for _, p := range list(dig(r.object(t, "Service", "kudurru-dns"), "spec", "ports")) {
+			if mapOf(p)["port"] == 9443 {
+				t.Errorf("the dns Service sends devices to the edge: %v", p)
+			}
+		}
+		svc := r.object(t, "Service", "kudurru-devices")
+		if dig(svc, "spec", "selector", "app.kubernetes.io/component") != "dns" || dig(svc, "spec", "loadBalancerIP") != "192.0.2.60" || dig(svc, "spec", "externalTrafficPolicy") != "Local" || dig(svc, "metadata", "annotations", "metallb.io/address-pool") != "lan" {
+			t.Errorf("devices Service = %v", svc)
+		}
+		r.wantServicePort(t, "kudurru-devices", "devices", "TCP", 9443)
+		r.wantPortOpen(t, "kudurru", 9443, "TCP")
+		if ports := r.openPorts(t, "kudurru-edge"); slices.Contains(ports, "9443/TCP") {
+			t.Errorf("the edge's NetworkPolicy opens the devices port: %v", ports)
+		}
+	}},
+	{name: "devices-sidecar", values: "dns: {devices: {enabled: true}}\nedge: {enabled: true, mode: sidecar, devices: off}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		r.wantServicePort(t, "kudurru-dns", "devices", "TCP", 8443)
+	}},
+	{name: "devices-standalone-low-port", values: "mode: standalone\nlisten: {port: 1053}\ndns: {devices: {enabled: true, port: 443}}", wantKind: "StatefulSet", check: func(t *testing.T, r *rendered) {
+		if dig(r.pod(t), "spec", "securityContext", "sysctls", 0, "name") != "net.ipv4.ip_unprivileged_port_start" {
+			t.Errorf("uid 65532 binding :443 needs the ip_unprivileged_port_start sysctl")
+		}
+	}},
+	{name: "edge-devices-only", values: "edge: {enabled: true, mode: daemonset, tlsSecretName: dns-tls, devices: only}\nservice: {doh3: {enabled: true}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		c := r.container(t, mapOf(dig(r.wantEdge(t, "DaemonSet"), "spec", "template")), "dnsdist")
+		if !slices.Contains(list(c["args"]), any("--devices=only")) {
+			t.Errorf("edge args lack --devices=only: %v", c["args"])
+		}
+	}},
 	{name: "monitoring", values: "serviceMonitor: {enabled: true}\npodMonitor: {enabled: true}\nprometheusRule: {enabled: true}\ngrafanaDashboard: {enabled: true}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
 		r.wantObject(t, "ServiceMonitor", "kudurru")
 		r.wantObject(t, "PodMonitor", "kudurru")
@@ -387,8 +485,13 @@ var chartCases = []chartCase{
 		}
 	}},
 	{name: "external-dns-webhook", values: "externalDNS: {webhook: {enabled: true}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
-		if !strings.Contains(r.nodeFile(t), "listen: :8888") {
-			t.Errorf("node file lacks externalDNS.webhook.listen")
+		if w := r.config(t).ExternalDNS.Webhook; !w.Enabled || w.Listen != ":8888" {
+			t.Errorf("webhook = %+v", w)
+		}
+	}},
+	{name: "external-dns-webhook-token", values: "externalDNS: {webhook: {enabled: true}}\nconfig: {node: {externalDNS: {webhook: {tokenFile: /run/secrets/external-dns/token}}}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		if w := r.config(t).ExternalDNS.Webhook; !w.Enabled || w.Listen != ":8888" || w.TokenFile != "/run/secrets/external-dns/token" {
+			t.Errorf("webhook = %+v", w)
 		}
 	}},
 	{name: "existing-secrets", values: "auth: {encryptionKeySecret: my-key, encryptionKeyPreviousSecret: my-old-key, bootstrapAdminSecret: my-admin, bootstrapToken: {enabled: true, existingSecret: my-token}}\nedge: {enabled: true, existingSecret: my-proxy}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
@@ -511,6 +614,55 @@ var chartCases = []chartCase{
 			t.Errorf("NetworkPolicy does not admit UDP 67")
 		}
 	}},
+	{name: "kubernetes-impersonate", values: "auth: {kubernetes: {mode: impersonate}, oidc: {providers: [{id: corp, issuer: 'https://login.example.com', clientID: kudurru, clientSecretRef: {name: kudurru-oidc, key: client-secret}, redirectURL: 'https://dns.example.com/api/v1/auth/oidc/corp/callback'}]}}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		// D386: the impersonate verb only when the mode is set, and the node
+		// file carries the mode next to the identity providers.
+		var found bool
+		for _, rule := range list(dig(r.object(t, "ClusterRole", "kudurru"), "rules")) {
+			m := mapOf(rule)
+			if slices.Contains(list(m["verbs"]), any("impersonate")) {
+				found = true
+				if fmt.Sprint(m["apiGroups"]) != "[]" || fmt.Sprint(m["resources"]) != "[users groups serviceaccounts]" || len(list(m["verbs"])) != 1 {
+					t.Errorf("impersonate rule %v", m)
+				}
+			}
+		}
+		if !found {
+			t.Error("auth.kubernetes.mode=impersonate rendered no impersonate rule")
+		}
+		if rules := fmt.Sprint(dig(r.object(t, "Role", "kudurru"), "rules")); strings.Contains(rules, "impersonate") {
+			t.Errorf("the namespaced Role grants impersonate: %s", rules)
+		}
+		cfg := r.config(t)
+		if cfg.Auth.Kubernetes.Mode != "impersonate" || len(cfg.Auth.IdentityProviders) != 1 {
+			t.Errorf("node config auth = %+v", cfg.Auth)
+		}
+	}},
+	{name: "kubernetes-external-zones", values: "externalZones: {enabled: true}", wantKind: "Deployment", check: func(t *testing.T, r *rendered) {
+		// D402: read-only access to the source kinds only when enabled, in
+		// the ClusterRole (sources live in any namespace), and the node file
+		// turns the adapter on.
+		want := map[string]string{"[networking.k8s.io]": "[ingresses]", "[gateway.networking.k8s.io]": "[gateways httproutes grpcroutes tlsroutes]"}
+		for _, rule := range list(dig(r.object(t, "ClusterRole", "kudurru"), "rules")) {
+			m := mapOf(rule)
+			groups := fmt.Sprint(m["apiGroups"])
+			if resources, ok := want[groups]; ok {
+				if fmt.Sprint(m["resources"]) != resources || fmt.Sprint(m["verbs"]) != "[get list watch]" {
+					t.Errorf("external zone source rule %v", m)
+				}
+				delete(want, groups)
+			}
+		}
+		if len(want) != 0 {
+			t.Errorf("externalZones.enabled rendered no rule for %v", want)
+		}
+		if rules := fmt.Sprint(dig(r.object(t, "Role", "kudurru"), "rules")); strings.Contains(rules, "ingresses") || strings.Contains(rules, "httproutes") {
+			t.Errorf("the namespaced Role reads external zone sources: %s", rules)
+		}
+		if !r.config(t).ExternalZones.Enabled {
+			t.Error("externalZones.enabled did not reach the node config")
+		}
+	}},
 	{name: "everything", values: "edge: {enabled: true, tlsSecretName: dns-tls}\nservice: {dot: {enabled: true}, doh: {enabled: true}}\nvip: {provider: metallb, address: 192.0.2.53}\ningress: {enabled: true, host: dns.example.com}\nserviceMonitor: {enabled: true}\nprometheusRule: {enabled: true}\ngrafanaDashboard: {enabled: true}\nnetworkPolicy: {enabled: true, apiFrom: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}}]}\npriorityClassName: system-cluster-critical\nexternalDNS: {webhook: {enabled: true}}\nauth: {bootstrapToken: {enabled: true}}", wantKind: "Deployment"},
 }
 
@@ -546,6 +698,20 @@ var failCases = []struct{ name, values, want string }{
 	{"traefik-without-entrypoints", "ingress: {enabled: true, kind: IngressRoute, host: dns.example.com, traefik: {entryPoints: []}}", "entryPoints"},
 	{"traefik-invalid-host-rule", "ingress: {enabled: true, kind: IngressRoute, host: 'dns.example.com` || Path(`/admin'}", "ingress.host"},
 	{"traefik-invalid-cookie", "ingress: {enabled: true, kind: IngressRoute, host: dns.example.com, traefik: {sticky: {cookie: {sameSite: invalid}}}}", "sameSite"},
+	{"values-of-an-older-chart", "agentIngress: null", "--reset-then-reuse-values"},
+	{"agent-ingress-without-host", "agentIngress: {enabled: true}", "agentIngress.host"},
+	{"bad-agent-ingress-kind", "agentIngress: {kind: Gateway}", "agentIngress.kind"},
+	{"agent-ingressroute-wrong-tls-shape", "agentIngress: {enabled: true, kind: IngressRoute, host: agent.example.com, tls: [{secretName: agent-tls}]}", "agentIngress.traefik.tls"},
+	{"agent-ingressroute-without-entrypoints", "agentIngress: {enabled: true, kind: IngressRoute, host: agent.example.com, traefik: {entryPoints: []}}", "agentIngress.traefik.entryPoints"},
+	{"agent-ingressroute-invalid-host-rule", "agentIngress: {enabled: true, kind: IngressRoute, host: 'agent.example.com`) || Host(`dns.example.com'}", "agentIngress.host"},
+	{"agent-ingress-on-the-dashboard-host", "ingress: {enabled: true, host: dns.example.com}\nagentIngress: {enabled: true, host: dns.example.com}", "publishes the whole dashboard"},
+	{"devices-port-of-the-api", "dns: {devices: {enabled: true, port: 8080}}", "already used by the API"},
+	{"devices-port-of-doh", "tls: {secretName: dns-tls}\ndns: {devices: {enabled: true, port: 443}}\nservice: {doh: {enabled: true}}", "already used by service.doh"},
+	{"devices-port-of-doh3", "tls: {secretName: dns-tls}\ndns: {devices: {enabled: true, port: 443, http3: true}}\nservice: {doh3: {enabled: true}}", "already used by service.doh3"},
+	{"bad-devices-port", "dns: {devices: {enabled: true, port: 70000}}", "dns.devices.port must be"},
+	{"bad-edge-devices", "edge: {enabled: true, devices: yes-please}", "edge.devices must be off, allow or only"},
+	{"edge-devices-sidecar", "edge: {enabled: true, mode: sidecar, tlsSecretName: dns-tls, devices: allow}\nservice: {doh: {enabled: true}}", "no PROXYv2 secret"},
+	{"edge-devices-without-doh", "edge: {enabled: true, devices: allow}", "service.doh or service.doh3"},
 	{"bad-api-affinity", "service: {api: {sessionAffinity: Cookie}}", "sessionAffinity"},
 	{"api-affinity-timeout-zero", "service: {api: {sessionAffinity: ClientIP, sessionAffinityConfig: {clientIP: {timeoutSeconds: 0}}}}", "timeoutSeconds"},
 	{"api-affinity-timeout-long", "service: {api: {sessionAffinity: ClientIP, sessionAffinityConfig: {clientIP: {timeoutSeconds: 86401}}}}", "timeoutSeconds"},
@@ -555,6 +721,13 @@ var failCases = []struct{ name, values, want string }{
 	{"dhcp-without-address", "dhcp: {enabled: true}", "dhcp.serverAddress"},
 	{"dhcp-standalone", "mode: standalone\ndhcp: {enabled: true, serverAddress: 192.0.2.67}", "config.node.dhcp"},
 	{"dhcp-cluster-traffic-policy", "dhcp: {enabled: true, serverAddress: 192.0.2.67, service: {externalTrafficPolicy: Cluster}}", "externalTrafficPolicy must be Local"},
+	{"bad-kubernetes-mode", "auth: {kubernetes: {mode: impersonation}}", "auth.kubernetes.mode must be sar or impersonate"},
+	{"impersonate-standalone", "mode: standalone\nauth: {kubernetes: {mode: impersonate}}", "needs mode kubernetes"},
+	{"impersonate-through-config-node", "config: {node: {auth: {kubernetes: {mode: impersonate}}}}", "set auth.kubernetes.mode, not config.node"},
+	{"external-zones-standalone", "mode: standalone\nexternalZones: {enabled: true}", "externalZones.enabled reads Kubernetes"},
+	{"external-zones-through-config-node", "config: {node: {externalZones: {enabled: true}}}", "set externalZones.enabled, not config.node"},
+	{"external-zones-through-config-settings", "config: {settings: {externalZones: {enabled: true}}}", "set externalZones.enabled, not config.settings"},
+	{"impersonate-through-config-settings", "config: {settings: {auth: {kubernetes: {mode: impersonate}}}}", "set auth.kubernetes.mode, not config.settings"},
 	{"dhcp-hostnetwork", "hostNetwork: {enabled: true}\ndhcp: {enabled: true, serverAddress: 192.0.2.67}", "hostNetwork"},
 }
 

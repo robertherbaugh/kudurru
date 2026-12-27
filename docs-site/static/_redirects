@@ -1,0 +1,29 @@
+# Old addresses of pages that were merged (Cloudflare Workers static assets).
+# hack/docs-lint.py checks that each target exists.
+/guide/admin/ /guide/ 301
+/guide/admin/01-overview/ /guide/concepts/ 301
+/guide/admin/02-install-and-sign-in/ /guide/first-steps/ 301
+/guide/admin/03-watch-the-network/ /guide/dashboard/activity/ 301
+/guide/admin/04-lists-and-domains/ /guide/dashboard/lists/ 301
+/guide/admin/05-groups-clients-policies/ /guide/dashboard/policies/ 301
+/guide/admin/06-access-requests/ /guide/dashboard/requests/ 301
+/guide/admin/07-zones-and-upstreams/ /guide/dashboard/zones/ 301
+/guide/admin/08-system/ /guide/dashboard/nodes/ 301
+/guide/admin/09-people-and-tokens/ /guide/dashboard/identity/ 301
+/guide/admin/10-command-line/ /guide/command-line/ 301
+/guide/admin/11-maintenance/ /guide/maintenance/ 301
+/guide/admin/12-troubleshooting/ /guide/troubleshooting/ 301
+/guide/admin/13-license/ /guide/dashboard/license/ 301
+/guide/style/ /guide/ 301
+/guide/filtering/ /guide/dashboard/lists/ 301
+/guide/filtering/add-list/ /guide/dashboard/lists/#add-a-list 301
+/guide/filtering/allow-site/ /guide/dashboard/domains/#fix-a-blocked-site 301
+/guide/local-dns/ /guide/local-dns/create-name/ 301
+/guide/dashboard/denylist/ /guide/dashboard/domains/#block-a-name 301
+/guide/dashboard/policy-details/ /guide/dashboard/policies/#check-a-policy 301
+/deploy/allowlist/ /guide/dashboard/domains/ 301
+/deploy/dhcp-host/ /deploy/dhcp/#network-and-privileges 301
+/deploy/dhcp-management/ /deploy/dhcp/#dashboard-and-api-ownership 301
+/deploy/dhcp-dns/ /deploy/dhcp-configuration/#automatic-lease-dns 301
+/deploy/dhcp-cutover/ /deploy/dhcp-leases/#first-cutover-and-acceptance 301
+/architecture/central-stopped-source-rollups/ /architecture/observability/#central-database 301

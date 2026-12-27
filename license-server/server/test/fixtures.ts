@@ -1,12 +1,13 @@
 // Test fixtures: a complete Config with test values (testConfig), the
 // golden signing key of golden/golden.json (public, test-only, kid
-// server-test-1, never trusted by a kudurru release), and rows to start
-// from: users with roles, customers with members, and signed-in sessions.
+// server-test-1, never trusted by a kudurru release), the portal's settings
+// (setSettings), and rows to start from: users with roles, customers with
+// members, and signed-in sessions.
 
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { CustomerKind } from '../../shared/api';
+import type { CustomerKind, UpdateSettingsBody } from '../../shared/api';
 import type { Role } from '../../shared/permissions';
 import { createSession, sessionCookieName } from '../auth/sessions';
 import type { Config } from '../config';
@@ -44,9 +45,8 @@ export type ConfigOverrides = { [K in keyof Config]?: Config[K] extends readonly
 /**
  * A complete Config for tests: http://localhost (plain kls_session cookies),
  * dev mode with the golden key as LICENSE_SIGNING_KEY, no SMTP, no admin
- * group mappings, admin@example.org as ADMIN_NOTIFY_EMAIL, the spec's
- * defaults elsewhere (personal keys wait for approval). Nested sections are
- * merged one level deep: testConfig({ personal: { autoApprove: true } }).
+ * group mappings, admin@example.org as ADMIN_NOTIFY_EMAIL, the server's
+ * defaults elsewhere (nested sections are merged one level deep).
  */
 export function testConfig(overrides: ConfigOverrides = {}): Config {
   const base: Config = {
@@ -99,7 +99,6 @@ export function testConfig(overrides: ConfigOverrides = {}): Config {
       adminNotify: ['admin@example.org'],
     },
     publicForm: { enabled: true, origins: ['https://kudurru.io'], limitPerIpPerHour: 5, limitPerEmailPerDay: 3 },
-    personal: { autoApprove: false, autoApproveMaxPerDay: 50 },
     issuing: { maxPerActorPerDay: 50 },
     build: { version: 'test', commit: 'test', builtAt: null },
   };
@@ -109,6 +108,16 @@ export function testConfig(overrides: ConfigOverrides = {}): Config {
     out[k] = v !== null && typeof v === 'object' && !Array.isArray(v) && cur !== null && typeof cur === 'object' ? { ...cur, ...v } : v;
   }
   return out as unknown as Config;
+}
+
+/**
+ * Sets the portal's settings in a test's database, where the server reads
+ * them for every request; a setting left out gets its default. A fresh
+ * database approves personal keys automatically, so a test that needs a
+ * request that waits says setSettings(db, { personalAutoApprove: false }).
+ */
+export async function setSettings(db: Queryable, s: UpdateSettingsBody): Promise<void> {
+  await db`update portal_settings set personal_auto_approve = ${s.personalAutoApprove ?? true}, personal_auto_approve_max_per_day = ${s.personalAutoApproveMaxPerDay ?? 50}`;
 }
 
 export interface TestUser {

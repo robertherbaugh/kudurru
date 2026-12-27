@@ -1,159 +1,127 @@
 # Block lists
 
-A BlockList is a named set of rules from one or more sources. Its body is
-downloaded **once, by the leader**, shared with every other node by digest,
-and **compiled on every node**. Only bodies travel; compiled matchers never
-leave the process that built them.
-
-Code: `internal/listfetcher` (the leader's fetcher, the disk cache, every
-node's resolver), `internal/blocking` (parsing, the compiled list, the
-snapshot) and `internal/blocking/matcher`.
-
-## The object
-
-```yaml
-apiVersion: kudurru.io/v1alpha1
-kind: BlockList
-metadata: { name: ads, namespace: dns }
-spec:
-  mode: block                 # block | allow
-  refreshInterval: 24h
-  response: zeroIP            # optional; beats the policy's blockMode
-  sources:                    # 1..256, each exactly one of:
-  - url: https://big.oisd.nl/ #   url | inline[] | configMapRef | entries[]
-    format: auto              #   auto | hosts | domains | adblock | regex
-  - inline: ["||tracker.example^", "@@||cdn.tracker.example^"]
-```
-
-A source's body is identified by a cache key: its URL, or
-`configmap://<ns>/<name>`. Inline and `entries` sources travel inside the
-object itself and are never fetched. Two lists that share a URL share one
-download.
-
-## From URL to answer
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant W as list URL
-    participant F as list fetcher (leader)
-    participant DC as disk cache lists/<sha256(key)>
-    participant S as store
-    participant R as list resolver (every node)
-    participant LD as leader :8082
-    participant Z as zonecache snapshot
-    F->>W: GET with If-None-Match / If-Modified-Since
-    alt 304 Not Modified
-        W-->>F: 304
-        F->>DC: touch (fetched time only)
-    else 200
-        W-->>F: body (≤ 64 MiB)
-        F->>DC: tee to a temp file while hashing, validate,<br/>atomic rename + .meta (etag, digest, rule counts)
-    end
-    F->>S: UpdateStatus: sources[].digest, entries, errors
-    S-->>R: watch: BlockList status changed
-    alt local cache has that digest
-        R->>R: use it
-    else
-        R->>LD: GET /internal/lists/{digest} (TLS + node token)
-        LD-->>R: body
-        R->>R: verify sha256 = digest, store in its own disk cache
-    end
-    R->>R: compile changed lists (skip if the fingerprint is unchanged)
-    R->>Z: SetLists(new compiled snapshot)
-    Z->>Z: rebuild the policy index, swap the snapshot
-    Note over Z: queries see the new lists, the local dnsdist packet cache is flushed
-```
-
-The leader schedules each source at `lastFetched + refreshInterval` (minus
-up to 5 % jitter, never under 1 minute) or at once on
-`POST /api/v1/blocklists/{ns}/{name}/refresh`. Downloads run four at a time
-with up to three attempts; a failing source cools down from 1 minute up to
-1 hour and keeps its last good body. Only `http` and `https` URLs are
-fetched, and loopback, link-local and metadata addresses are refused unless
-`blocking.allowLocalListURLs` is set.
-
-### When the leader is out of reach
-
-```mermaid
-flowchart TD
-    W(["status says: source X has digest D"]) --> HAVE{"local cache has D?"}
-    HAVE -- "yes" --> USE["compile from the cache"]
-    HAVE -- "no" --> SELF{"am I the leader?"}
-    SELF -- "yes" --> WAIT["wait: my fetcher fills the cache"]
-    SELF -- "no" --> PULL{"pull D from the leader"}
-    PULL -- "ok, hash verified" --> USE
-    PULL -- "failed" --> OLD{"an older body cached?"}
-    OLD -- "yes" --> OLDU["keep serving the older body"]
-    OLD -- "no" --> SKIP["compile the list without X<br/>(source counted as waiting)"]
-    OLDU --> TEN{"leader unreachable or X pending<br/>for ≥ 10 minutes?"}
-    SKIP --> TEN
-    TEN -- "yes" --> DL["download X directly from its URL"]
-```
-
-The first resolver pass after a restart reads only the disk cache, so a node
-comes back with its lists before it can reach anybody. Readiness follows
-`blocking.initStrategy`: `fast` is ready at once, `blocking` waits until no
-source is waiting (unless `blocking.allowDegraded`), and `failOnError` exits
-the process when the first load fails.
-
-## Inside a compiled list
+A block list is a named set of rules from one or more sources. This page shows
+how the rules get from a web address to each node, and what happens when a
+download fails.
 
 ```mermaid
 flowchart LR
-    N(["name, lower-cased,<br/>no trailing dot"]) --> E{"exact set<br/>sorted buckets by length,<br/>bit filter, binary search"}
-    E -- "miss" --> S{"suffix set<br/>||x^, *.x, hosts with subdomains;<br/>walk labels broadest first"}
-    S -- "miss" --> RX{"regex set<br/>RE2, indexed by a 4-byte<br/>piece of each literal"}
-    RX -- "miss" --> M["no match"]
-    E -- "hit" --> HIT["match + rule text"]
-    S -- "hit" --> HIT
-    RX -- "hit" --> HIT
+    W[Web address] -->|download| L[Leader node]
+    L -->|same content| N[Each other node]
+    L --> CL[Compile]
+    N --> CN[Compile]
+    CL --> Q[Answer queries]
+    CN --> Q
 ```
 
-Each list has two chains of these matchers: the **primary** chain (deny rules
-in a block list, allow rules in an allow list) and the **exception** chain
-(`@@` rules of a block list). A fourth set holds bare IP entries, used only
-when the answer is checked. Each entry keeps a one-byte syntax tag, so the
-query log can show the rule as written without storing the lines.
+## Sources
 
-Lookups allocate nothing. The spike measured p99 1.18 µs for a hit and
-0.71 µs for a miss over a 1 M-entry suffix set, and about 90 MB steady RSS
-for 3 M entries ([spike](../../dev-docs/spikes/blocking.md)); `make bench` guards it.
+A list has 1 to 256 sources. Each source has one of these types:
 
-| Syntax | Compiles to |
+| Source | Content |
 |---|---|
-| `example.com`, hosts line `0.0.0.0 example.com` | exact (suffix when `subdomains: true`) |
-| `\|\|example.com^`, `\|\|example.com`, `*.example.com` | suffix (`*.x` also matches `x`) |
-| `@@\|\|example.com^` | exception chain (per list) |
-| `/regex/` | regex (at most 1000 per list) |
-| `$important`, `$badfilter`, other modifiers, mid-pattern wildcards | counted as unsupported, ignored |
+| URL | A file that kudurru downloads |
+| Inline text or entries | Rules that you type. They are part of the list. |
+| ConfigMap | Rules in a Kubernetes ConfigMap |
+| RPZ | A DNS zone with policy rules, from a DNS server |
 
-## Compile and swap
+A list is a block list or an allow list. The mode of the list decides, not the
+policy that uses it.
 
-```mermaid
-flowchart TD
-    P(["resolver pass"]) --> FP{"fingerprint of every list name,<br/>mode, source digest, exclude and<br/>the catalogue unchanged?"}
-    FP -- "yes" --> NOOP["nothing to do"]
-    FP -- "no" --> LOOP["for each list"]
-    LOOP --> LFP{"this list's fingerprint<br/>(CRC-32 of the normalised<br/>rule lines) unchanged?"}
-    LFP -- "yes" --> REUSE["reuse the compiled list"]
-    LFP -- "no" --> COMP["compile"]
-    COMP --> OK{"compiled?"}
-    OK -- "no" --> KEEP["keep the old compiled list"]
-    OK -- "yes" --> NEW["use the new one"]
-    REUSE --> SNAP
-    KEEP --> SNAP
-    NEW --> SNAP["new immutable snapshot<br/>(generation + 1)"]
-    SNAP --> SET["zonecache SetLists → rebuild → atomic swap"]
-```
+A new installation has the list `starter` with approximately 2,850 names. It is
+part of the program, so blocking operates without an internet connection.
 
-A comment-only change to a list does not recompile it. Lists of 1 MiB or more
-trigger a garbage collection between compiles, so a refresh of several big
-lists does not hold them all in memory at once.
+## Download and distribution
 
-## The starter list
+Only the leader downloads a list. The other nodes copy the content from the
+leader and check that it is identical. Thus all nodes use the same rules, and
+the list provider receives one download.
 
-On the first start the bootstrap seeds `BlockList starter` (one inline
-source made from the StevenBlack hosts file, embedded in the binary) and
-`Policy default` that uses it. Blocking therefore works offline from the
-first query, and its hits show as `blocked_exact`.
+- The leader refreshes a list each 24 hours, unless you set a different
+  interval. The minimum is 1 minute.
+- It asks the provider only for changes. If the file is the same, there is no
+  new download.
+- The maximum size of one file is 64 MiB.
+- kudurru refuses addresses on the node itself and link-local addresses. This
+  prevents the use of a list to read internal services.
+
+Each node keeps a copy on disk and compiles it. It then replaces the old rules
+in one step. A query uses the old rules or the new rules, never a mix.
+
+## When a download fails
+
+A failed download does not remove rules. kudurru keeps the last good content.
+
+| Situation | Result |
+|---|---|
+| The provider does not answer | The leader tries again after 1 minute. The interval increases to 1 hour. |
+| The first download of a source fails | The list operates without this source and shows an error. |
+| A node cannot get the content from the leader for 10 minutes | The node downloads the source itself. |
+| A node restarts | It uses the copies on its disk immediately. |
+
+A node with the SQLite store changes its configuration only when it has all
+published lists. Until then, it keeps the full previous configuration.
+
+By default, a node reports ready while lists load. Set
+`blocking.allowDegraded: false` if a node must wait for all lists that a policy
+uses.
+
+## Rules
+
+kudurru reads hosts files, lists of names, AdGuard filters and regular
+expressions. It finds the format automatically.
+
+| Rule | Effect |
+|---|---|
+| `example.com` or `0.0.0.0 example.com` | Blocks this name only |
+| `\|\|example.com^` or `*.example.com` | Blocks the name and all names below it |
+| `@@\|\|example.com^` | An exception in this list |
+| `/regex/` | Blocks each name that the expression matches |
+
+A list can have 1,000 regular expressions. kudurru ignores the others. It also
+applies the common DNS modifiers of AdGuard, for example `$important`,
+`$client`, `$dnstype` and `$dnsrewrite`. A rule with `$important` is stronger
+than a usual exception in the same list. It is not stronger than an allow list.
+
+The list page shows the number of rules, and the number of rules that are
+incorrect or not supported.
+
+A list can contain IP addresses. kudurru compares them with the addresses in an
+answer.
+
+## RPZ feeds
+
+An RPZ feed is different. Each node transfers the feed directly from your DNS
+server, as a secondary server does. There is no copy from the leader. The feed
+sets its own refresh and expiry times.
+
+A feed is a security control. If a feed is not available, kudurru does not
+continue without it. Clients of a policy that uses the feed receive SERVFAIL.
+This does not apply to your own zones, or to names on an allow list.
+
+| State of the feed | Meaning |
+|---|---|
+| `pending` | The first transfer is not complete. |
+| `serving` | The feed is in use. |
+| `expired` | The copy is older than the feed permits. |
+| `unavailable` | The node has no usable copy. The error gives the reason. |
+
+Each node has its own state. The metric `kudurru_rpz_feed_available` and the
+list page show it. [RPZ feeds](../deploy/rpz.md) tells you how to add one.
+
+## What you can monitor
+
+| Metric | Meaning |
+|---|---|
+| `kudurru_blocklist_entries` | The number of rules in use, for each list |
+| `kudurru_blocklist_stale` | 1 when the node uses an older copy of the list |
+| `kudurru_blocklist_pending_sources` | Sources that the node waits for |
+| `kudurru_blocklist_update_failures_total` | Failed downloads |
+
+## Do it
+
+- [Add and change block lists](../guide/dashboard/lists.md)
+- [Permit only HTTPS downloads](../deploy/download-policy.md)
+- [How a policy uses its lists](policies-and-blocking.md)
+
+Engineering detail: [Block lists](../../dev-docs/architecture/block-lists.md).

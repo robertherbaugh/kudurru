@@ -14,7 +14,7 @@ permissions:
   actions: read          # hack/candidate-published.sh reads the candidate's run
 jobs:
   promotion:
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - name: Source branch
         env:

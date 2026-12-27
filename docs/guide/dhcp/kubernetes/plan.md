@@ -33,7 +33,7 @@ The DHCP Service exposes UDP 67. It does not automatically expose DNS on port 53
 Use your DNS Service address for clients, even when the DHCP address is different.
 
 CAUTION: Existing leases stay valid after you stop the old server.
-Use a nonoverlapping pool, import the final leases, or wait for them to expire.
+Use a pool without the old addresses, import the final leases, or wait for them to expire.
 Do not rely on conflict probes to replace lease migration.
 
 ## Check the result

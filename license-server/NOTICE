@@ -26,10 +26,10 @@ license texts are in /app/third-party-licenses.txt, which
 license-server/scripts/licenses.ts writes at build time and which fails the
 build on a copyleft license.
 
-2. The Bun runtime (/usr/local/bin/bun, from oven/bun:1.4.3-distroless)
+2. The Bun runtime (/usr/local/bin/bun, from oven/bun:1.4.5-distroless)
 -----------------------------------------------------------------------
 
-Bun 1.4.3 (https://bun.sh), Copyright Oven and the Bun contributors, MIT
+Bun 1.4.5 (https://bun.sh), Copyright Oven and the Bun contributors, MIT
 License. The bun executable statically links further libraries under their
 own licenses, listed at https://bun.sh/docs/project/licensing; among them
 JavaScriptCore and other parts of WebKit under the GNU Lesser General Public
@@ -38,7 +38,7 @@ of WebKit, is published at https://github.com/oven-sh/WebKit and
 https://github.com/oven-sh/bun; it is distributed here unmodified, as Oven
 builds it.
 
-3. The base image (gcr.io/distroless/base-nossl-debian13, via oven/bun)
+3. The base image (gcr.io/distroless/base-nossl-debian13:nonroot)
 -----------------------------------------------------------------------
 
 Debian 13 packages: libc6 (the GNU C Library, LGPL-2.1-or-later), base-files,
