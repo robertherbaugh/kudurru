@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"github.com/robertherbaugh/kudurru/api/v1alpha1"
+	"github.com/robertherbaugh/kudurru/internal/license"
 	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/kube"
 )
@@ -408,9 +411,118 @@ func TestCRDActualWatchOwnershipAndRefusals(t *testing.T) {
 			t.Fatal("deleted source retained records")
 		}
 	})
+	// runLicensed runs a new controller whose license starts missing; only the
+	// answer of Admit changes.
+	type licensedRun struct {
+		checks   atomic.Int32
+		licensed atomic.Bool
+		logs     crdLog
+	}
+	runLicensed := func(t *testing.T) *licensedRun {
+		t.Helper()
+		run := &licensedRun{}
+		c, err := NewCRDController(st.RESTConfig(), CRDOptions{Store: st, Validator: v, Namespace: "apps", Logger: slog.New(slog.NewTextHandler(&run.logs, nil)), Admit: func(ctx context.Context) error {
+			run.checks.Add(1)
+			if !run.licensed.Load() {
+				return fmt.Errorf("%w: test", license.ErrFeature)
+			}
+			return ctx.Err()
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.licenseRetry != crdRelist {
+			t.Fatal("license checks do not wait for the relist interval", c.licenseRetry)
+		}
+		c.licenseRetry = 20 * time.Millisecond
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- c.Run(ctx) }()
+		t.Cleanup(func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		})
+		return run
+	}
+	await := func(t *testing.T, run *licensedRun, what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("timed out:", what, run.logs.String())
+			}
+		}
+	}
+	const inactive, active, refused = "inactive until a valid license key", "active again", "reconciliation refused"
+	t.Run("license-loaded-later", func(t *testing.T) {
+		created := initial.DeepCopy()
+		created.SetUID("")
+		created.SetResourceVersion("")
+		created.SetCreationTimestamp(metav1.Time{})
+		created.SetManagedFields(nil)
+		if _, err := resource.Create(t.Context(), created, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		run := runLicensed(t)
+		await(t, run, "repeated license checks", func() bool { return run.checks.Load() >= 5 })
+		if len(rows()) != 0 {
+			t.Fatal("unlicensed source wrote records")
+		}
+		if got := run.logs.String(); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, inactive) {
+			t.Fatal("the refusal was not logged exactly once:", got)
+		}
+		run.licensed.Store(true)
+		await(t, run, "records after the license", func() bool { return len(rows()) == 1 })
+		await(t, run, "the resumed message", func() bool { return strings.Contains(run.logs.String(), active) })
+		if got := run.logs.String(); strings.Count(got, "level=WARN") != 1 || strings.Count(got, "level=INFO") != 1 {
+			t.Fatal("unexpected log lines:", got)
+		}
+	})
+	t.Run("license-state-with-a-conflict", func(t *testing.T) {
+		// A foreign owner of the derived record refuses every licensed pass.
+		// The license messages must still follow the license.
+		rs := rows()[0]
+		store.SetManagedBy(rs, "api")
+		if err := admin.Update(t.Context(), rs); err != nil {
+			t.Fatal(err)
+		}
+		run := runLicensed(t)
+		await(t, run, "the first lapse", func() bool { return strings.Contains(run.logs.String(), inactive) })
+		run.licensed.Store(true)
+		await(t, run, "the conflict", func() bool { return strings.Contains(run.logs.String(), refused) })
+		if got := run.logs.String(); strings.Count(got, active) != 1 {
+			t.Fatal("a conflict hid the loaded license:", got)
+		}
+		run.licensed.Store(false)
+		await(t, run, "the second lapse", func() bool { return strings.Count(run.logs.String(), inactive) == 2 })
+		seen := run.checks.Load()
+		await(t, run, "repeated license checks", func() bool { return run.checks.Load() >= seen+5 })
+		if got := run.logs.String(); strings.Count(got, inactive) != 2 || strings.Count(got, active) != 1 {
+			t.Fatal("a change of the license state was not logged exactly once:", got)
+		}
+	})
 	if sourceWrites.Load() != 0 {
 		t.Fatal("controller mutated source")
 	}
+}
+
+// crdLog is a log buffer that Run writes while the test reads.
+type crdLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *crdLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *crdLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }
 
 type crdInterceptStore struct {

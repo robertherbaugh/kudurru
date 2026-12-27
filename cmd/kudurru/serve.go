@@ -1528,7 +1528,9 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 			return errors.New("externalDNS.crd.enabled requires the Kubernetes store")
 		}
 		if err := lic.Require(license.FeatureIntegrations); err != nil {
-			return err
+			// An optional add-on never stops DNS (D449). The controller still
+			// runs: Admit refuses each pass until a valid key is loaded.
+			logger.Warn("externalDNS.crd.enabled is set but the DNSEndpoint source is inactive", "error", err)
 		}
 		endpointCRDs, err = externaldns.NewCRDController(kubeStore.RESTConfig(), externaldns.CRDOptions{
 			Store: st, Validator: v, Namespace: cfg.ExternalDNS.CRD.Namespace, ZoneSelector: cfg.ExternalDNS.CRD.ZoneSelector, Logger: logger,
