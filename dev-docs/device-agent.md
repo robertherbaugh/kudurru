@@ -2427,12 +2427,12 @@ virtual machines of GitHub (16.2):
 |---|---|
 | `TestWindows`, Windows Server 2025 x64 | Installation, the rights of a normal user, enrollment, the rule, its volatile key, the filters beside a block of port 53, rules of others in the place of the group policy, also one for all names, `restore` while the service does not run, a rule that somebody takes away, a pause, a kill, a crash loop, the port taken by another program, a closed and strict group, the removal code, and DNS settings as before |
 | `TestWindowsInstaller`, the same machine | The MSI: installation, a repair with a foreign link, an upgrade, an upgrade that fails, removal with and without a code, what a normal user can do, and no link or code in a log |
-| `TestMac`, macOS 15 on Apple silicon | The preview: installation, rights, enrollment, settings that somebody changes, a kill, a crash loop, strict mode refused, the removal code, and DNS settings as before. Not run on that machine yet: the part about the application, its rights, its start at a login and its removal |
+| `TestMac`, macOS 15 on Apple silicon | The preview: installation, the application with its link, its icon that launchd starts, its rights and its removal, rights, enrollment, settings that somebody changes, a kill, a crash loop, strict mode refused, the removal code, and DNS settings as before |
+| `TestDesktop` of the tray program, both machines | The window with the controls of the system and a stand-in for the service: its texts, a pause with the code, a check, closing and opening it again, and on macOS the icon that a policy hides |
 
-The window was drawn and used on Linux only: the Windows program under Wine and the
-macOS code on GNUstep, in each state, with a stand-in for the service. That shows
-layout, texts and buttons, not the look or the rules of the real systems. Every
-message to AppKit was compared with the declarations of Apple.
+Nobody has looked at the window there. Its look was checked on Linux only, in each
+state: the Windows program under Wine and the macOS code on GNUstep. Every message
+to AppKit was compared with the declarations of Apple.
 
 **Never run:**
 
