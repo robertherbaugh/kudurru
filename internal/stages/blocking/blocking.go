@@ -305,7 +305,9 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 		}
 		req.ExclusionsTruncated = truncated
 	}
-	if req.Msg.RecursionDesired && s.opts.RPZ != nil {
+	// RPZ applies with RD=0 too: a server may skip it for such queries only when it
+	// does not recurse for them, and kudurru does.
+	if s.opts.RPZ != nil {
 		selected, err := s.pinRPZ(req)
 		if err != nil {
 			return nil, err

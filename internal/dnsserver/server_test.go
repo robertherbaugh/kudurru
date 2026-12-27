@@ -10,6 +10,7 @@ import (
 	"github.com/miekg/dns"
 
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
+	"github.com/robertherbaugh/kudurru/internal/stages/control"
 	"github.com/robertherbaugh/kudurru/internal/stages/ingress"
 	"github.com/robertherbaugh/kudurru/internal/stages/upstream"
 )
@@ -61,7 +62,7 @@ func TestEndToEndForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain := pipeline.MustNew(&ingress.Stage{NodeID: "test-node", Version: "test"}, fwd)
+	chain := pipeline.MustNew(&ingress.Stage{NodeID: "test-node"}, fwd)
 	s := startServer(t, chain)
 
 	for _, netw := range []string{"udp", "tcp"} {
@@ -82,8 +83,8 @@ func TestEndToEndForward(t *testing.T) {
 }
 
 func TestHealthAndChaosAnsweredLocally(t *testing.T) {
-	// No upstream at all: the ingress stage must answer by itself.
-	chain := pipeline.MustNew(&ingress.Stage{NodeID: "node-a", Version: "1.2.3"})
+	// No upstream at all: the ingress and control stages must answer by themselves.
+	chain := pipeline.MustNew(&ingress.Stage{NodeID: "node-a"}, control.New(control.Options{Identity: &control.Identity{NodeID: "node-a", Version: "1.2.3"}}))
 	s := startServer(t, chain)
 	c := &dns.Client{Net: "udp", Timeout: 2 * time.Second}
 

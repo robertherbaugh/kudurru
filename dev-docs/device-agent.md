@@ -1140,7 +1140,8 @@ address.
 `control.allowedNetworks` therefore means "networks that may ask without a
 device credential". Blocked query types, ingress checks and the rules for
 malformed queries still apply to devices. Ingress must verify a device before
-it answers `version.bind`, a health name or ANY.
+it answers a health name or ANY. The control stage answers `version.bind` after
+its rules (D453).
 
 Limits: a token bucket per device, `devices.rateLimit.qps` (100) with
 `devices.rateLimit.burst` (1000), charged once per request; and 30 failed

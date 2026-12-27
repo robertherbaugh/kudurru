@@ -27,6 +27,7 @@ import (
 
 	"github.com/robertherbaugh/kudurru/internal/dnsserver"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
+	"github.com/robertherbaugh/kudurru/internal/stages/control"
 	"github.com/robertherbaugh/kudurru/internal/stages/ingress"
 )
 
@@ -147,7 +148,7 @@ func selfSigned(f *testing.F, dir string) (certFile, keyFile string) {
 func FuzzDoHRequest(f *testing.F) {
 	dir := f.TempDir()
 	certFile, keyFile := selfSigned(f, dir)
-	chain, err := pipeline.New(&ingress.Stage{NodeID: "fuzz", Hostname: "fuzz", Version: "fuzz"}, answerStage{})
+	chain, err := pipeline.New(&ingress.Stage{NodeID: "fuzz"}, control.New(control.Options{Identity: &control.Identity{NodeID: "fuzz", Hostname: "fuzz", Version: "fuzz"}}), answerStage{})
 	if err != nil {
 		f.Fatal(err)
 	}

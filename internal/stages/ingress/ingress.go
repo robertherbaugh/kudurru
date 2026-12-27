@@ -1,6 +1,6 @@
 // Package ingress is the first pipeline stage: the per-prefix QPM rate
 // limiter (ratelimit.go), message sanity checks and the locally answered
-// CHAOS and health names (dev-docs/design-record.md §7.1 step 2).
+// health names (dev-docs/design-record.md §7.1 step 2).
 package ingress
 
 import (
@@ -22,9 +22,7 @@ const HealthName = "health.kudurru.internal."
 
 // Stage implements pipeline.Stage.
 type Stage struct {
-	NodeID   string
-	Hostname string
-	Version  string
+	NodeID string
 	// Epoch is reported in the health TXT; the serial epoch of the zonecache
 	// once that exists.
 	Epoch func() uint64
@@ -38,7 +36,7 @@ type Stage struct {
 	// Device reports whether the credential of a request with Client.Device is
 	// valid (identify.Stage.DeviceVerified). For false the stage answers none of its
 	// built-in names itself and passes the request on, so that the control stage
-	// refuses it and a scanner with an invented credential learns no server version;
+	// refuses it and a scanner with an invented credential learns no node name;
 	// for true the health text gets the word deviceproto.HealthDevice
 	// (dev-docs/device-agent.md 5.7 and 6.3). nil counts every credential as not
 	// valid.
@@ -152,17 +150,12 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 		return s.txt(req, q, fmt.Sprintf("%s %d", s.NodeID, epoch)), nil
 	}
 	// Protocol operations must reach authoritative's dedicated handlers.
-	// Their SOA zone section is not a CHAOS/health/ANY query.
+	// Their SOA zone section is not a health/ANY query.
 	if m.Opcode != dns.OpcodeQuery {
 		return next(req)
 	}
 	if q.Qtype == dns.TypeANY {
 		return pipeline.Reply(req, dns.RcodeRefused, pipeline.StatusRefusedACL), nil
-	}
-	if q.Qclass == dns.ClassCHAOS && q.Qtype == dns.TypeTXT {
-		if txt, ok := s.chaos(q.Name); ok {
-			return s.txt(req, q, txt), nil
-		}
 	}
 	if q.Qclass == dns.ClassINET && strings.EqualFold(q.Name, HealthName) && s.Lameduck != nil && s.Lameduck() {
 		return pipeline.Reply(req, dns.RcodeServerFailure, pipeline.StatusSpecialDomain), nil
@@ -180,19 +173,6 @@ func (s *Stage) Serve(req *pipeline.Request, next pipeline.Next) (*pipeline.Resp
 		return s.txt(req, q, text), nil
 	}
 	return next(req)
-}
-
-func (s *Stage) chaos(name string) (string, bool) {
-	switch strings.ToLower(name) {
-	case "id.server.", "hostname.bind.":
-		if s.Hostname != "" {
-			return s.Hostname, true
-		}
-		return s.NodeID, true
-	case "version.server.", "version.bind.":
-		return "kudurru " + s.Version, true
-	}
-	return "", false
 }
 
 func (s *Stage) txt(req *pipeline.Request, q dns.Question, value string) *pipeline.Response {

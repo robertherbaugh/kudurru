@@ -88,7 +88,7 @@ func run() error {
 		logger.Info("generated self-signed certificate", "cert", *certFile, "key", *keyFile)
 	}
 
-	stages := []pipeline.Stage{&ingress.Stage{NodeID: "spike", Version: "spike"}}
+	stages := []pipeline.Stage{&ingress.Stage{NodeID: "spike"}}
 	if *up != "" {
 		fwd, err := upstream.New("default", []string{*up}, 2*time.Second)
 		if err != nil {

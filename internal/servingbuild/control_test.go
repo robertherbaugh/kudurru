@@ -23,6 +23,9 @@ import (
 
 func writeControl(t *testing.T, f *fixture, c config.Control) {
 	t.Helper()
+	if c.NonRecursiveQueries == "" {
+		c.NonRecursiveQueries = config.NonRecursiveResolve
+	}
 	data, err := json.Marshal(c)
 	if err != nil {
 		t.Fatal("control fixture encoding failed")

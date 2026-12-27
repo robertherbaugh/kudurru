@@ -15,6 +15,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/recursor"
 	"github.com/robertherbaugh/kudurru/internal/serving"
 	"github.com/robertherbaugh/kudurru/internal/servingdns"
+	"github.com/robertherbaugh/kudurru/internal/stages/control"
 	"github.com/robertherbaugh/kudurru/internal/stages/ingress"
 	upstreamstage "github.com/robertherbaugh/kudurru/internal/stages/upstream"
 	"github.com/robertherbaugh/kudurru/internal/store/sqlite"
@@ -92,7 +93,7 @@ func TestRootAnchorRetainedDNSDoesNotGrantDataOrCacheMutation(t *testing.T) {
 			t.Fatal("skipped mutation did not consume its attempt")
 		}
 	}
-	// Exercise actual ingress replies from the original complete lease. These
+	// Exercise actual ingress and control replies from the original complete lease. These
 	// carry node identity, never canonical authoritative or local zone data.
 	for _, name := range []string{ingress.HealthName, "id.server."} {
 		t.Run(name, func(t *testing.T) {
@@ -106,9 +107,13 @@ func TestRootAnchorRetainedDNSDoesNotGrantDataOrCacheMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response, err := (&ingress.Stage{NodeID: "original-node"}).Serve(request, func(*pipeline.Request) (*pipeline.Response, error) {
-				t.Fatal("node identity reached a data-answering stage")
-				return nil, nil
+			identity := control.New(control.Options{Identity: &control.Identity{NodeID: "original-node"}})
+			identity.Capture = func(*pipeline.Request) (*control.View, error) { return control.NewView(control.Options{}) }
+			response, err := (&ingress.Stage{NodeID: "original-node"}).Serve(request, func(r *pipeline.Request) (*pipeline.Response, error) {
+				return identity.Serve(r, func(*pipeline.Request) (*pipeline.Response, error) {
+					t.Fatal("node identity reached a data-answering stage")
+					return nil, nil
+				})
 			})
 			if err != nil || len(response.Msg.Answer) != 1 || response.Msg.Answer[0].Header().Rrtype != dns.TypeTXT {
 				t.Fatal("ingress identity reply failed", err)

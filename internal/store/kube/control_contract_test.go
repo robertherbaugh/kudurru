@@ -14,7 +14,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/store"
 )
 
-// Installed schemas must preserve both lists before the settings subscriber
+// Installed schemas must preserve every control setting before the settings subscriber
 // can compile a complete control view. Test the actual apiserver, not just the
 // embedded validator used by SQLite.
 func TestControlActualCRD(t *testing.T) {
@@ -24,6 +24,7 @@ func TestControlActualCRD(t *testing.T) {
 	want := config.Control{
 		AllowedNetworks: []string{"192.0.2.0/24", "2001:db8::/32"},
 		BlockedQTypes:   []string{"ANY", "TYPE65280"},
+		AnswerIdentity:  true, NonRecursiveQueries: config.NonRecursiveRefuse,
 	}
 	raw, err := json.Marshal(want)
 	if err != nil {
@@ -51,6 +52,8 @@ func TestControlActualCRD(t *testing.T) {
 		`{"allowedNetworks":[true],"blockedQTypes":["A"]}`,
 		`{"allowedNetworks":["192.0.2.0/24"],"blockedQTypes":[1]}`,
 		`{"allowedNetworks":"192.0.2.0/24","blockedQTypes":["A"]}`,
+		`{"answerIdentity":"no"}`,
+		`{"nonRecursiveQueries":"drop"}`,
 	} {
 		invalid := saved.DeepCopy()
 		invalid.Spec.Settings["control"] = apiextensionsv1.JSON{Raw: []byte(invalidRaw)}

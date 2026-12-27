@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/robertherbaugh/kudurru/internal/auth"
 	"github.com/robertherbaugh/kudurru/internal/rbac"
 )
 
@@ -151,15 +152,20 @@ func (s *Server) registerMeta() {
 	}
 	s.registerDocs()
 	register(s, operation(http.MethodGet, "/version", "getVersion", "Build information of this node", "meta"),
-		perm{public: true}, func(_ context.Context, _ *struct{}) (*versionOutput, error) {
+		perm{public: true}, func(ctx context.Context, _ *struct{}) (*versionOutput, error) {
 			out := &versionOutput{}
 			out.Body.Version = s.opts.Version.Version
+			out.Body.API = APIVersion
+			// The build and the node name help an attacker and need a login
+			// (D453); the CLI reads only the version before it has a token.
+			if _, ok := auth.PrincipalFrom(ctx); !ok {
+				return out, nil
+			}
 			out.Body.Commit = s.opts.Version.Commit
 			out.Body.Date = s.opts.Version.Date
 			out.Body.Go = s.opts.Version.GoVersion
 			out.Body.Platform = s.opts.Version.Platform
 			out.Body.Node = s.opts.NodeName
-			out.Body.API = APIVersion
 			return out, nil
 		})
 }
@@ -167,11 +173,11 @@ func (s *Server) registerMeta() {
 type versionOutput struct {
 	Body struct {
 		Version  string `json:"version"`
-		Commit   string `json:"commit"`
-		Date     string `json:"date"`
-		Go       string `json:"go"`
-		Platform string `json:"platform"`
-		Node     string `json:"node"`
+		Commit   string `json:"commit,omitempty" doc:"Only with a login."`
+		Date     string `json:"date,omitempty" doc:"Only with a login."`
+		Go       string `json:"go,omitempty" doc:"Only with a login."`
+		Platform string `json:"platform,omitempty" doc:"Only with a login."`
+		Node     string `json:"node,omitempty" doc:"Name of this node. Only with a login."`
 		API      string `json:"api" doc:"API version (the /api/v1 contract)."`
 		Took
 	}

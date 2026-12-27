@@ -49,6 +49,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/dhcpsetup"
 	"github.com/robertherbaugh/kudurru/internal/domainlist"
 	"github.com/robertherbaugh/kudurru/internal/health"
+	"github.com/robertherbaugh/kudurru/internal/importers"
 	"github.com/robertherbaugh/kudurru/internal/objects"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
 	"github.com/robertherbaugh/kudurru/internal/policy"
@@ -537,6 +538,9 @@ type Server struct {
 	domainOnce sync.Once
 	domainSvc  *domainlist.Service
 	imports    migrationWorkers
+	// previewSource is importers.PreviewFromNode; tests replace it to read a
+	// source on loopback.
+	previewSource func(context.Context, importers.MigrationRequest) (*importers.Plan, error)
 }
 
 // New builds the server and registers every route.
@@ -590,16 +594,17 @@ func New(opts Options) (*Server, error) {
 	installHumaErrors()
 
 	s := &Server{
-		opts:      opts,
-		log:       opts.Logger.With("component", "api"),
-		mux:       http.NewServeMux(),
-		perms:     perms,
-		metrics:   newMetrics(opts.Registerer),
-		trusted:   trusted,
-		prefix:    strings.TrimSuffix(opts.Config.Listeners.API.PathPrefix, "/"),
-		cfg:       opts.Config,
-		streams:   make(chan struct{}, max(maxQueryStreams, 1)),
-		bodyScans: make(chan struct{}, max(maxBodyScans, 1)),
+		opts:          opts,
+		previewSource: importers.PreviewFromNode,
+		log:           opts.Logger.With("component", "api"),
+		mux:           http.NewServeMux(),
+		perms:         perms,
+		metrics:       newMetrics(opts.Registerer),
+		trusted:       trusted,
+		prefix:        strings.TrimSuffix(opts.Config.Listeners.API.PathPrefix, "/"),
+		cfg:           opts.Config,
+		streams:       make(chan struct{}, max(maxQueryStreams, 1)),
+		bodyScans:     make(chan struct{}, max(maxBodyScans, 1)),
 	}
 	s.api = newHumaAPI(s.mux, s.prefix)
 	s.ui = opts.UIHandler

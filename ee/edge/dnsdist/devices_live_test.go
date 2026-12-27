@@ -42,10 +42,12 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/policy/devicetest"
 	"github.com/robertherbaugh/kudurru/internal/querylog"
 	"github.com/robertherbaugh/kudurru/internal/querylog/sinks/dnstap"
+	"github.com/robertherbaugh/kudurru/internal/stages/authoritative"
 	"github.com/robertherbaugh/kudurru/internal/stages/control"
 	"github.com/robertherbaugh/kudurru/internal/stages/identify"
 	"github.com/robertherbaugh/kudurru/internal/stages/ingress"
 	logstage "github.com/robertherbaugh/kudurru/internal/stages/log"
+	"github.com/robertherbaugh/kudurru/internal/zone"
 )
 
 // The answers of deviceBackend: the client a query was served as.
@@ -64,6 +66,7 @@ type deviceBackend struct {
 	addr, dnstap string
 	secret       string
 	index        *policy.Index
+	control      *control.Stage
 	rows         *liveLog
 
 	mu   sync.Mutex
@@ -72,7 +75,7 @@ type deviceBackend struct {
 
 func (b *deviceBackend) Index() *policy.Index { return b.index }
 
-func (b *deviceBackend) Name() string { return "local" }
+func (b *deviceBackend) Name() string { return "upstream" }
 
 func (b *deviceBackend) Serve(req *pipeline.Request, _ pipeline.Next) (*pipeline.Response, error) {
 	q := req.Question()
@@ -146,8 +149,14 @@ func startDeviceBackend(t *testing.T, devices ...*devicev1.Device) *deviceBacken
 		t.Fatal(err)
 	}
 	id := identify.New(b, nil)
-	chain := pipeline.MustNew(&ingress.Stage{NodeID: "node-a", Version: "1.2.3", Device: id.DeviceVerified}, id,
-		control.New(control.Options{Devices: devicegate.New(devicegate.Options{}), DeviceExempt: id.RateLimitExempt}), b)
+	zones, err := zone.NewSnapshot(1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := new(zone.Holder)
+	holder.Store(zones)
+	b.control = control.New(control.Options{Identity: &control.Identity{NodeID: "node-a", Version: "1.2.3"}, Devices: devicegate.New(devicegate.Options{}), DeviceExempt: id.RateLimitExempt})
+	chain := pipeline.MustNew(&ingress.Stage{NodeID: "node-a", Device: id.DeviceVerified}, id, b.control, authoritative.New(holder), b)
 	chain.Observe(&logstage.Observer{Node: "node-a", Collector: async})
 	chain.Observe(b)
 	quiet := slog.New(slog.DiscardHandler)

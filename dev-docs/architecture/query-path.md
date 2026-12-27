@@ -323,11 +323,11 @@ NOTAUTH by the transport, also before the pipeline.
 
 | # | Stage | Question it answers | Can answer with | Status values |
 |---|---|---|---|---|
-| 1 | `ingress` | Is this query sane, and is the client within its rate? | TC=1 or silence over the UDP rate limit; NOTIMP for opcodes other than QUERY, NOTIFY and UPDATE; FORMERR; BADVERS; REFUSED for `ANY`; CHAOS `id.server`/`version.bind`; the `health.kudurru.internal.` TXT, with a third word `device` for a verified device | `blocked_rate_limit`, `dropped`, `refused_acl`, `special_domain` |
+| 1 | `ingress` | Is this query sane, and is the client within its rate? | TC=1 or silence over the UDP rate limit; NOTIMP for opcodes other than QUERY, NOTIFY and UPDATE; FORMERR; BADVERS; REFUSED for `ANY`; the `health.kudurru.internal.` TXT, with a third word `device` for a verified device | `blocked_rate_limit`, `dropped`, `refused_acl`, `special_domain` |
 | 2 | `identify` | Which client groups, which policy? | never answers; verifies the credential of a managed device, attaches `Client.GroupIDs` and the policy decision | none |
-| 3 | `control` | Is the message malformed, the client outside allowed networks, the device refused or over its limit, or the query type blocked? | silence for malformed messages and for a source that shows many wrong credentials; REFUSED with EDNS EDE 18 for global admission rules and refused devices; SERVFAIL while the node cannot check a credential | `dropped`, `refused_acl` |
+| 3 | `control` | Is the message malformed, the client outside allowed networks, the device refused or over its limit, or the query type blocked? Then: does it ask for the version or the host name? | the CHAOS names `version.bind`, `version.server`, `hostname.bind` and `id.server`, or REFUSED for them with `control.answerIdentity: false` (D453); silence for malformed messages and for a source that shows many wrong credentials; REFUSED with EDNS EDE 18 for global admission rules and refused devices; SERVFAIL while the node cannot check a credential | `dropped`, `refused_acl`, `special_domain` |
 | 4 | `postprocess` | What may this client receive? | captures response settings; on response unwinding, checks rebinding and finalizes AD/CD/DO on a private copy | `blocked_upstream` when rebinding protection refuses the answer; otherwise preserves the answering status |
-| 5 | `authoritative` | Is the name in a local zone? | the zone's answer (AA), from the client's group view when the zone has one ([zones](zones.md#client-group-views-split-horizon)), REFUSED by the zone ACL, an AXFR/IXFR stream, SERVFAIL while unsynced, a DHCP lease record; for a forward zone it sets the upstream group and passes on | `authoritative`, `refused_acl`, `servfail_unsynced`, `local_record` (DHCP lease records) |
+| 5 | `authoritative` | Is the name in a local zone? | the zone's answer (AA), from the client's group view when the zone has one ([zones](zones.md#client-group-views-split-horizon)), REFUSED by the zone ACL, an AXFR/IXFR stream, SERVFAIL while unsynced, a DHCP lease record; for a forward zone it sets the upstream group and passes on; REFUSED with EDE 20 for RD=0 where it would pass on, with `control.nonRecursiveQueries: refuse` | `authoritative`, `refused_acl`, `servfail_unsynced`, `local_record` (DHCP lease records) |
 | 6 | `blocking` | Is the name blocked for this client? | a block answer, a `$dnsrewrite` answer, a safe-search CNAME, a transferred RPZ action; after the next stages return, it checks CNAME targets and IPs in the answer | `blocked_list`, `blocked_exact`, `blocked_regex`, `blocked_cname`, `blocked_safesearch`, `blocked_rpz`, `local_record` (`$dnsrewrite`) |
 | 7 | `rewrite` | What response does this client need? | configured rewrites, DNS64, AAAA filtering and NXDOMAIN handling; synthesis clears AD and obsolete proofs | `local_record` for configured rewrites; otherwise preserves source status |
 | 8 | `cache` | Is the answer already known? | a cached, stale or prefetching answer | `cached`, `cached_stale`, `prefetch_refresh` |
@@ -339,6 +339,14 @@ run before local, cached and upstream answers. Authoritative answers come
 before ad blocking, so your own zones are exempt from ad blocking. Blocking comes before
 the cache, so a block is never cached and one raw cached answer can serve clients with the same resolution context; blocking also wraps the cache, so cached answers are still inspected
 on the way out.
+
+kudurru recurses for queries with RD=0 too, so every filter applies to them, RPZ
+included. With `control.nonRecursiveQueries: refuse` the control stage marks the
+request (`Request.RefuseNonRecursive`) and the authoritative stage refuses it at
+the point where local data ends, before the blocking and cache stages (D454). The
+control stage cannot decide this itself: it does not know which names are local.
+The packet cache of dnsdist keeps RD=0 and RD=1 apart, so neither gets the cached
+answer of the other (`TestNonRecursiveQueriesLive`).
 
 Eligible UDP requests resolve immutable client membership before prefix-rate
 accounting. `ClientGroup.spec.rateLimitExempt` skips that accounting when any
