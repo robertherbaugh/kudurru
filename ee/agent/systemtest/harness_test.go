@@ -62,8 +62,10 @@ func program(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	out := filepath.Join(t.TempDir(), name)
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", out, "../cmd/kudurru-agent") //nolint:gosec // G204: the program of this test
+	dir := t.TempDir()
+	out := filepath.Join(dir, name)
+	// Both, as in the archive of a release: "install" on macOS takes the icon from beside itself.
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", dir, "../cmd/...") //nolint:gosec // G204: the programs of this test
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, b)

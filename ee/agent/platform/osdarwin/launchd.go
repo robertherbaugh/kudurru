@@ -18,7 +18,32 @@ const (
 	job       = domain + "/" + Label
 
 	stops = 20 * time.Second // how long the daemon may need to put DNS back
+
+	// The icon has a job in the session of every person who logs in. Its application has
+	// the same name.
+	iconLabel = Label + ".icon"
+	iconPlist = "/Library/LaunchAgents/" + iconLabel + ".plist"
+	// The settings of macOS list a job by the file of its program.
+	appProgram = "Kudurru Agent"
+	appIcon    = "icon" // the file with the picture, without its extension
 )
+
+const (
+	plistHead = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+`
+	plistEnd = `</dict>
+</plist>
+`
+)
+
+func escaped(text string) (string, error) {
+	var out strings.Builder
+	err := xml.EscapeText(&out, []byte(text))
+	return out.String(), err
+}
 
 // plist is what launchd reads. It starts the daemon at every boot and again after it has
 // ended, at once: a closed group has no DNS meanwhile. A lower priority than that of the
@@ -26,19 +51,15 @@ const (
 // has to reach the socket for the status, in a folder that the daemon makes at each start.
 // Whatever is private gets its mode when it is made.
 func plist(program string) (string, error) {
-	var name strings.Builder
-	if err := xml.EscapeText(&name, []byte(program)); err != nil {
+	name, err := escaped(program)
+	if err != nil {
 		return "", err
 	}
-	return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key>
+	return plistHead + `	<key>Label</key>
 	<string>` + Label + `</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>` + name.String() + `</string>
+		<string>` + name + `</string>
 		<string>run</string>
 	</array>
 	<key>RunAtLoad</key>
@@ -53,9 +74,59 @@ func plist(program string) (string, error) {
 	<string>Interactive</string>
 	<key>Umask</key>
 	<integer>18</integer>
-</dict>
-</plist>
-`, nil
+` + plistEnd, nil
+}
+
+// sessionPlist is the job of the icon. launchd starts it once in each session with a
+// desktop, without the window, and leaves it alone when the person ends it.
+func sessionPlist(program string) (string, error) {
+	name, err := escaped(program)
+	if err != nil {
+		return "", err
+	}
+	return plistHead + `	<key>Label</key>
+	<string>` + iconLabel + `</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>` + name + `</string>
+		<string>icon</string>
+	</array>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+` + plistEnd, nil
+}
+
+// infoPlist describes the application. LSUIElement keeps it out of the Dock. A second start
+// in one session goes to the one that runs, which then opens its window; macOS needs no key
+// for that. LSMultipleInstancesProhibited would keep a second person out who is logged in.
+func infoPlist(version string) (string, error) {
+	v, err := escaped(version)
+	if err != nil {
+		return "", err
+	}
+	return plistHead + `	<key>CFBundleIdentifier</key>
+	<string>` + iconLabel + `</string>
+	<key>CFBundleName</key>
+	<string>Kudurru Agent</string>
+	<key>CFBundleExecutable</key>
+	<string>` + appProgram + `</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleIconFile</key>
+	<string>` + appIcon + `</string>
+	<key>CFBundleShortVersionString</key>
+	<string>` + v + `</string>
+	<key>CFBundleVersion</key>
+	<string>` + v + `</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+` + plistEnd, nil
 }
 
 // daemon starts and stops the job of launchd.
@@ -112,4 +183,31 @@ func (d daemon) stop(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errors.New("the service does not stop"), err)
+}
+
+// session is where launchd has the jobs of a person who is logged in at the screen.
+func session(uid uint32) string { return fmt.Sprintf("gui/%d", uid) }
+
+// showIcon starts the job of the icon for a person, in place of an old one.
+func (d daemon) showIcon(ctx context.Context, uid uint32) error {
+	d.endIcon(ctx, uid)
+	var err error
+	for range 10 {
+		if _, err = d.run(ctx, launchctl, "bootstrap", session(uid), iconPlist); err == nil {
+			return nil
+		}
+		if wait := d.wait(ctx, time.Second); wait != nil {
+			return wait
+		}
+	}
+	return fmt.Errorf("the icon does not start before the next login: %w", err)
+}
+
+// endIcon unloads the job for the person at the screen and ends the program for everybody,
+// also one that somebody has opened. An error says only that there was none.
+func (d daemon) endIcon(ctx context.Context, uid uint32) {
+	if uid != 0 {
+		_, _ = d.run(ctx, launchctl, "bootout", session(uid)+"/"+iconLabel)
+	}
+	_, _ = d.run(ctx, killall, appProgram)
 }

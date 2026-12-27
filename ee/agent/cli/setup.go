@@ -120,6 +120,10 @@ func install(ctx context.Context, c *call) error {
 	}
 	c.printf("The service is installed. It changes no DNS setting before this computer is enrolled.\n")
 	if link == "" {
+		if c.GOOS == "darwin" {
+			c.printf("To enroll it, open \"Kudurru Agent\" in the Applications folder. In a terminal:\n  %s\n", c.asAdmin(quoted(program)+" enroll -"))
+			return nil
+		}
 		// The place of the program is not in the search path of a shell.
 		c.printf("To enroll it: %s\n", c.asAdmin(quoted(program)+" enroll -"))
 		return nil

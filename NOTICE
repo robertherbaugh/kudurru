@@ -172,13 +172,16 @@ Attributions are added to this file as the dependencies land:
   into or distributed with kudurru.
 
 Kudurru Agent (ee/agent, two programs of their own: kudurru-agent and
-kudurru-agent-tray). They link the modules below, and the first four are in no
+kudurru-agent-tray). They link the modules below, and the first five are in no
 other program of kudurru. Every archive and package carries the full license
 texts, those of Go itself included, in THIRD_PARTY_LICENSES.txt
 (hack/agent-licenses.sh):
 
 - fyne.io/systray (https://github.com/fyne-io/systray), Apache-2.0, Copyright
-  2014 Brave New Software Project, Inc.: the status icon for Linux and Windows.
+  2014 Brave New Software Project, Inc.: the status icon for Linux.
+- purego (https://github.com/ebitengine/purego), Apache-2.0, Copyright 2022 The
+  Ebitengine Authors: calls AppKit for the status icon and the window on macOS.
+  Some of its files come from Go (BSD-3-Clause, Copyright The Go Authors).
 - go-winio (https://github.com/microsoft/go-winio), MIT, Copyright (c) 2015
   Microsoft: the named pipes between the service and the programs of a user on
   Windows.

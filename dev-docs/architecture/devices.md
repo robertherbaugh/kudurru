@@ -17,7 +17,7 @@ flowchart LR
         direction TB
         prog["programs"] --> os["resolver of the system"]
         os --> stub["Kudurru Agent<br/>stub on 127.0.0.55:53"]
-        icon["status icon, CLI"] -->|"local socket or pipe"| stub
+        icon["icon, window, CLI"] -->|"local socket or pipe"| stub
     end
     subgraph node["kudurru node"]
         direction TB

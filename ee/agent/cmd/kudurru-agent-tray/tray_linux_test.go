@@ -85,7 +85,7 @@ func TestMain(m *testing.M) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	err := show(ctx, func(ctx context.Context) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "unix", socket)
-	})
+	}, false)
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -251,7 +251,7 @@ func TestBrowse(t *testing.T) {
 
 func TestNoDesktop(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(t.TempDir(), "none"))
-	if err := show(t.Context(), dialStatus); err == nil || !strings.Contains(err.Error(), "desktop") {
+	if err := show(t.Context(), dialStatus, false); err == nil || !strings.Contains(err.Error(), "desktop") {
 		t.Errorf("%v", err)
 	}
 }

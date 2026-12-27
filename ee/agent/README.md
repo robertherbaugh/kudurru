@@ -10,7 +10,8 @@ agent work together, with diagrams, is in
 
 ## Installation from an archive
 
-Each archive holds the program, and the status icon for Linux and Windows. An
+Each archive holds the program and `kudurru-agent-tray`, the status icon, which on
+Windows and macOS also has a window. An
 installation changes no DNS setting; that begins with the enrollment.
 
 ```sh
@@ -22,14 +23,14 @@ sudo kudurru-agent uninstall            # puts the DNS settings back
 
 On Debian, Ubuntu, Fedora and their relatives use the deb or the rpm instead, and
 on Windows the MSI. The archives for Windows and macOS are preview builds; macOS
-needs `install --preview`.
+needs `install --preview`, which also makes an application from `kudurru-agent-tray`.
 
 ## Packages
 
 | Package | What it does |
 |---|---|
 | `cmd/kudurru-agent` | The program: connects the parts below with the system |
-| `cmd/kudurru-agent-tray` | The status icon for Linux and Windows |
+| `cmd/kudurru-agent-tray` | The status icon, and the window of Windows and macOS. `model.go` and `window.go` decide what is shown and where, on every system; `tray_*.go` and `window_*.go` draw it with the controls of one system |
 | `cli` | The commands (11.8). Everything they need from the system is in `cli.Env` |
 | `engine` | The core: states, enrollment, race, breaker, settings, status report, sign-in pages, steering and its proof, diagnosis. No build tags, no processes, no system calls |
 | `stub` | The DNS server on the loopback address: routing (11.4), caches, forwarder, NAT64. The same rules as `engine` |

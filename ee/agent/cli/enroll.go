@@ -126,7 +126,10 @@ func (c *call) readLink(ctx context.Context, from string) (string, deviceproto.B
 	return text, b, nil
 }
 
-var errDeclined = errors.New("nothing was changed")
+// Declined is what the program writes after a question that was answered with No.
+const Declined = "canceled; nothing was changed"
+
+var errDeclined = errors.New(Declined)
 
 // describe shows what a person can compare with the dashboard.
 func describe(b deviceproto.Bundle) string {
@@ -191,7 +194,7 @@ func (c *call) agree(ctx context.Context, b deviceproto.Bundle) error {
 	case err != nil:
 		return err
 	case !yes:
-		return fmt.Errorf("canceled; %w", errDeclined)
+		return errDeclined
 	}
 	return nil
 }

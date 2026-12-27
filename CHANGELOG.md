@@ -15,9 +15,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   credential of its own, so it keeps its policy behind any router, is one client
   in the query log, and can be disabled or revoked at once, on an open connection
   too. Off by default ([guide](docs/deploy/devices.md),
-  [how it works](docs/architecture/devices.md), D431 to D448).
+  [how it works](docs/architecture/devices.md), D431 to D448 and D452).
 - The **Kudurru Agent** for Linux (deb, rpm, archive), and as a preview for Windows
-  (installer, not signed yet) and macOS (archive, command line). It steers the DNS of the
+  (installer, not signed yet) and macOS (archive). On Windows and macOS it has an icon and a
+  window that connect the computer, show its state, pause the protection and check the
+  connection; on Linux an icon with a menu. The command line does the same everywhere. It steers the DNS of the
   system, follows the laptop between networks and says "Protected" only when the
   server has confirmed this device. When the server is away the client group decides
   between the DNS of the network with a warning (the default) and no DNS at all

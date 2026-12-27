@@ -9,16 +9,20 @@ read it on the laptop and in the dashboard.
 
 ## On the laptop
 
-Each user of the laptop can run this command. It needs no administrator rights:
+On Windows and macOS, open **Kudurru Agent**. On Windows it is in the Start
+menu. On macOS it is in the Applications folder. The window shows one sentence
+with its color, the address of your server and what the server records.
+
+The agent also has an icon near the clock. On macOS the icon is in the menu bar.
+It has the same colors. Click it to read the sentence. On Linux and Windows the
+icon appears the next time that you sign in to the desktop. There it also shows
+a message when the protection ends or returns.
+
+Each user of the laptop can also run this command. It needs no administrator rights:
 
 ```sh
 kudurru-agent status
 ```
-
-On Linux and Windows the agent also has an icon near the clock. The icon has the
-same colors. Click it to read the sentence. The icon appears the next time that you
-sign in to the desktop. On Windows, **Kudurru Agent** in the Start menu shows it immediately.
-It also shows a message when the protection ends or returns.
 
 | Color | The sentence starts with | Meaning |
 |---|---|---|
@@ -35,9 +39,9 @@ It also shows a message when the protection ends or returns.
 | Gray | **Waiting for approval by an administrator** | You did your part. An administrator must approve the laptop. |
 | Gray | **This computer is not connected to a server** | The laptop has no link to a server, or an administrator revoked it. |
 
-NOTE: The icon has run only in tests, not on a real desktop. On GNOME, the icon
-needs an extension for AppIndicator. On macOS there is no icon. The command
-works on each system.
+NOTE: The icon and the window have run only in tests, not on a real desktop. On
+GNOME, the icon needs an extension for AppIndicator. The command works on each
+system. On macOS, use `"/Library/Kudurru Agent/kudurru-agent" status`.
 
 ## In the dashboard
 
@@ -68,6 +72,11 @@ your server reports later, when it can. Then its page shows the time under
 **Times without protection**.
 
 ## Find out why
+
+On Windows and macOS, click **Check the connection** in the window. Read the
+result beside the button. The list below it shows each check and what to do.
+
+On each system you can do the same in a terminal:
 
 1. Open a terminal on the laptop.
 2. Run the check:

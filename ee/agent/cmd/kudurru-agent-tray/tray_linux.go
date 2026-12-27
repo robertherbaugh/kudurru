@@ -21,6 +21,8 @@ const (
 	opener        = "/usr/bin/xdg-open"
 	portalPage    = "http://nmcheck.gnome.org/"
 	iconSize      = 64 // the desktop makes it smaller
+
+	helpRestore = "In a terminal:\nsudo kudurru-agent restore" // for a window, which is not on Linux
 )
 
 // linux is a desktop with status icons by the StatusNotifierItem protocol, through D-Bus.
@@ -36,7 +38,8 @@ type linux struct {
 	marked bool // the service for notifications reads markup
 }
 
-func show(ctx context.Context, dial dialer) error {
+// show ignores its last argument: there is no window here, only the icon and its menu.
+func show(ctx context.Context, dial dialer, _ bool) error {
 	bus, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return errors.New("there is no session of a desktop here; the icon is only for one")
@@ -52,7 +55,7 @@ func show(ctx context.Context, dial dialer) error {
 	if bus.Object(notifications, "/org/freedesktop/Notifications").CallWithContext(ctx, notifications+".GetCapabilities", 0).Store(&able) == nil {
 		l.marked = slices.Contains(able, "body-markup")
 	}
-	i := &icon{screen: l, dial: dial, portal: portalPage, retry: 2 * time.Second}
+	i := &icon{screen: l, dial: dial, portal: portalPage, retry: 2 * time.Second, browsers: ownBrowsers}
 	l.click = func(s slot) { i.click(ctx, s) }
 	go i.watch(ctx)
 	// The desktop closes the connection at the end of the session.
@@ -180,5 +183,7 @@ func (l *linux) browse(address string) error {
 	go func() { _ = cmd.Wait() }()
 	return nil
 }
+
+func (l *linux) open() {} // the menu has no entry for it
 
 func (l *linux) connect() error { return errors.New("use: sudo kudurru-agent enroll -") }

@@ -8,8 +8,8 @@ To set up the server, read [Turn on managed devices](devices.md). For one laptop
 | System | State |
 |---|---|
 | Linux with systemd, amd64 and arm64 | Available. Tested on virtual machines with Debian 13 and Fedora 44, amd64. Not tested: arm64, and SELinux in enforcing mode, which is the default of Fedora. |
-| Windows 10 (22H2) and Windows 11, x64 and ARM | **Preview.** Tested on a virtual machine with Windows Server 2025, x64. Not tested: Windows 10 and 11, a laptop, ARM, and a restart of Windows. |
-| macOS 15 and later | **Preview**, command line only. Tested on a virtual machine with macOS 15. Not tested: a Mac that people use, and a restart. |
+| Windows 10 (22H2) and Windows 11, x64 and ARM | **Preview.** Tested on a virtual machine with Windows Server 2025, x64. Not tested: Windows 10 and 11, a laptop, ARM, the window, and a restart of Windows. |
+| macOS 15 and later | **Preview**, without an installer. Tested on a virtual machine with macOS 15. Not tested: a Mac that people use, the window, and a restart. |
 
 CAUTION: Use a preview only on a computer that you do not need. It can leave the computer without DNS until you run `kudurru-agent restore` or `uninstall`.
 
@@ -80,7 +80,7 @@ The installers have no signature yet, as the file name shows. Windows shows a wa
 |---|---|
 | `ENROLL_LINK` | The link, or the text that starts with `kdl1_`. The installer encrypts it, and the service enrolls when it reaches a server. |
 | `REENROLL=1` | In an upgrade, replaces the enrollment. Without it, an upgrade keeps the enrollment and ignores `ENROLL_LINK`. |
-| `HIDE_TRAY=1` | No status icon. An upgrade keeps this. `HIDE_TRAY=0` shows the icon again. |
+| `HIDE_TRAY=1` | No status icon, and no **Kudurru Agent** in the Start menu. An upgrade keeps this. `HIDE_TRAY=0` shows the icon again. |
 | `ALLOW_SERVER=1` | Necessary on a Windows Server. There, the agent changes DNS for all services and users. |
 | `REMOVAL_CODE` | The [removal code](devices-fleet.md#removal-code), if a person removes the agent. Also for `REENROLL=1` with the link of a different server. |
 
@@ -93,14 +93,48 @@ For many computers, use [Intune](devices-fleet.md#windows-with-intune) or [Group
 
 ### macOS (preview)
 
-```sh
-tar xzf kudurru-agent_*_darwin_arm64.tar.gz
-sudo ./kudurru-agent install --preview
-sudo "/Library/Kudurru Agent/kudurru-agent" enroll -
-```
+1. [Verify the file](release-artifacts.md#verify-a-downloaded-file). Apple has not notarized the programs.
+2. Open a terminal in the download directory and extract the file:
 
-Apple has not notarized the program, so macOS can refuse it at first.
-The preview has no icon and no strict mode, and the DNS of a VPN is stronger than the agent.
+   ```sh
+   tar xzf kudurru-agent_*_darwin_arm64.tar.gz
+   ```
+
+3. If you downloaded the file with a browser, remove the mark that makes macOS refuse the programs:
+
+   ```sh
+   xattr -d com.apple.quarantine kudurru-agent kudurru-agent-tray
+   ```
+
+4. Install the agent:
+
+   ```sh
+   sudo ./kudurru-agent install --preview
+   ```
+
+5. Copy the link in the dashboard.
+6. Open **Kudurru Agent** in the Applications folder and click **Connect to a server…**.
+
+To connect the computer in a terminal, use `sudo "/Library/Kudurru Agent/kudurru-agent" enroll -`.
+
+The icon is in the menu bar, and it starts again at each login. Newer versions of macOS can hide it in **System Settings** > **Menu Bar**.
+The preview has no strict mode and shows no notifications. The DNS of a VPN is stronger than the agent.
+
+## The window
+
+On Windows and macOS, **Kudurru Agent** opens a window. It is in the Start menu, or in the Applications folder.
+The window shows the state, the server, what it records and the notice of the administrator.
+
+| Button | What it does |
+|---|---|
+| **Connect to a server…** | Reads the link from the clipboard, shows the server and asks. It needs administrator rights. |
+| **Pause** | Uses the DNS of the network for the selected time |
+| **End the pause** | Protects the computer again |
+| **Check the connection** | Shows the same results as `kudurru-agent doctor` |
+| **Sign in to this network…** | Opens the sign-in page of a Wi-Fi |
+| **Open the sign-in page…** | Opens the page where you enter the code, to connect the computer |
+
+You see only the buttons that apply at that time. The client group on the server controls the settings.
 
 ## Commands
 
@@ -146,7 +180,7 @@ For scripts and monitoring, use `kudurru-agent status --json` and the exit code:
 "Protected" needs 2 proofs. The server accepted the credential of this computer, and a test name from the system arrived at the agent.
 The agent repeats this test every minute.
 
-The status icon (`kudurru-agent-tray`) for Linux and Windows shows the same state. It contains no secret.
+The status icon and the window (`kudurru-agent-tray`) show the same state. They contain no secret.
 
 ## What it changes on Linux
 

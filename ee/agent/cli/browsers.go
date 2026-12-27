@@ -43,7 +43,9 @@ var firefox = map[string][]string{
 // ownDNS finds modes 2 (first) and 3 (only) of Firefox; the others leave DNS to the system.
 var ownDNS = regexp.MustCompile(`(?m)^user_pref\("network\.trr\.mode", [23]\);`)
 
-func browsers(goos string, homes []string) []platform.Finding {
+// Browsers finds the browsers with a DNS server of their own in the home folders of the
+// person. The status icon, which also runs with his rights, asks it too.
+func Browsers(goos string, homes []string) []platform.Finding {
 	var out []platform.Finding
 	seen := map[string]bool{}
 	add := func(name, fix string) {

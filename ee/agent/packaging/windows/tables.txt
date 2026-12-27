@@ -132,7 +132,7 @@ HideTrayBefore	2	SOFTWARE\Kudurru\Agent	HideTray	18
 [Registry]
 reg48D8265344B6ED2ED1FB6B0D5FB2CF43	2	SOFTWARE\Kudurru\Agent	AllowServer	[ALLOW_SERVER]	Choices
 reg5730D99E7CE2F8B48CFECB2EAC92EF5C	2	SOFTWARE\Kudurru\Agent	Product	[ProductCode]	Choices
-reg790BE086BB45363FE120426551DAFC7D	2	SOFTWARE\Microsoft\Windows\CurrentVersion\Run	Kudurru Agent	"[#FTray]"	TrayStart
+reg790BE086BB45363FE120426551DAFC7D	2	SOFTWARE\Microsoft\Windows\CurrentVersion\Run	Kudurru Agent	"[#FTray]" icon	TrayStart
 regEC74375DBDF36C3F0BD68B4BEAFA6657	2	SOFTWARE\Kudurru\Agent	HideTray	[HIDE_TRAY]	Choices
 
 [ServiceControl]
