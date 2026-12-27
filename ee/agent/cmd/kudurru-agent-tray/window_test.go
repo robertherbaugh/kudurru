@@ -183,6 +183,27 @@ Kudurru Agent 1.2.3
 		"no service": {ipc.Status{}, ipc.ErrNotRunning, report{"old", "old"}, `* | The Kudurru Agent service is not running.
 ` + strings.ReplaceAll(helpService, "\n", " / ") + `
 `},
+		"sentences that are too long for the menu": {func() ipc.Status {
+			s := none
+			s.Message, s.EnrollError = strings.Repeat("Blocked. ", 30)+"The end.", strings.Repeat("Refused. ", 30)+"The end."
+			return s
+		}(), nil, report{}, "* | " + strings.Repeat("Blocked. ", 30) + "The end.\n" + strings.ReplaceAll(helpConnect, "\n", " / ") + "\n" + strings.Repeat("Refused. ", 30) + `The end.
+[Connect to a server…]
+Kudurru Agent 1.2.3
+`},
+		"a long address for the sign-in": {func() ipc.Status {
+			s := ipc.Status{State: ipc.StatePending, Message: "Sign in.", Version: "1.2.3"}
+			signIn(&s)
+			s.SignInURL = "https://dns.example.com:8443/device?x=" + strings.Repeat("y", 400)
+			return s
+		}(), nil, report{}, `* | Sign in to connect this computer.
+Sign in with your browser on this page and enter the code there: / https://dns.example.com:8443/… (too long to show; use the button)
+Code | ABCD-1234
+[Open the sign-in page…]
+--
+[Check the connection]
+Kudurru Agent 1.2.3
+`},
 		"text of a stranger": {with(func(s *ipc.Status) {
 			s.Message, s.Device, s.Notice, s.PauseMaxMinutes = "a\x1b[31mb\u202ec", "x\x00\ny", "Call\x07 5555.\r\nAsk for <b>Dana</b> & co.", 0
 			s.Endpoint, s.Logging = "https://x/\u200b", deviceproto.Logging{}

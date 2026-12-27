@@ -168,6 +168,11 @@ const (
 	helpMove    = "To connect this computer to its new server, sign in with your browser on this page and enter the code there:\n"
 )
 
+const (
+	maxSentence = 500 // of the state or a failed enrollment, in characters; the window breaks lines
+	maxAddress  = 300 // that a person can still read and type
+)
+
 // compose makes the content of the window. v is the menu for the same status, whose texts
 // are clean already.
 func compose(s ipc.Status, err error, v *view, r report) (w window) {
@@ -181,7 +186,9 @@ func compose(s ipc.Status, err error, v *view, r report) (w window) {
 		w[pieceHelp] = helpService
 		return w
 	}
-	w[pieceProblem], w[pieceVersion] = v.menu[slotProblem], v.menu[slotVersion]
+	// The menu cuts these two earlier.
+	w[pieceTitle], w[pieceProblem] = ipc.PlainText(s.Message, maxSentence, false), ipc.PlainText(s.EnrollError, maxSentence, false)
+	w[pieceVersion] = v.menu[slotVersion]
 	for p, s := range buttons {
 		w[p] = v.menu[s]
 	}
@@ -189,8 +196,12 @@ func compose(s ipc.Status, err error, v *view, r report) (w window) {
 		w[pieceHelp] = helpConnect
 	}
 	if v.signIn != "" {
-		// The whole address, because the button has no place for a long one (11.10, rule 8).
-		address := ipc.PlainText(v.signIn, 300, false)
+		// The button has no place for the address (11.10, rule 8). Of a very long one the
+		// person sees at least whose page it is.
+		address := v.signIn
+		if len(address) > maxAddress {
+			address = "https://" + ipc.PlainText(host(address), maxAddress, false) + "/… (too long to show; use the button)"
+		}
 		if s.State == ipc.StatePending || !enrolled(s.State) {
 			// The sentence of the service has the address and the code in it.
 			w[pieceTitle], w[pieceHelp] = "Sign in to connect this computer.", helpSignIn+address
