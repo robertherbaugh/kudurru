@@ -133,10 +133,21 @@ func NewSupervisor(cfg SupervisorConfig) (*Supervisor, error) {
 	return s, nil
 }
 
-// Args is keepalived's command line: foreground, log to the console, VRRP
-// subsystem only.
+// Args is keepalived's command line: foreground, log to the console. No
+// --vrrp: the image builds keepalived with VRRP only, which removes that
+// option. getopt then reads it as --vrrp_pid, takes --use-file as its value,
+// and keepalived stops with "Unexpected argument(s)". The PID files are in the
+// run directory: keepalived cannot write its default /run on a read-only root
+// file system, and then stops with "daemon is already running". It locks the
+// files, so one that a killed keepalived left there does no harm.
 func (s *Supervisor) Args() []string {
-	return []string{"--dont-fork", "--log-console", "--vrrp", "--use-file", s.cfg.ConfigPath}
+	c := s.cfg.Config
+	c.defaults()
+	return []string{
+		"--dont-fork", "--log-console", "--use-file", s.cfg.ConfigPath,
+		"--pid=" + filepath.Join(c.RunDir, "keepalived.pid"),
+		"--vrrp_pid=" + filepath.Join(c.RunDir, "keepalived-vrrp.pid"),
+	}
 }
 
 // candidatePath is keepalived.candidate.conf next to the config.
