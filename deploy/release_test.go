@@ -368,6 +368,104 @@ func TestInstallerNames(t *testing.T) {
 	}
 }
 
+// TestReleaseIsDraftUntilComplete: releases are immutable, so everything that adds a file
+// runs while the release is a draft, and one job after all of them publishes it (D450).
+func TestReleaseIsDraftUntilComplete(t *testing.T) {
+	var cfg struct {
+		Release struct {
+			Draft   bool `yaml:"draft"`
+			Replace bool `yaml:"replace_existing_draft"`
+		} `yaml:"release"`
+	}
+	if err := yamlv3.Unmarshal(readRepoFile(t, ".goreleaser.yaml"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Release.Draft || !cfg.Release.Replace {
+		t.Errorf(".goreleaser.yaml publishes the release before the installers are in it: %+v", cfg.Release)
+	}
+	var w struct {
+		Jobs map[string]struct {
+			Needs       any               `yaml:"needs"`
+			If          string            `yaml:"if"`
+			Permissions map[string]string `yaml:"permissions"`
+			Steps       []struct {
+				Run string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yamlv3.Unmarshal(readRepoFile(t, ".github/workflows/publish.yml"), &w); err != nil {
+		t.Fatal(err)
+	}
+	last := w.Jobs["publish-release"]
+	needs := list(last.Needs)
+	for id, j := range w.Jobs {
+		if id != "publish-release" && j.Permissions["contents"] == "write" && !slices.Contains(needs, any(id)) {
+			t.Errorf("%s can write to the release, but publish-release does not wait for it", id)
+		}
+		for _, s := range j.Steps {
+			if (id == "publish-release") != strings.Contains(s.Run, "hack/publish-release.sh") && s.Run != "" {
+				t.Errorf("%s: the step %q; only publish-release publishes", id, s.Run)
+			}
+		}
+	}
+	for _, id := range []string{"release", "agent-installers", "hostnetwork-image", "supervisor-manifests"} {
+		if !slices.Contains(needs, any(id)) {
+			t.Errorf("publish-release does not wait for %s", id)
+		}
+	}
+	// agent-installers.yml always skips a job; without a condition that would skip this one.
+	if !strings.Contains(last.If, "!cancelled() && !failure()") {
+		t.Errorf("publish-release runs if %q", last.If)
+	}
+	if strings.Contains(string(readRepoFile(t, ".github/workflows/agent-installers.yml")), "gh release download") ||
+		strings.Contains(string(readRepoFile(t, "hack/agent-installers.sh")), "gh release") {
+		t.Error("the jobs that build the installers read the release, but their token cannot see a draft")
+	}
+}
+
+// TestPublishRelease runs hack/publish-release.sh with a stand-in for gh.
+func TestPublishRelease(t *testing.T) {
+	complete := []string{
+		"checksums.txt", "checksums.txt.sig", "checksums.txt.pem", "crds.yaml", "install.yaml",
+		"checksums-installers.txt", "checksums-installers.txt.sig", "checksums-installers.txt.pem",
+		"kudurru-agent_1.2.3_windows_x64_unsigned.msi", "kudurru-agent_1.2.3_windows_arm64_unsigned.msi",
+	}
+	for name, c := range map[string]struct {
+		tag, draft string
+		assets     []string
+		edit       string // the arguments of gh release edit, empty for none
+		ok         bool
+	}{
+		"a release":                 {"v1.2.3", "true", complete, "release edit v1.2.3 --draft=false --latest", true},
+		"a candidate":               {"v1.2.3-rc.1", "true", complete, "release edit v1.2.3-rc.1 --draft=false --prerelease --latest=false", true},
+		"published already":         {"v1.2.3", "false", complete, "", true},
+		"one installer is missing":  {"v1.2.3", "true", complete[:len(complete)-1], "", false},
+		"no installers":             {"v1.2.3", "true", complete[:5], "", false},
+		"published, not complete":   {"v1.2.3", "false", complete[:5], "", false},
+		"a draft without any files": {"v1.2.3", "true", nil, "", false},
+		"no release":                {"v1.2.3", "", nil, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			gh := "#!/bin/sh\nif [ \"$2\" = view ]; then [ -n \"$DRAFT\" ] || { echo 'release not found' >&2; exit 1; }; printf '%s\\n' \"$DRAFT\" $ASSETS; else echo \"$*\" >\"$EDITED\"; fi\n"
+			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(gh), 0o700); err != nil { //nolint:gosec // G306: a program
+				t.Fatal(err)
+			}
+			edited := filepath.Join(dir, "edited")
+			cmd := exec.CommandContext(t.Context(), filepath.Join(repoRoot(t), "hack", "publish-release.sh"), c.tag) //nolint:gosec // G204: a script of the repository
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DRAFT="+c.draft, "ASSETS="+strings.Join(c.assets, " "), "EDITED="+edited)
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != c.ok {
+				t.Errorf("%v\n%s", err, out)
+			}
+			got, _ := os.ReadFile(edited) //nolint:gosec // G304: a file of this test
+			if strings.TrimSpace(string(got)) != c.edit {
+				t.Errorf("gh %q, want %q", got, c.edit)
+			}
+		})
+	}
+}
+
 // TestSystemdUnit checks the unit's ExecStart against the package layout and
 // loads the packaged kudurru.yaml through config.Load.
 func TestSystemdUnit(t *testing.T) {
