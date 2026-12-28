@@ -130,6 +130,7 @@ Give your clients a different DNS server for this time.
 
 The first node with 0.2 changes the tables, and nodes with 0.1 then cannot use the database. They keep their data until you upgrade them.
 A large database can need many minutes for this. DNS continues, but the central views are off until the change is complete.
+Some old statistics can then have [names that start with `unknown-`](postgres.md#names-that-start-with-unknown-).
 Back up the database first, and upgrade all nodes in one maintenance window ([Central database](postgres.md#upgrades)).
 
 ### Functions that stay off

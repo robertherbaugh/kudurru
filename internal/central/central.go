@@ -265,6 +265,9 @@ func (d *DB) connect(ctx context.Context) error {
 		}
 		return err
 	}
+	if n := res.PlaceholderCount(); n > 0 {
+		d.opts.Logger.With("component", "central").Warn("central database migration: some statistics from 0.1 had no name; they are kept under names that start with unknown-", "entries", n, "tables", res.Placeholders)
+	}
 	if !d.state.Ready {
 		d.state.Since = time.Now()
 	}

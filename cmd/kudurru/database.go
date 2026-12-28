@@ -52,7 +52,12 @@ were. The command connects to the database directly and does not need a server.`
 				_, err = fmt.Fprintf(c.OutOrStdout(), "The tables are current (schema %d).\n", res.SchemaVersion)
 				return err
 			}
-			_, err = fmt.Fprintf(c.OutOrStdout(), "Changed the tables to schema %d in %s.\n", res.SchemaVersion, elapsed())
+			if _, err = fmt.Fprintf(c.OutOrStdout(), "Changed the tables to schema %d in %s.\n", res.SchemaVersion, elapsed()); err != nil {
+				return err
+			}
+			if n := res.PlaceholderCount(); n > 0 {
+				_, err = fmt.Fprintf(c.OutOrStdout(), "Some statistics from 0.1 had no name. They are kept under %d names that start with unknown-.\n", n)
+			}
 			return err
 		},
 	}
