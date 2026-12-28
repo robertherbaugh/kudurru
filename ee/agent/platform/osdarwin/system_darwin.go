@@ -260,6 +260,11 @@ func (s *system) Listen(ctx context.Context, at netip.AddrPort) (net.PacketConn,
 // Dial sends through one interface, whatever the routes say. Loopback is on none of them.
 func (s *system) Dial(ctx context.Context, link int, network string, to netip.AddrPort) (net.Conn, error) {
 	d := net.Dialer{}
+	if a := to.Addr(); link != 0 && a.Is6() && a.IsLinkLocalUnicast() && a.Zone() == "" {
+		// A link-local server, such as the one of a phone's hotspot, needs its link as the
+		// zone; the bound interface alone does not give the address a scope.
+		to = netip.AddrPortFrom(a.WithZone(strconv.Itoa(link)), to.Port())
+	}
 	if link != 0 && !to.Addr().IsLoopback() {
 		d.Control = func(network, _ string, c syscall.RawConn) error {
 			var inner error

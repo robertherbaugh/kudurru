@@ -400,3 +400,57 @@ func TestLook(t *testing.T) {
 		t.Error("an ID without a network")
 	}
 }
+
+// TestLookIPv6Only: a network without IPv4 names its server only by DHCPv6 and in its
+// router advertisements. While the agent is steered, that is all there is to see.
+func TestLookIPv6Only(t *testing.T) {
+	m := newMac(t)
+	m.outputs = map[string]string{
+		scutil + " --dns":                         "DNS configuration\n\nresolver #1\n  nameserver[0] : 127.0.0.1\n  flags    : Request A records\n",
+		ipconfig + " getv6packet en0":             v6PacketText,
+		ipconfig + " getra en0":                   advertText,
+		routeProgram + " -n get default":          "   route to: default\n    gateway: 192.0.0.1\n  interface: en0\n",
+		routeProgram + " -n get -inet6 default":   "   route to: default\n    gateway: fe80::98e8:59ff:fe06:6464%en0\n  interface: en0\n",
+		ndp + " -n fe80::98e8:59ff:fe06:6464%en0": "Neighbor                        Linklayer Address  Netif Expire    St Flgs Prbs\nfe80::98e8:59ff:fe06:6464%en0   9a:e8:59:6:64:64     en0 19s       R  R\n",
+	}
+	x := &table{run: m.run, journal: journalIn(t.TempDir())}
+	if err := x.steer(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := look(t.Context(), m.run, x, []card{{1, "lo0"}, {15, "en0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resolvers []string
+	for _, l := range got.Links {
+		if l.Name == "en0" && l.Default {
+			for _, r := range l.Resolvers {
+				resolvers = append(resolvers, r.String())
+			}
+		}
+	}
+	want := []string{"[fe80::98e8:59ff:fe06:6464]:53", "[2001:db8::53]:53", "[2001:db8::1]:53"}
+	if !slices.Equal(resolvers, want) {
+		t.Errorf("resolvers of en0 = %v, want %v (links %+v)", resolvers, want, got.Links)
+	}
+	// Every such network has the IPv4 gateway 192.0.0.1. Another phone is another network,
+	// and so is the same router with another DHCPv6 server.
+	if len(got.ID) != 32 {
+		t.Fatalf("ID %q", got.ID)
+	}
+	m.outputs[ndp+" -n fe80::98e8:59ff:fe06:6464%en0"] = "fe80::98e8:59ff:fe06:6464%en0   2:0:0:0:0:1     en0 19s       R  R\n"
+	if other, _ := look(t.Context(), m.run, x, []card{{15, "en0"}}); other.ID == got.ID || other.ID == "" {
+		t.Errorf("two phones have the ID %q", other.ID)
+	}
+	delete(m.outputs, ndp+" -n fe80::98e8:59ff:fe06:6464%en0")
+	noRouter, _ := look(t.Context(), m.run, x, []card{{15, "en0"}})
+	m.outputs[ipconfig+" getv6packet en0"] = strings.Replace(v6PacketText, "fa:c8:a5:b6:b5:86", "fa:c8:a5:b6:b5:87", 1)
+	if other, _ := look(t.Context(), m.run, x, []card{{15, "en0"}}); other.ID == noRouter.ID {
+		t.Error("two DHCPv6 servers make one network")
+	}
+	// Without an IPv6 route the translator's gateway is all there is.
+	delete(m.outputs, routeProgram+" -n get -inet6 default")
+	if only, _ := look(t.Context(), m.run, x, []card{{15, "en0"}}); only.ID == "" || !slices.ContainsFunc(only.Links, func(l platform.Link) bool { return l.Name == "en0" && l.Default }) {
+		t.Errorf("without an IPv6 route: %+v", only)
+	}
+}

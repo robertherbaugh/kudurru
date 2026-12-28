@@ -158,6 +158,9 @@ func hardware(r route) string {
 	} else {
 		in := (*windows.RawSockaddrInet6)(unsafe.Pointer(&row.address)) //nolint:gosec // G103: a structure of the system
 		in.Family, in.Addr = windows.AF_INET6, at.As16()
+		if at.IsLinkLocalUnicast() {
+			in.Scope_id = row.index // the router of an IPv6-only network has such an address
+		}
 	}
 	read := func(row *neighbor) string {
 		if row.length == 0 || int(row.length) > len(row.hardware) {
