@@ -22,6 +22,12 @@ on:
         type: string
         required: false
         default: ""
+      # Not an input of workflow_dispatch: a publish by hand always tests.
+      tested:
+        description: The tests passed on this tree in the run of its candidate (release.yml)
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
     inputs:
       tag:
@@ -43,6 +49,11 @@ jobs:
   # The parts are those of ci.yml's go job, which says how they are divided;
   # TestPublishRunsEveryTestShard keeps the two lists equal. In one job the
   # suite takes over two hours on a standard runner.
+  #
+  # A release has the tree of its candidate, whose run passed these tests, so
+  # release.yml sets `tested` and the parts pass without running them. The
+  # steps are skipped and not the job: GitHub skips every job after a skipped
+  # one, however far, unless each has a condition of its own.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -64,25 +75,34 @@ jobs:
           - {name: packages 2/2, suite: packages, shard: 2/2}
     name: test ${{ matrix.name }}
     steps:
+      - name: Tested in the run of the candidate
+        if: ${{ inputs.tested }}
+        run: echo "::notice::not run again, the candidate with this tree passed"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.tested }}
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !inputs.tested }}
         with:
           go-version-file: go.mod
           cache: false
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        if: ${{ !inputs.tested }}
         with:
           version: v4.3.0
       # Every module once, retrying only transient proxy errors.
       - name: Download Go modules
+        if: ${{ !inputs.tested }}
         run: hack/go-modules.sh download
       # kube-apiserver and etcd: the kube suites of `make test` need them
       # (internal/primaryruntime fails without them, others would skip).
       - name: Install envtest control-plane binaries
+        if: ${{ !inputs.tested }}
         run: make envtest
       - name: Test before publishing
+        if: ${{ !inputs.tested }}
         env:
           KUDURRU_REQUIRE_ENVTEST: "1"
           GO_TEST_SUITE: ${{ matrix.suite }}

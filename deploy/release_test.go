@@ -404,6 +404,79 @@ func TestPublishRunsEveryTestShard(t *testing.T) {
 	}
 }
 
+// TestOnlyAReleaseSkipsTheTests: publish.yml leaves the tests out only when release.yml has
+// checked the candidate in the same run; a candidate and a publish by hand always test (D456).
+func TestOnlyAReleaseSkipsTheTests(t *testing.T) {
+	type step struct {
+		ID   string `yaml:"id"`
+		Name string `yaml:"name"`
+		Uses string `yaml:"uses"`
+		If   string `yaml:"if"`
+		Run  string `yaml:"run"`
+	}
+	type workflow struct {
+		On struct {
+			Call struct {
+				Inputs map[string]struct {
+					Default any `yaml:"default"`
+				} `yaml:"inputs"`
+			} `yaml:"workflow_call"`
+			Dispatch struct {
+				Inputs map[string]any `yaml:"inputs"`
+			} `yaml:"workflow_dispatch"`
+		} `yaml:"on"`
+		Jobs map[string]struct {
+			If      string            `yaml:"if"`
+			Outputs map[string]string `yaml:"outputs"`
+			With    map[string]string `yaml:"with"`
+			Steps   []step            `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	read := func(file string) (w workflow) {
+		if err := yamlv3.Unmarshal(readRepoFile(t, ".github/workflows/"+file), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	publish, release := read("publish.yml"), read("release.yml")
+	if in, ok := publish.On.Call.Inputs["tested"]; !ok || in.Default != false {
+		t.Errorf("the input tested of publish.yml is %+v, want false by default", in)
+	}
+	if _, ok := publish.On.Dispatch.Inputs["tested"]; ok {
+		t.Error("a publish by hand can leave out the tests")
+	}
+	// A job that is skipped takes the jobs after it along.
+	if publish.Jobs["test"].If != "" {
+		t.Errorf("the test job runs if %q; put the condition on its steps", publish.Jobs["test"].If)
+	}
+	runs := false
+	for _, s := range publish.Jobs["test"].Steps {
+		if s.If == "${{ inputs.tested }}" && strings.HasPrefix(s.Run, "echo ") {
+			continue
+		}
+		if s.If != "${{ !inputs.tested }}" {
+			t.Errorf("the step %q of the test job runs if %q", s.Name+s.Uses, s.If)
+		}
+		runs = runs || strings.HasPrefix(s.Run, "make test ")
+	}
+	if !runs {
+		t.Error("the test job does not run make test")
+	}
+	if with, ok := read("release-candidate.yml").Jobs["publish"].With["tested"]; ok {
+		t.Errorf("release-candidate.yml sets tested to %q", with)
+	}
+	if got := release.Jobs["publish"].With["tested"]; got != "${{ needs.tag.outputs.tested == 'true' }}" {
+		t.Errorf("release.yml sets tested to %q", got)
+	}
+	if got := release.Jobs["tag"].Outputs["tested"]; got != "${{ steps.candidate.outcome == 'success' }}" {
+		t.Errorf("the output tested of release.yml is %q", got)
+	}
+	if i := slices.IndexFunc(release.Jobs["tag"].Steps, func(s step) bool { return s.ID == "candidate" }); i < 0 ||
+		!strings.HasPrefix(release.Jobs["tag"].Steps[i].Run, "hack/candidate-published.sh ") {
+		t.Error("the step candidate of release.yml does not run hack/candidate-published.sh")
+	}
+}
+
 // TestReleaseIsDraftUntilComplete: releases are immutable, so everything that adds a file
 // runs while the release is a draft, and one job after all of them publishes it (D450).
 func TestReleaseIsDraftUntilComplete(t *testing.T) {
