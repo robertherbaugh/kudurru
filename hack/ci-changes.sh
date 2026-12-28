@@ -23,7 +23,8 @@
 #                the portal's paths and the scan policy
 #   fuzz, postgres (ci.yml), kind, packages, interop (their workflows)
 #                the daily suites: true on a pull request into
-#                release-candidate or release, and on one into main only when
+#                release-candidate or release, unless they passed on the same
+#                tree (TESTED below), and on one into main only when
 #                it changes what the suite itself is made of (the regexes below).
 #                The daily run on main covers every other change.
 #
@@ -36,8 +37,9 @@
 #
 #   hack/ci-changes.sh <filter>...
 #
-# With TESTED=true (hack/ci-tested.sh: the pull request of this merge passed
-# the workflow on the same tree) every filter is false.
+# TESTED is what hack/ci-tested.sh found: the pull request of this merge passed
+# the workflow on the same tree. With true every filter is false; with a list
+# of filters (a promotion) those are.
 #
 # The base and head come from the event (GITHUB_EVENT_NAME,
 # GITHUB_EVENT_PATH); BASE, HEAD and BASE_REF override them, e.g. to try a filter
@@ -102,7 +104,7 @@ fuzz_target() {
 
 for f in "$@"; do
   v=true
-  if [ "${TESTED:-}" = true ]; then
+  if [[ " ${TESTED:-} " == *" true "* || " ${TESTED:-} " == *" $f "* ]]; then
     v=false
   elif [ "$known" = true ] && ! any "$self"; then
     case "$f" in

@@ -27,6 +27,9 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read          # hack/ci-tested.sh reads the pull request's run
     outputs:
       kind: ${{ steps.filter.outputs.kind }}
     steps:
@@ -34,7 +37,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A promotion does not repeat what a pull request passed on
+      # the same tree (hack/ci-tested.sh).
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: hack/ci-tested.sh kind.yml kind | tee -a "$GITHUB_OUTPUT"
       - id: filter
+        env:
+          TESTED: ${{ steps.tested.outputs.tested }}
         # bash -o pipefail: a failing filter fails the job instead of skipping
         # every gated job.
         shell: bash
