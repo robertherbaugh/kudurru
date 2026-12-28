@@ -515,8 +515,9 @@ well: containers and virtual machines have proven it, no laptop has.
       (linux/amd64, linux/arm64), plus `latest` and `latest-debug` for a
       release. Build provenance is attested for the
       archives, packages and checksums (public repository only, below).
-- [ ] publish.yml's `test` job (read-only token, no Go cache) runs `make
-      test` and `make helm-check` on the tag before the `release` job starts.
+- [ ] publish.yml's `test` jobs run `make test` on the tag, in the same parts
+      as CI, and its `checks` job runs `make helm-check` (all with a read-only
+      token and no Go cache) before the `release` job starts.
       The tools are pinned: goreleaser v2.18.3, helm v4.3.0, cosign v2.6.5,
       syft v1.54.1 (goreleaser's SBOMs; the runner image has none), and
       every action by commit SHA (Dependabot, `.github/dependabot.yml`;

@@ -368,6 +368,42 @@ func TestInstallerNames(t *testing.T) {
 	}
 }
 
+// TestPublishRunsEveryTestShard: publish.yml divides `make test` over the same parts as
+// ci.yml, so a part added there cannot go missing here, and the release waits for them.
+func TestPublishRunsEveryTestShard(t *testing.T) {
+	type job struct {
+		Needs    any `yaml:"needs"`
+		Strategy struct {
+			Matrix struct {
+				Include []struct {
+					Name  string `yaml:"name"`
+					Suite string `yaml:"suite"`
+					Shard string `yaml:"shard"`
+				} `yaml:"include"`
+			} `yaml:"matrix"`
+		} `yaml:"strategy"`
+	}
+	jobs := func(file string) map[string]job {
+		var w struct {
+			Jobs map[string]job `yaml:"jobs"`
+		}
+		if err := yamlv3.Unmarshal(readRepoFile(t, ".github/workflows/"+file), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w.Jobs
+	}
+	publish := jobs("publish.yml")
+	want, got := jobs("ci.yml")["go"].Strategy.Matrix.Include, publish["test"].Strategy.Matrix.Include
+	if len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("publish.yml tests %v, ci.yml %v", got, want)
+	}
+	for _, id := range []string{"test", "checks"} {
+		if !slices.Contains(list(publish["release"].Needs), any(id)) {
+			t.Errorf("the release job does not wait for %s", id)
+		}
+	}
+}
+
 // TestReleaseIsDraftUntilComplete: releases are immutable, so everything that adds a file
 // runs while the release is a draft, and one job after all of them publishes it (D450).
 func TestReleaseIsDraftUntilComplete(t *testing.T) {
