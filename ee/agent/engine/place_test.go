@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/netip"
 	"testing"
@@ -101,6 +102,27 @@ func TestNoPageNoPortal(t *testing.T) {
 		r, err := w.user(ipc.Request{Op: ipc.OpDoctor})
 		w.must(err)
 		if !hasFinding(r.Findings, platform.FindingClock) || !hasFinding(r.Findings, platform.FindingEndpoint) {
+			t.Fatalf("findings = %+v", r.Findings)
+		}
+	})
+}
+
+// TestCachedCheckPage: the check of macOS comes from Apple's cache with a Date days old
+// and an Age that makes up for it. The clock is right.
+func TestCachedCheckPage(t *testing.T) {
+	inWorld(t, func(t *testing.T, w *world) {
+		w.start()
+		w.enroll()
+		const age = 6 * 24 * time.Hour
+		w.web(netip.AddrPortFrom(portalAddr, 80), page("200 OK", checkAnswers,
+			"Date: "+time.Now().Add(-age).UTC().Format(http.TimeFormat), fmt.Sprintf("Age: %d", int(age.Seconds()))))
+		w.net.Set(serverAddr, fake.Drop)
+		w.machine.SetNetwork(network("cafe"))
+		w.until(10*time.Second, ipc.StateDegraded)
+		time.Sleep(5 * time.Second)
+		r, err := w.user(ipc.Request{Op: ipc.OpDoctor})
+		w.must(err)
+		if hasFinding(r.Findings, platform.FindingClock) || !hasFinding(r.Findings, platform.FindingEndpoint) {
 			t.Fatalf("findings = %+v", r.Findings)
 		}
 	})
