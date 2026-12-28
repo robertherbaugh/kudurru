@@ -9,18 +9,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robertherbaugh/kudurru/internal/central"
 	"github.com/robertherbaugh/kudurru/internal/central/centraltest"
 )
 
-// v010 returns a database with the tables of 0.1.0 (schema 3), and a
-// transaction that holds a lock on the query log: a migration then waits
-// inside its first statement, as it does for the rows of a large database.
-func v010(t *testing.T) (dsn string, blocker pgx.Tx) {
+// v010Tables returns a database with the empty tables of 0.1.0 (schema 3).
+func v010Tables(t *testing.T) (dsn string, p *pgxpool.Pool) {
 	t.Helper()
 	dsn = centraltest.DSN(t)
-	p := pool(t, dsn)
+	p = pool(t, dsn)
 	ctx := t.Context()
 	stmts := []string{`CREATE TABLE kudurru_meta(key text PRIMARY KEY,value text NOT NULL)`}
 	for _, file := range []string{"0001_init.sql", "0002_audit.sql", "0003_querylog.sql"} {
@@ -36,6 +35,16 @@ func v010(t *testing.T) (dsn string, blocker pgx.Tx) {
 			t.Fatal(err)
 		}
 	}
+	return dsn, p
+}
+
+// v010 returns v010Tables and a transaction that holds a lock on the query
+// log: a migration then waits inside its first statement, as it does for
+// the rows of a large database.
+func v010(t *testing.T) (dsn string, blocker pgx.Tx) {
+	t.Helper()
+	dsn, p := v010Tables(t)
+	ctx := t.Context()
 	blocker, err := p.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

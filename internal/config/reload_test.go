@@ -226,6 +226,44 @@ func TestWatchSettingsReloads(t *testing.T) {
 	}
 }
 
+// TestWatchSettingsIgnoresHalfWrittenFile: a poll that reads the file while
+// an editor writes it (first empty, then with its content) must not apply the
+// defaults of an empty file.
+func TestWatchSettingsIgnoresHalfWrittenFile(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "settings.yaml")
+	writeFile(t, settings, "cache: { maxEntries: 10 }\n")
+	env := []string{EnvSettingsFile + "=" + settings}
+	cfg, err := Load("", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewReloadable(cfg)
+	applied := make(chan int, 100)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- WatchSettings(ctx, r, WatchOptions{Environ: env, Poll: 10 * time.Millisecond, OnReload: func([]string, error) {
+			applied <- r.Current().Cache.MaxEntries
+		}})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	writeFile(t, settings, "")
+	time.Sleep(100 * time.Millisecond)
+	writeFile(t, settings, "cache: { maxEntries: 20 }\n")
+	select {
+	case got := <-applied:
+		if got != 20 {
+			t.Errorf("the first reload applied maxEntries %d, want 20", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the complete file was not applied")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestRestartRequired pins the keys applied without a restart; adding one
 // here means wiring a config.Reloadable subscriber in serve (reload.go).
 func TestRestartRequired(t *testing.T) {

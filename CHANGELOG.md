@@ -111,6 +111,16 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   attempt loaded the database again, and the central history and statistics stayed off. An attempt
   now has 6 hours, the other nodes wait for it, and **Diagnosis** shows `CentralMigrating` (D451).
 
+- The upgrade of a central database completes when 0.1.0 stored statistics without the name of
+  the node, domain or client. This occurred after a write to the database failed, for example
+  when 2 nodes wrote at the same time, and the upgrade then stopped at each attempt with
+  `violates foreign key constraint`. The upgrade now keeps these statistics under names that start
+  with `unknown-`, and the log and `kudurru database migrate` show how many (D458).
+
+- A node that reads its settings file while an editor writes it no longer applies the default
+  settings of an empty file for a moment. Content that the 10 second poll finds must stay the
+  same for 200 ms first.
+
 - Signing in again after a session ended works at once. The old cookie of the browser made the
   sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first
   sign-in (nodes with SQLite).
