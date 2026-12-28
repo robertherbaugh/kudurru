@@ -29,7 +29,7 @@ FROM ${KUDURRU_IMAGE} AS kudurru
 
 # setcap only writes the security.capability extended attribute, so this
 # stage runs on the build platform for every target platform.
-FROM --platform=$BUILDPLATFORM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS caps
+FROM --platform=$BUILDPLATFORM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS caps
 ARG DHCP_CAPABILITIES=false
 RUN apk add --no-cache libcap-utils
 COPY --from=kudurru /ko-app/kudurru /out/kudurru
