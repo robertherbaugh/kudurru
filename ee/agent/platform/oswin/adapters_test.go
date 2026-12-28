@@ -164,4 +164,20 @@ func TestNetworkID(t *testing.T) {
 	if got := networkID(nil, way, nil); got != "" {
 		t.Errorf("a route without its interface: %q", got)
 	}
+	// IPv6-only networks with 464XLAT: the IPv4 gateway is 192.0.0.1 on each of them, and
+	// there is no DHCPv4. The IPv6 router tells them apart.
+	phone := []adapter{{Index: 7, ID: "{W}", Up: true}}
+	xlat := []route{to(7, "0.0.0.0/0", "192.0.0.1", 25), to(7, "::/0", "fe80::98e8:59ff:fe06:6464", 25)}
+	router := func(mac string) func(route) string {
+		return func(r route) string { return map[string]string{"fe80::98e8:59ff:fe06:6464": mac}[r.Gateway.String()] }
+	}
+	byRouter := router("9ae859066464")
+	a := networkID(phone, xlat, byRouter)
+	b := networkID(phone, xlat, router("020000000001"))
+	if a == "" || a == b {
+		t.Errorf("two phones: %q and %q", a, b)
+	}
+	if got := networkID(phone, xlat[:1], byRouter); got == "" || got == a {
+		t.Errorf("without an IPv6 route: %q", got)
+	}
 }

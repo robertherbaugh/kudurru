@@ -216,6 +216,13 @@ func networkID(adapters []adapter, routes []route, hardware func(route) string) 
 	if !online {
 		return ""
 	}
+	if platform.CLAT(way.Gateway) {
+		// The translator of an IPv6-only network has the same IPv4 gateway everywhere; the
+		// IPv6 router tells the networks apart.
+		if v6, ok := defaultRoute(slices.DeleteFunc(slices.Clone(routes), func(r route) bool { return r.To.Addr().Is4() })); ok && v6.Gateway.IsValid() && !v6.Gateway.IsUnspecified() {
+			way = v6
+		}
+	}
 	i := slices.IndexFunc(adapters, func(a adapter) bool { return a.Index == way.Index })
 	if i < 0 || adapters[i].ignored() {
 		return ""

@@ -180,6 +180,10 @@ func (f *facts) identity(defaults []route, skip func(int) bool) string {
 	what := ""
 	if len(defaults) > 0 {
 		r := defaults[0]
+		// The translator of an IPv6-only network has the same IPv4 gateway everywhere.
+		if i := slices.IndexFunc(defaults, func(r route) bool { return !platform.CLAT(r.gateway) }); i > 0 {
+			r = defaults[i]
+		}
 		if what = "link " + name(r.oif); r.gateway.IsValid() {
 			what = "gateway " + r.gateway.String() + " " + f.mac(gateway{r.oif, r.gateway})
 		}

@@ -64,6 +64,8 @@ func (f facts) links() []platform.Link {
 		}
 		l := platform.Link{Index: c.Index, Name: c.Name, Kind: k, Default: c.Name == f.Way.Device}
 		add := func(a netip.Addr) {
+			// scutil writes a zone and ipconfig none: the link is the zone (system.Dial).
+			a = a.WithZone("")
 			if at := netip.AddrPortFrom(a, 53); usable(a) && !slices.Contains(l.Resolvers, at) {
 				l.Resolvers = append(l.Resolvers, at)
 			}
@@ -114,8 +116,10 @@ func (f facts) id(hardware string) string {
 	} else {
 		gateway = f.Way.Device
 	}
-	if s := f.Leases[f.Way.Device].Server; s.IsValid() {
-		server = s.String()
+	if s := f.Leases[f.Way.Device]; s.Server.IsValid() {
+		server = s.Server.String()
+	} else if s.V6Server != "" {
+		server = "dhcpv6 " + s.V6Server
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%s|%s", gateway, hardware, server))
 	return hex.EncodeToString(sum[:16])
@@ -136,17 +140,37 @@ func look(ctx context.Context, run runner, t *table, cards []card) (platform.Net
 	// From here on an error means that there is nothing to read: no lease, no route.
 	for _, c := range cards {
 		if k, ok := kind(c.Name); ok && k == platform.LinkPhysical {
+			var l lease
 			if text, err := run(ctx, ipconfig, "getpacket", c.Name); err == nil {
-				f.Leases[c.Name] = parseLease(text)
+				l = parseLease(text)
 			}
+			// An IPv6 network names its servers by DHCPv6 or in its router advertisements;
+			// one without IPv4 has no other way.
+			for _, program := range []string{"getv6packet", "getra"} {
+				if text, err := run(ctx, ipconfig, program, c.Name); err == nil {
+					if program == "getv6packet" {
+						l.V6Server = parseV6Server(text)
+					}
+					for _, a := range parseV6Servers(text) {
+						if !slices.Contains(l.Resolvers, a) {
+							l.Resolvers = append(l.Resolvers, a)
+						}
+					}
+				}
+			}
+			f.Leases[c.Name] = l
 		}
 	}
 	if text, err := run(ctx, routeProgram, "-n", "get", "default"); err == nil {
 		f.Way = parseRoute(text)
 	}
-	if f.Way.Device == "" {
+	// Behind the translator of an IPv6-only network the IPv4 gateway is the same everywhere
+	// and has no hardware address; the IPv6 router tells the networks apart.
+	if f.Way.Device == "" || platform.CLAT(f.Way.Gateway) {
 		if text, err := run(ctx, routeProgram, "-n", "get", "-inet6", "default"); err == nil {
-			f.Way = parseRoute(text)
+			if v6 := parseRoute(text); v6.Device != "" && (f.Way.Device == "" || v6.Gateway.IsValid()) {
+				f.Way = v6
+			}
 		}
 	}
 	hardware := ""

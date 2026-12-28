@@ -127,6 +127,28 @@ func TestNetwork(t *testing.T) {
 	}
 }
 
+// TestNetworkBehindCLAT: on IPv6-only networks with 464XLAT the IPv4 gateway is
+// 192.0.0.1 everywhere, so the IPv6 router has to tell the networks apart.
+func TestNetworkBehindCLAT(t *testing.T) {
+	phone := func(mac string) facts {
+		router := netip.MustParseAddr("fe80::98e8:59ff:fe06:6464")
+		return facts{
+			kernel: kernelState{
+				links:     []kernelLink{{index: 3, name: "wlan0", hardware: 1, flags: flagUp}},
+				addressed: map[int]bool{3: true},
+				routes:    []route{through(3, 600, "0.0.0.0/0", "192.0.0.1"), through(3, 600, "::/0", router.String())},
+				neighbors: []neighbor{{oif: 3, addr: router, mac: mac}},
+			},
+			dns:  map[int]linkDNS{},
+			macs: map[gateway]string{},
+		}
+	}
+	a, b := phone("\x9a\xe8"), phone("\x02\x01")
+	if idA, idB := a.network().ID, b.network().ID; idA == "" || idA == idB {
+		t.Errorf("two phones: %q and %q", idA, idB)
+	}
+}
+
 // TestSpread: the servers of /etc/resolv.conf belong to the link over which they are
 // reached.
 func TestSpread(t *testing.T) {
