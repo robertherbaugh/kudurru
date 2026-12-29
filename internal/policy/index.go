@@ -582,6 +582,12 @@ func (b *builder) resolveService(lists *blocking.Snapshot, polID, svc string) (s
 		return name, true
 	}
 	if b.opts.Services != nil && b.opts.Services.HasService(svc) {
+		if msg, failed := lists.Failed(name); failed {
+			// Not loading: it holds no readiness (#332).
+			b.ix.failed = append(b.ix.failed, name)
+			b.diag("Policy", polID, ReasonLoadFailed, "blockedServices %q failed to load and is not applied: %s", svc, msg)
+			return "", false
+		}
 		b.ix.notLoaded = append(b.ix.notLoaded, name)
 		b.diag("Policy", polID, ReasonNotLoaded, "blockedServices %q is not compiled yet", svc)
 		return "", false
@@ -628,7 +634,8 @@ func (b *builder) compilePolicies(pols []*v1alpha1.Policy, lists *blocking.Snaps
 				cp.block = append(cp.block, n)
 			} else if list := b.byObject[objectID(p.Namespace, ref)]; list != nil && !b.disabled["BlockList/"+list.Object] && hasEnabledRPZSource(list.object) && !slices.Contains(cp.pending, list.Object) {
 				// resolveList still counts every known, enabled, uncompiled list
-				// in NotLoaded; only RPZ is required coverage at query time.
+				// in NotLoaded or Failed; only RPZ is required coverage at query
+				// time, so a failed mixed list stays closed (#332).
 				cp.pending = append(cp.pending, list.Object)
 			}
 		}
