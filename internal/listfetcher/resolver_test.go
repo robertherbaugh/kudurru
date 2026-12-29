@@ -445,3 +445,67 @@ func TestDownloadFailureMarksListFailed(t *testing.T) {
 		t.Error("the repaired list is not compiled")
 	}
 }
+
+// TestPublishedFailureMarksListFailed: the leader's fetcher could not fetch the
+// only source of a list and wrote the error in the status, without a digest.
+// The leader itself does not download again, and the other nodes would wait
+// FallbackAfter. Both mark the list failed at once, the initial load
+// completes, and failOnError does not stop the process for an error that can
+// be from before a restart (#332).
+func TestPublishedFailureMarksListFailed(t *testing.T) {
+	fx := newFixture(t)
+	srv := newListServer(t, hostsV1)
+	srv.set("404", "", "")
+	applyList(t, fx.st, "ads", v1alpha1.ListSource{URL: srv.URL + "/hosts"})
+	ctx := context.Background()
+	fx.f.Reconcile(ctx)
+	if st := getList(t, fx.st, "ads").Status.Sources; len(st) != 1 || st[0].Error == "" || st[0].Digest != "" {
+		t.Fatalf("status after the failed fetch: %+v", st)
+	}
+	for _, tc := range []struct {
+		name     string
+		self     string
+		cache    *DiskCache
+		strategy InitStrategy
+	}{
+		{"leader", "node-a", fx.cache, InitBlocking},
+		{"other node", "node-b", nil, InitFailOnError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sk := &sink{}
+			cache := tc.cache
+			if cache == nil {
+				c, err := OpenDiskCache(t.TempDir(), quiet())
+				if err != nil {
+					t.Fatal(err)
+				}
+				cache = c
+			}
+			r, err := NewResolver(ResolverOptions{
+				Objects: newStoreObjects(fx.st), Cache: cache, Sink: sk, Logger: quiet(), Now: fx.clk.Now,
+				InitStrategy: tc.strategy,
+				Membership:   &cluster.Static{SelfName: tc.self, LeaderName: "node-a", Members: []cluster.Peer{{Name: "node-a", Address: "127.0.0.1:1"}}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := r.Resolve(ctx)
+			if err != nil {
+				t.Fatalf("a published error stopped the initial load: %v", err)
+			}
+			if res.Waiting != 0 || len(res.Published) != 1 || len(res.Failures) != 0 {
+				t.Errorf("pass: %+v", res)
+			}
+			if msg, failed := sk.last().Failed("default/ads"); !failed || !strings.Contains(msg, "404") {
+				t.Errorf("Failed = %q, %v", msg, failed)
+			}
+			if ready, msgs := r.Ready(); !ready || !strings.Contains(strings.Join(msgs, ";"), "failed on the leader") {
+				t.Errorf("Ready = %v %v", ready, msgs)
+			}
+			// A pass without changes publishes nothing new.
+			if res, _ := r.Resolve(ctx); res.Rebuilt {
+				t.Error("a pass without changes rebuilt the snapshot")
+			}
+		})
+	}
+}

@@ -234,8 +234,13 @@ type PassResult struct {
 	Waiting int
 	// Pending counts sources that are not at their published digest.
 	Pending int
-	// Failures describes sources that failed definitively.
+	// Failures describes sources that failed definitively in this process.
 	Failures []string
+	// Published describes sources without a body whose status has an error
+	// and no digest: the leader could not fetch them. They do not hold the
+	// initial load, and do not stop the process for InitFailOnError, because
+	// the status can be from before a restart (#332).
+	Published []string
 	// Rebuilt is true when a new snapshot went to the sink.
 	Rebuilt bool
 }
@@ -418,9 +423,21 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 				}
 			}
 			if !have {
-				if msg, ok := r.failed[ps.key]; ok {
+				msg, ok := r.failed[ps.key]
+				published := false
+				if !ok && ps.status != nil && ps.status.Digest == "" && ps.status.Error != "" {
+					// The leader does not download again for the resolver, and the
+					// other nodes wait FallbackAfter before they try: without this,
+					// the source would wait that long, on the leader forever.
+					msg, ok, published = ps.status.Error, true, true
+				}
+				if ok {
 					failure := fmt.Sprintf("%s source %q: %s", pl.name, ps.name, msg)
-					res.Failures = append(res.Failures, failure)
+					if published {
+						res.Published = append(res.Published, failure)
+					} else {
+						res.Failures = append(res.Failures, failure)
+					}
 					if listFailure == "" {
 						listFailure = failure
 					}
@@ -471,6 +488,9 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 	}
 	for _, f := range res.Failures {
 		notes = append(notes, "failed: "+f)
+	}
+	for _, f := range res.Published {
+		notes = append(notes, "failed on the leader: "+f)
 	}
 	r.m.pending.Set(float64(res.Pending))
 
