@@ -64,7 +64,10 @@ published lists. Until then, it keeps the full previous configuration.
 
 By default, a node reports ready while lists load. Set
 `blocking.allowDegraded: false` if a node must wait for all lists that a policy
-uses.
+uses when it starts. After the start, a new list loads while the node stays ready.
+
+A list that failed to load, and that has no older copy, does not make a node wait.
+The policy shows `LoadFailed` and does not apply that list until it loads.
 
 ## Rules
 

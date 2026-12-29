@@ -220,6 +220,10 @@ const (
 	ReasonMissingReference = "MissingReference"
 	// ReasonNotLoaded: a referenced list exists but is not compiled yet.
 	ReasonNotLoaded = "NotLoaded"
+	// ReasonLoadFailed: a referenced list failed to compile or to download
+	// and no older copy exists; the policy applies without it until the
+	// list changes or a download succeeds.
+	ReasonLoadFailed = "LoadFailed"
 	// ReasonModeMismatch: a block list under allowListRefs or the reverse;
 	// the list is applied by its own mode.
 	ReasonModeMismatch = "ModeMismatch"
@@ -292,6 +296,7 @@ type Index struct {
 	none           *Decision
 	lists          map[string]*ListInfo
 	notLoaded      []string
+	failed         []string
 	diags          []Diagnosis
 }
 
@@ -478,6 +483,8 @@ func Build(in Input, opts Options) *Index {
 	ix.diags = slices.Compact(ix.diags)
 	slices.Sort(ix.notLoaded)
 	ix.notLoaded = slices.Compact(ix.notLoaded)
+	slices.Sort(ix.failed)
+	ix.failed = slices.Compact(ix.failed)
 	return ix
 }
 
@@ -543,10 +550,19 @@ func (b *builder) resolveList(lists *blocking.Snapshot, polID, ns, ref, field st
 		return "", false
 	}
 	if name == "" {
-		if known {
+		msg, failed := lists.Failed(id)
+		if !failed {
+			msg, failed = lists.Failed(ref)
+		}
+		switch {
+		case known && failed:
+			// Not loading: it holds no readiness (#332).
+			b.ix.failed = append(b.ix.failed, id)
+			b.diag("Policy", polID, ReasonLoadFailed, "%s %q failed to load and is not applied: %s", field, ref, msg)
+		case known:
 			b.ix.notLoaded = append(b.ix.notLoaded, id)
 			b.diag("Policy", polID, ReasonNotLoaded, "%s %q is not compiled yet", field, ref)
-		} else {
+		default:
 			b.diag("Policy", polID, ReasonMissingReference, "%s %q: no such BlockList in namespace %q", field, ref, ns)
 		}
 		return "", false
@@ -1004,6 +1020,10 @@ func (ix *Index) Diagnoses() []Diagnosis { return slices.Clone(ix.diags) }
 // NotLoaded returns the referenced BlockLists ("namespace/name") that are
 // not compiled yet; empty once every referenced list is loaded.
 func (ix *Index) NotLoaded() []string { return slices.Clone(ix.notLoaded) }
+
+// Failed returns the referenced BlockLists ("namespace/name") that failed to
+// load and have no older copy (ReasonLoadFailed). They are not in NotLoaded.
+func (ix *Index) Failed() []string { return slices.Clone(ix.failed) }
 
 // Identify finds the client's groups. It never returns nil and does not
 // allocate except for a hostname-tier match that joins several groups for

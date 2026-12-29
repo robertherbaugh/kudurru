@@ -162,6 +162,9 @@ type Stage struct {
 	live    atomic.Pointer[defaults]
 	toggle  *Toggle
 	metrics *metrics
+	// loaded is set when Ready first found every referenced list loaded.
+	// From then on a list that loads holds no readiness (#332).
+	loaded atomic.Bool
 }
 
 // defaults are the settings Reconfigure replaces at runtime.
@@ -224,27 +227,43 @@ func (s *Stage) Toggle() *Toggle { return s.toggle }
 // Enabled reports whether blocking applies right now.
 func (s *Stage) Enabled() bool { return !s.live.Load().disabled && s.toggle.Enabled() }
 
-// Ready is the readiness check (checker.Register("blocking", s.Ready)):
-// not ready while a referenced BlockList is not compiled yet, unless
-// AllowDegraded.
+// Ready is the readiness check (checker.Register("blocking", s.Ready)): not
+// ready while a referenced BlockList is not compiled yet, unless
+// AllowDegraded. This only protects the start: after Ready first found every
+// list loaded, a list that a change adds later is a note, and the node stays
+// ready while it loads. With no readiness, the edges and the VIPs would stop
+// every query for the duration, on every node at the same time.
+//
+// A list that failed to load and has no older copy is not loading: it never
+// holds readiness, and is a note (#332). One that a user can make, for
+// example with a source that is not a list, must not stop DNS.
 func (s *Stage) Ready() (bool, []string) {
 	d := s.live.Load()
-	if d.allowDegraded || d.disabled || s.opts.Index == nil {
+	if d.disabled || s.opts.Index == nil {
 		return true, nil
 	}
 	ix := s.opts.Index.Index()
 	if ix == nil {
+		if d.allowDegraded {
+			return true, nil
+		}
 		return false, []string{"blocking: policy index not built yet"}
+	}
+	var notes []string
+	for _, f := range ix.Failed() {
+		notes = append(notes, "blocking: list "+f+" failed to load and is not applied")
 	}
 	missing := ix.NotLoaded()
 	if len(missing) == 0 {
-		return true, nil
+		s.loaded.Store(true)
+		return true, notes
 	}
-	out := make([]string, len(missing))
-	for i, m := range missing {
-		out[i] = "blocking: list " + m + " not loaded"
+	out := make([]string, 0, len(missing)+len(notes))
+	for _, m := range missing {
+		out = append(out, "blocking: list "+m+" not loaded")
 	}
-	return false, out
+	out = append(out, notes...)
+	return d.allowDegraded || s.loaded.Load(), out
 }
 
 func (s *Stage) groupState() map[string]bool {

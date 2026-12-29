@@ -407,3 +407,41 @@ func TestDockerShape(t *testing.T) {
 		t.Error("list not compiled")
 	}
 }
+
+// TestDownloadFailureMarksListFailed: a list whose only source failed to
+// download, with no cached body, is failed in the snapshot, not loading, so
+// that it holds no readiness (#332). When the download works again, the list
+// compiles.
+func TestDownloadFailureMarksListFailed(t *testing.T) {
+	clk := newClock()
+	st := memory.New()
+	srv := newListServer(t, hostsV1)
+	srv.set("404", "", "")
+	applyList(t, st, "ads", v1alpha1.ListSource{URL: srv.URL})
+	rep := newReplica(t, newStoreObjects(st), ResolverOptions{Now: clk.Now, Membership: &cluster.Static{SelfName: "b"}})
+	rep.r.opts.Downloader = NewDownloader(rep.cache, DownloadOptions{Now: clk.Now, AllowLocalAddresses: true})
+	ctx := context.Background()
+	if res, _ := rep.r.Resolve(ctx); res.Waiting != 1 {
+		t.Fatalf("waiting = %d", res.Waiting)
+	}
+	if _, failed := rep.sink.last().Failed("default/ads"); failed {
+		t.Error("a source that has not been tried yet is loading, not failed")
+	}
+	clk.Advance(DefaultFallbackAfter)
+	res, _ := rep.r.Resolve(ctx)
+	if len(res.Failures) != 1 || srv.hits.Load() != 1 {
+		t.Fatalf("after the download: %+v, hits %d", res, srv.hits.Load())
+	}
+	if msg, failed := rep.sink.last().Failed("default/ads"); !failed || !strings.Contains(msg, "404") {
+		t.Errorf("Failed = %q, %v", msg, failed)
+	}
+	srv.set("", "", "")
+	clk.Advance(5 * time.Minute)
+	if res, _ := rep.r.Resolve(ctx); len(res.Failures) != 0 || srv.hits.Load() != 2 {
+		t.Fatalf("after the repair: %+v, hits %d", res, srv.hits.Load())
+	}
+	snap := rep.sink.last()
+	if _, failed := snap.Failed("default/ads"); failed || snap.Contains("ads.example")["default/ads"] == "" {
+		t.Error("the repaired list is not compiled")
+	}
+}

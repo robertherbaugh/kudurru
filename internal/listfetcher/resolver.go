@@ -372,6 +372,10 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 		spec := blocking.Spec{Name: pl.name, Mode: pl.mode, ExternalPolicy: pl.externalPolicy()}
 		ls := internalapi.ListStatus{Name: pl.name}
 		fp.add("list", pl.name, string(pl.mode))
+		// listFailure is the first source that failed without a cached body;
+		// listWaiting: a source can still arrive.
+		var listFailure string
+		var listWaiting bool
 		for i := range pl.sources {
 			ps := &pl.sources[i]
 			if ps.disabled {
@@ -415,17 +419,25 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 			}
 			if !have {
 				if msg, ok := r.failed[ps.key]; ok {
-					res.Failures = append(res.Failures, fmt.Sprintf("%s source %q: %s", pl.name, ps.name, msg))
+					failure := fmt.Sprintf("%s source %q: %s", pl.name, ps.name, msg)
+					res.Failures = append(res.Failures, failure)
+					if listFailure == "" {
+						listFailure = failure
+					}
+					// Not the message: a new error text alone does not rebuild.
+					fp.add(ps.fp("failed")...)
 				} else {
 					res.Waiting++
+					listWaiting = true
 					waiting = append(waiting, fmt.Sprintf("%s source %q: %s", pl.name, ps.name, r.waitReason(wanted, &leader)))
+					fp.add(ps.fp("missing")...)
 				}
-				fp.add(ps.fp("missing")...)
 				continue
 			}
 			f, fe, err := r.opts.Cache.Open(ps.key)
 			if err != nil {
 				res.Waiting++
+				listWaiting = true
 				waiting = append(waiting, fmt.Sprintf("%s source %q: cache: %v", pl.name, ps.name, err))
 				continue
 			}
@@ -441,7 +453,13 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 			// held back as "not compiled yet".
 			spec.Sources = []blocking.Source{emptySource()}
 		}
-		if len(spec.Sources) > 0 || spec.ExternalPolicy {
+		if len(spec.Sources) == 0 && !spec.ExternalPolicy && listFailure != "" && !listWaiting {
+			// Each source failed and none has a body: the snapshot records the
+			// list as failed, so that it does not hold readiness (#332). A
+			// later download changes the fingerprint and compiles it.
+			spec.Err = errors.New(listFailure)
+			specs = append(specs, spec)
+		} else if len(spec.Sources) > 0 || spec.ExternalPolicy {
 			specs = append(specs, spec)
 			statuses = append(statuses, ls)
 		}
