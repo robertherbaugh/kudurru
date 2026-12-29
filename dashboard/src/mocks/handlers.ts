@@ -1687,7 +1687,6 @@ export const handlers = [
     if (g) return g;
     const n = db.nodes.find((x) => x.name === params.name);
     if (!n) return fail(404, 'not_found', `node ${String(params.name)} not found`);
-    if (!n.self) return fail(501, 'not_implemented', "health of other nodes needs scatter-gather over the internal listener", `ask ${n.name} directly`);
     const since = new Date(db.now - 3 * 86_400_000).toISOString();
     return ok({
       node: n.name,

@@ -9,13 +9,13 @@ See if each node is ready and which node accepts changes.
 1. Open **System** > **Nodes**.
 2. Make sure that each node shows ready in the column **Ready**.
 3. Compare the column **Version**. All nodes must have the same version after an upgrade.
-4. Click **Health** in the row with **this node** to see each check of that node.
+4. Click **Health** in the row of a node to see each check of that node.
 
 ![The Nodes page with readiness, versions, leader information and cluster status.](../images/nodes.png)
 
 *Figure 1. The Nodes page.*
 
-You can open **Health** only for the node that serves your dashboard. For another node, open its dashboard.
+The node that serves your dashboard asks the other nodes for their checks. If a node does not answer, **Health** shows the reason.
 
 | Column | Meaning |
 |---|---|
