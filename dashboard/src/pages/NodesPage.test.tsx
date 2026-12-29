@@ -57,6 +57,23 @@ describe('NodesPage', () => {
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
   });
 
+  it('shows the health components of another node', async () => {
+    renderWithApp(<NodesPage />, { route: '/nodes' });
+    const table = await screen.findByRole('table', { name: 'Nodes' });
+    const peer = within(table).getByText('kudurru-1').closest('tr')!;
+    fireEvent.click(within(peer).getByRole('button', { name: 'Health' }));
+    const health = await screen.findByRole('table', { name: 'Health components of kudurru-1' });
+    expect(within(health).getByText('zonecache')).toBeInTheDocument();
+  });
+
+  it('shows why another node gave no health', async () => {
+    server.use(http.get(`${API}/nodes/kudurru-1/health`, () => HttpResponse.json({ error: { key: 'unavailable', message: 'peer health: timeout' } }, { status: 503 })));
+    renderWithApp(<NodesPage />, { route: '/nodes' });
+    const table = await screen.findByRole('table', { name: 'Nodes' });
+    fireEvent.click(within(within(table).getByText('kudurru-1').closest('tr')!).getByRole('button', { name: 'Health' }));
+    expect(await screen.findByText(/peer health: timeout/, {}, { timeout: 5000 })).toBeInTheDocument();
+  });
+
   it('shows the health components of this node', async () => {
     renderWithApp(<NodesPage />, { route: '/nodes' });
     const table = await screen.findByRole('table', { name: 'Nodes' });

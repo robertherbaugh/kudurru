@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -77,7 +78,7 @@ func TestDictionaryMigration(t *testing.T) {
 			if result.PlaceholderCount() != 0 {
 				t.Fatalf("placeholders for a valid database: %v", result.Placeholders)
 			}
-			if result.SchemaVersion != central.SchemaVersion || result.CompatVersion != central.CompatVersion || len(result.Applied) != 3 || result.Applied[0] != 4 || result.Applied[1] != 5 || result.Applied[2] != 6 {
+			if result.SchemaVersion != central.SchemaVersion || result.CompatVersion != central.CompatVersion || !slices.Equal(result.Applied, []int{4, 5, 6, 7}) {
 				t.Fatalf("migration result: %+v", result)
 			}
 			var node, domain, clients, total int64

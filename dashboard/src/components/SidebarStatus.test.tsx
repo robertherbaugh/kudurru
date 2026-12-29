@@ -9,6 +9,30 @@ import { API, renderWithApp, testQueryClient } from '../test/utils';
 import { LicenseBanner } from './LicenseBanner';
 import { SidebarStatus } from './SidebarStatus';
 
+describe('sidebar status', () => {
+  const down = (path: string, status = 503) => http.get(`${API}${path}`, () => HttpResponse.json({ error: { key: status === 403 ? 'forbidden' : 'unavailable', message: 'no' } }, { status }));
+
+  it('does not call the API unreachable when only the statistics fail', async () => {
+    server.use(down('/stats/summary'));
+    renderWithApp(<SidebarStatus />);
+    expect((await screen.findAllByText('Statistics unavailable')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('API unreachable')).toBeNull();
+  });
+
+  it('counts a refused node list as an answer', async () => {
+    server.use(down('/stats/summary'), down('/nodes', 403));
+    renderWithApp(<SidebarStatus />);
+    expect((await screen.findAllByText('Statistics unavailable')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('API unreachable')).toBeNull();
+  });
+
+  it('calls the API unreachable when nothing answers', async () => {
+    server.use(down('/stats/summary'), down('/nodes'));
+    renderWithApp(<SidebarStatus />);
+    expect((await screen.findAllByText('API unreachable')).length).toBeGreaterThan(0);
+  });
+});
+
 describe('sidebar runtime metadata', () => {
   it('uses the serving node version in a mixed cluster and shares existing license data', async () => {
     mockDB().nodes = [

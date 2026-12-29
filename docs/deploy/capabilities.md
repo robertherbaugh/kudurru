@@ -46,9 +46,9 @@ A key such as `read_only` is the answer that you get. See [Refusal keys](#refusa
 | Provider sign-in in the CLI | Yes | Yes | `primary_required` | `cli_login_unavailable` |
 | Sign-out at the provider | Yes | Yes | On the primary only | `provider_logout_unavailable` |
 | Authenticator codes | Yes | Set up: `read_only` | Set up: `primary_required` | `factor_management_unavailable` |
-| List and end sessions | Yes | Yes | Yes | `sessions_unavailable` |
+| List and end sessions | Yes | Yes | Yes | Yes |
 | Manage local users | Yes | `read_only` | `primary_required` | `user_management_unavailable` |
-| Manage provider accounts | Yes | `read_only` | `primary_required` | `external_users_unavailable` |
+| Manage provider accounts | Yes | `read_only` | `primary_required` | Yes |
 | Manage service accounts and providers through the API | Yes | `read_only` | `primary_required` | `iam_management_unavailable`: use `kubectl` |
 | Manage [role bindings](rolebindings.md) through the API | Yes | `read_only` | `primary_required` | `unavailable`: use `kubectl` |
 
@@ -119,8 +119,6 @@ CAUTION: Do not send these requests again before you read the current state. The
 | <a id="factor_unavailable"></a>`factor_unavailable` | Sign in with an authenticator code | Sign in without a code |
 | <a id="user_management_unavailable"></a>`user_management_unavailable` | Manage local users | Provider sign-in with role bindings. To set a password, run `kudurru admin reset-password` in the pod. |
 | <a id="iam_management_unavailable"></a>`iam_management_unavailable` | Manage service accounts and identity providers through the API | `kubectl` with the `ServiceAccount` and `IdentityProvider` objects of kudurru |
-| <a id="sessions_unavailable"></a>`sessions_unavailable` | List and end sessions | Sign out in the browser. Sessions end after `auth.session.lifetime`. |
-| <a id="external_users_unavailable"></a>`external_users_unavailable` | Manage provider accounts | The identity provider and role bindings |
 | <a id="cli_login_unavailable"></a>`cli_login_unavailable` | Provider sign-in in the CLI | `kudurru login --username` or a token |
 | <a id="provider_logout_unavailable"></a>`provider_logout_unavailable` | Sign out at the provider | Your kudurru session ended. End the other session at the provider. |
 

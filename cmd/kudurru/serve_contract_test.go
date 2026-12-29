@@ -44,6 +44,8 @@ func TestForwardedShapes(t *testing.T) {
 		{api.ServiceAccountInfo{}, stack.ServiceAccountInfo{}},
 		{api.RoleBindingInfo{}, stack.RoleBindingInfo{}},
 		{api.IdentityProviderInfo{}, stack.IdentityProviderInfo{}},
+		{api.SessionRecordInfo{}, stack.SessionInfo{}},
+		{api.ExternalUser{}, stack.ExternalUserInfo{}},
 	} {
 		doc, actual := reflect.TypeOf(pair.doc), reflect.TypeOf(pair.real)
 		if d, r := jsonShape(doc), jsonShape(actual); d != r {
@@ -87,8 +89,18 @@ func TestForwardedShapes(t *testing.T) {
 		t.Fatalf("login %+v", login)
 	}
 	c.csrf = login.CSRF
-	c.call(http.MethodGet, "/auth/sessions", nil, http.StatusServiceUnavailable, nil)
-	c.call(http.MethodDelete, "/auth/sessions/unavailable", nil, http.StatusServiceUnavailable, nil)
+	// D463: the Kubernetes stack stores sessions and external accounts.
+	var sessions api.AuthList[api.SessionRecordInfo]
+	c.call(http.MethodGet, "/auth/sessions", nil, http.StatusOK, &sessions)
+	if len(sessions.Items) != 1 || !sessions.Items[0].Current || sessions.Items[0].Revoked {
+		t.Fatalf("sessions %+v, want the current one", sessions)
+	}
+	c.call(http.MethodDelete, "/auth/sessions/unknown", nil, http.StatusNotFound, nil)
+	var accounts api.AuthList[api.ExternalUser]
+	c.call(http.MethodGet, "/iam/external-users", nil, http.StatusOK, &accounts)
+	if len(accounts.Items) != 0 {
+		t.Fatalf("external accounts %+v, want none before a provider sign-in", accounts)
+	}
 	c.call(http.MethodGet, "/auth/totp", nil, http.StatusServiceUnavailable, nil)
 	c.call(http.MethodPost, "/auth/totp/setup", api.TOTPProofRequest{CurrentPassword: "unused-password"}, http.StatusServiceUnavailable, nil)
 	c.call(http.MethodPost, "/auth/totp/confirm", api.TOTPConfirmRequest{CurrentPassword: "unused-password", Challenge: "unavailable", Code: "123456"}, http.StatusServiceUnavailable, nil)

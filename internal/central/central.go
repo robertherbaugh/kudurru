@@ -73,6 +73,9 @@ const DefaultMigrateTimeout = 6 * time.Hour
 // migration.
 var connectTimeout = 30 * time.Second
 
+// pingTimeout bounds one health check.
+var pingTimeout = 5 * time.Second
+
 // State is what the node knows of the database.
 type State struct {
 	// Ready: connected, version checked, schema migrated.
@@ -236,13 +239,38 @@ func (d *DB) Run(ctx context.Context) error {
 }
 
 func (d *DB) ping(ctx context.Context) error {
-	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := d.pool.Ping(pctx); err != nil {
+	err := d.pingPool(ctx)
+	if err != nil && ctx.Err() == nil && d.poolBusy() {
+		// The ping waited for a connection that this node's own reads hold.
+		// That says nothing about the database, so ask on another connection.
+		err = d.pingDirect(ctx)
+	}
+	if err != nil {
 		d.metrics.errors.WithLabelValues("ping").Inc()
+	}
+	return err
+}
+
+func (d *DB) pingPool(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	return d.pool.Ping(ctx)
+}
+
+func (d *DB) poolBusy() bool {
+	st := d.pool.Stat()
+	return st.AcquiredConns() >= st.MaxConns()
+}
+
+func (d *DB) pingDirect(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	conn, err := pgx.ConnectConfig(ctx, d.pool.Config().ConnConfig)
+	if err != nil {
 		return err
 	}
-	return nil
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	return conn.Ping(ctx)
 }
 
 func (d *DB) connect(ctx context.Context) error {

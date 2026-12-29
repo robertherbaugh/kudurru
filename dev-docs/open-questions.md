@@ -22,7 +22,7 @@ These were the decisions the architecture left to the project owner. Answers are
 |---|---|---|---|
 | 1 | **Project home.** Module `github.com/robertherbaugh/kudurru`, images under `ghcr.io/robertherbaugh/`, CRD group `kudurru.io`. | 2026-10-10 | D49 |
 | 2 | **Compose HA ladder.** v0.1 static twins, v0.2 follower mode with fenced promote, v1.0 raft. | 2026-10-10 | D50 |
-| 3 | **Sessions.** Sealed cookies in v0.1 for both modes; SQLite session store in v0.2 for Docker; optional external store for Kubernetes in v1.0. | 2026-10-10 | D54 |
+| 3 | **Sessions.** Sealed cookies in v0.1 for both modes; SQLite session store in v0.2 for Docker; optional external store for Kubernetes in v1.0. | 2026-10-10 | D54; revised by D463 (records in Secrets on Kubernetes) |
 | 4 | **Kubernetes as a DNS data source.** `external` zones from Ingress, Gateway API routes and LoadBalancer Services in v0.2; `cluster.local` stays with CoreDNS before 1.x. | 2026-10-10 | D64 |
 | 5 | **Blocked-services and safe-search data.** A kudurru-owned, permissively licensed catalogue in a separate data repository, shipped in **v0.1** (M2). | 2026-10-10 | D60; revised by D120 (embedded catalogue in v0.1, the data repository waits for the owner) |
 | 6 | **DHCP.** Opt-in DHCPv4 ships in v0.1.0 on Linux with either store: node-local SQLite setup and leases with standalone or three-node quorum failover, or `DHCPScope`/`DHCPLease` objects served by one elected replica through a relay on the Kubernetes store. DHCPv6 remains excluded. | 2026-10-17 (revised) | D171–D180; [DHCP deployment](../docs/deploy/dhcp.md), supersedes D42/D52 and D171's original release target |

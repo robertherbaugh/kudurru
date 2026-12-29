@@ -7,7 +7,7 @@ See the LICENSE file in the repository root.
 
 // Package v1alpha1 holds the internal kudurru.io/v1alpha1 kinds of the
 // identity layer (dev-docs/design-record.md §4.1, §8, decision D26): LocalUser,
-// APIToken and PrincipalState. Public IAM configuration lives in api/v1alpha1.
+// APIToken, PrincipalState, Session and ExternalAccount. Public IAM configuration lives in api/v1alpha1.
 //
 // They share the kudurru.io/v1alpha1 group version with the public kinds so
 // that object files and `kudurru apply` read them with the same apiVersion,
@@ -40,13 +40,15 @@ const (
 	KindRoleBinding      = "RoleBinding"
 	KindIdentityProvider = "IdentityProvider"
 	KindMigrationRun     = "MigrationRun"
+	KindSession          = "Session"
+	KindExternalAccount  = "ExternalAccount"
 )
 
 // Kinds lists every internal kind, sorted. Store drivers receive it as
 // Options.InternalKinds: sqlite skips the CRD validator for them (they call
 // Validate instead) and omits them from safe snapshots; kube maps them to
 // Secrets.
-var Kinds = []string{KindAPIToken, KindLocalUser, KindMigrationRun, KindPrincipalState}
+var Kinds = []string{KindAPIToken, KindExternalAccount, KindLocalUser, KindMigrationRun, KindPrincipalState, KindSession}
 
 // Namespaced retains the identity model scope lookup. ServiceAccount and
 // RoleBinding are public namespaced kinds; all private kinds are cluster-scoped.
@@ -80,6 +82,8 @@ func addKnownTypes(s *runtime.Scheme) error {
 		&APIToken{}, &APITokenList{},
 		&PrincipalState{}, &PrincipalStateList{},
 		&MigrationRun{}, &MigrationRunList{},
+		&Session{}, &SessionList{},
+		&ExternalAccount{}, &ExternalAccountList{},
 	)
 	metav1.AddToGroupVersion(s, public.GroupVersion)
 	return nil

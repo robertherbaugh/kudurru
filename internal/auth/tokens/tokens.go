@@ -362,6 +362,20 @@ func (t *Tokens) RevokeOwner(ctx context.Context, ownerID string) (int, error) {
 	return n, nil
 }
 
+// RevokeOwnerUntil deletes the tokens of ownerID that were created at or
+// before notAfter.
+func (t *Tokens) RevokeOwnerUntil(ctx context.Context, ownerID string, notAfter time.Time) error {
+	for _, tok := range t.List(ownerID) {
+		if tok.CreationTimestamp.After(notAfter) {
+			continue
+		}
+		if err := t.Revoke(ctx, tok.Name); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
 // ServiceAccountID is the Principal.ID of a kudurru service account.
 func ServiceAccountID(namespace, name string) string { return "sa:" + namespace + "/" + name }
 

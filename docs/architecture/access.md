@@ -72,11 +72,14 @@ A session ends after 12 hours at most, or when the idle time of 30 minutes is ov
 
 | | SQLite | Kubernetes |
 |---|---|---|
-| Where the session is | In the store and in the cookie | In the cookie only |
+| Where the session is | In the store and in the cookie | In the cookie, with a record in the store |
 | Start of the idle time | The sign-in. Activity does not extend the session | The last activity |
-| See and end one session | Yes | No. A session ends at sign-out or when its time is over |
+| See and end one session | Yes | Yes |
 | Groups of an OIDC user | From the sign-in | From the sign-in |
 | Removal of a role binding | Applies to open sessions | Applies to open sessions |
+
+A cookie without its record in the store does not work. Thus you can end a session before its time is over.
+kudurru also keeps an account for each person who signs in through a provider. If you disable the account, its sessions and tokens stop.
 
 If you change the groups at the provider, the user must sign in again.
 All nodes use the same encryption key. Thus a session works on each node.

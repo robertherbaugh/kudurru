@@ -6,11 +6,18 @@ import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { useSideNavCollapse } from '@astryxdesign/core/SideNav';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
+import { ApiError } from '../api/client';
 import { useLicense, useNodes, useSummary } from '../api/hooks';
 import { formatQPS, formatVersion } from '../lib/format';
 import { navPlanLabel } from '../lib/license';
 import { readiness } from '../lib/nodes';
 import { BlockingControl } from './BlockingControl';
+
+/** The API gave no usable answer: no connection, or a server error. A refusal
+ * (403 without cluster.read) is an answer. */
+function noAnswer(err: unknown): boolean {
+  return !!err && !(err instanceof ApiError && err.status >= 400 && err.status < 500);
+}
 
 export function SidebarStatus() {
   const summary = useSummary();
@@ -21,18 +28,25 @@ export function SidebarStatus() {
   // Use this server's version, regardless of the selected stats node.
   const version = formatVersion(list.find((n) => n.self)?.version);
   const plan = navPlanLabel(license.isError ? undefined : license.data);
-  // Peers report no readiness yet; only an explicit false counts as down.
+  // A peer that did not answer has no readiness; only an explicit false counts as down.
   const down = list.filter((n) => n.ready === false);
-  const healthy = !summary.isError && !nodes.isError && down.length === 0;
-  const statusLabel = summary.isError
+  // The statistics can fail alone (a slow or absent central database). That is
+  // not an unreachable API, and DNS does not depend on it.
+  const unreachable = summary.isError && noAnswer(nodes.error);
+  const problem = unreachable
     ? 'API unreachable'
     : down.length
       ? `${down.length} node${down.length === 1 ? '' : 's'} not ready`
-      : 'All systems normal';
+      : summary.isError
+        ? 'Statistics unavailable'
+        : noAnswer(nodes.error)
+          ? 'Node status unavailable'
+          : undefined;
+  const statusLabel = problem ?? 'All systems normal';
   return (
     <VStack as="section" aria-label="Status" gap={1.5} paddingBlock={2} paddingInline={3}>
       <HStack gap={2} vAlign="center">
-        <StatusDot variant={healthy ? 'success' : summary.isError ? 'error' : 'warning'} label={statusLabel} isPulsing={!healthy} />
+        <StatusDot variant={!problem ? 'success' : unreachable ? 'error' : 'warning'} label={statusLabel} isPulsing={!!problem} />
         <Text type="supporting" color="primary">
           {statusLabel}
         </Text>

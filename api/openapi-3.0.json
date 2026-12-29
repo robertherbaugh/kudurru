@@ -26992,7 +26992,7 @@
     },
     "/iam/external-users/{name}/disable": {
       "post": {
-        "description": "Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.",
+        "description": "Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.",
         "operationId": "disableExternalUser",
         "parameters": [
           {
@@ -27113,7 +27113,7 @@
     },
     "/iam/external-users/{name}/enable": {
       "post": {
-        "description": "Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.",
+        "description": "Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.",
         "operationId": "enableExternalUser",
         "parameters": [
           {
@@ -27234,7 +27234,7 @@
     },
     "/iam/external-users/{name}/logout": {
       "post": {
-        "description": "Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.",
+        "description": "Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.",
         "operationId": "logoutExternalUser",
         "parameters": [
           {

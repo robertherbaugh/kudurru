@@ -1,6 +1,6 @@
-// Node readiness as the UI shows it (GET /nodes). Only this node reports
-// `ready`; peers leave it out until scatter-gather over the internal
-// listener lands, so a missing value is "unknown", not "not ready".
+// Node readiness as the UI shows it (GET /nodes). The serving node asks its
+// peers over the internal listener. A peer that did not answer has no `ready`,
+// so a missing value is "unknown", not "not ready".
 import type { NodeInfo } from '../api/types';
 
 export interface Readiness {
