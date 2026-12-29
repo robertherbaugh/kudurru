@@ -14,11 +14,16 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/policy"
 )
 
-// swapIndex is an IndexSource whose Index a test replaces, as the policy
-// view does after a change.
-type swapIndex struct{ ix atomic.Pointer[policy.Index] }
+// swapIndex is a SyncedIndexSource whose Index a test replaces, as the
+// policy view does after a change.
+type swapIndex struct {
+	ix       atomic.Pointer[policy.Index]
+	unsynced atomic.Bool
+}
 
 func (s *swapIndex) Index() *policy.Index { return s.ix.Load() }
+
+func (s *swapIndex) SyncedIndex() (*policy.Index, bool) { return s.ix.Load(), !s.unsynced.Load() }
 
 // readyIndex builds the index of one policy that references the given lists,
 // with the compiled lists of specs.
@@ -77,10 +82,18 @@ func TestReadyIgnoresFailedList(t *testing.T) {
 // later loads while the node stays ready.
 func TestReadyOnlyAtStart(t *testing.T) {
 	src := &swapIndex{}
+	src.unsynced.Store(true)
 	s, _ := New(Options{Index: src})
 	if ok, _ := s.Ready(); ok {
 		t.Error("no index yet: not ready")
 	}
+	// The empty index of the snapshot before the store synced references no
+	// list. It is ready, but does not end the protection of the start.
+	src.ix.Store(readyIndex(t, nil))
+	if ok, why := s.Ready(); !ok || len(why) != 0 {
+		t.Errorf("empty unsynced index: %v %v", ok, why)
+	}
+	src.unsynced.Store(false)
 	src.ix.Store(readyIndex(t, []string{"ads"}))
 	if ok, why := s.Ready(); ok || len(why) != 1 || !strings.Contains(why[0], ns+"/ads") {
 		t.Errorf("start, list loading: %v %v", ok, why)

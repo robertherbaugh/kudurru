@@ -85,6 +85,15 @@ type IndexSource interface {
 	Index() *policy.Index
 }
 
+// SyncedIndexSource is an IndexSource that also says whether the Index is
+// built from the objects of the store or local.db, not from the empty set
+// before the first sync. policy.Source implements it; Ready reads both from
+// one snapshot. For an IndexSource without it, every Index counts as synced.
+type SyncedIndexSource interface {
+	IndexSource
+	SyncedIndex() (ix *policy.Index, synced bool)
+}
+
 // Options configures the stage.
 type Options struct {
 	// RPZ supplies required transferred feeds from the request's pinned
@@ -242,7 +251,10 @@ func (s *Stage) Ready() (bool, []string) {
 	if d.disabled || s.opts.Index == nil {
 		return true, nil
 	}
-	ix := s.opts.Index.Index()
+	ix, synced := s.opts.Index.Index(), true
+	if src, ok := s.opts.Index.(SyncedIndexSource); ok {
+		ix, synced = src.SyncedIndex()
+	}
 	if ix == nil {
 		if d.allowDegraded {
 			return true, nil
@@ -255,7 +267,11 @@ func (s *Stage) Ready() (bool, []string) {
 	}
 	missing := ix.NotLoaded()
 	if len(missing) == 0 {
-		s.loaded.Store(true)
+		if synced {
+			// The empty index before the sync references no list: it is
+			// ready, but must not end the protection of the start.
+			s.loaded.Store(true)
+		}
 		return true, notes
 	}
 	out := make([]string, 0, len(missing)+len(notes))
