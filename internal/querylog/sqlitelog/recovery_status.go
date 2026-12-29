@@ -7,16 +7,11 @@ import (
 
 // selectSources finds the sources of the selected node once for the whole
 // read: those registered for it now, and those with a retained reference to it.
-// A renamed source's old node is not reassigned. Each part reads the rows of
-// one node by its index; a test for each source reads them once per source.
-// query_domain_hour has a row for each retained fact and is much smaller.
+// A renamed source's old node is not reassigned.
 func (t *rtx) selectSources(ctx context.Context) error {
 	args := []any{t.node}
-	parts := []string{"SELECT s.id FROM source s WHERE s.node=(SELECT name FROM dict_node WHERE id=?)"}
-	for _, table := range append([]string{"query_domain_hour"}, rollupTableNames()...) {
-		parts = append(parts, "SELECT ref.source FROM "+table+" ref WHERE ref.source IS NOT NULL"+t.nodeWhere("ref.", &args))
-	}
-	rows, err := t.QueryContext(ctx, strings.Join(parts, " UNION "), args...)
+	where := "s.node=(SELECT name FROM dict_node WHERE id=?) OR " + t.sourceRefWhere("s.id", &args)
+	rows, err := t.QueryContext(ctx, "SELECT s.id FROM source s WHERE "+where, args...)
 	if err != nil {
 		return err
 	}
@@ -30,6 +25,18 @@ func (t *rtx) selectSources(ctx context.Context) error {
 		t.sources = append(t.sources, id)
 	}
 	return rows.Err()
+}
+
+// sourceRefWhere is "a retained row of the selected node names this source".
+// Like legacyNodeWhere, each table answers with one probe of an index, here on
+// (node, source) from migration 0007: the lowest source of the node at or above
+// id is id itself. The cost does not grow with the history of the node.
+func (t *rtx) sourceRefWhere(id string, args *[]any) string {
+	var parts []string
+	for _, table := range append([]string{"query_domain_hour"}, rollupTableNames()...) {
+		parts = append(parts, id+"=(SELECT min(ref.source) FROM "+table+" ref WHERE ref.source>="+id+t.nodeWhere("ref.", args)+")")
+	}
+	return strings.Join(parts, " OR ")
 }
 
 // sourceWhere limits source rows to those of the selected node (selectSources).
