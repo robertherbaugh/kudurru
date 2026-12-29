@@ -9,6 +9,7 @@ import (
 	"github.com/miekg/dns"
 
 	"github.com/robertherbaugh/kudurru/internal/api"
+	"github.com/robertherbaugh/kudurru/internal/blocking"
 	"github.com/robertherbaugh/kudurru/internal/policy"
 )
 
@@ -116,6 +117,23 @@ func TestRunServeSQLiteBlockingFailedList(t *testing.T) {
 	stored["spec"] = map[string]any{"sources": []any{map[string]any{"inline": []string{"a\x00b.example"}}}}
 	client.call(http.MethodPut, "/objects/blocklists/default/bad", stored, http.StatusOK, nil)
 	assertFailed(client, true)
+
+	// A list in use that a change makes bad keeps its previous version.
+	stored = nil
+	client.call(http.MethodGet, "/objects/blocklists/default/blocked", nil, http.StatusOK, &stored)
+	good := stored["spec"]
+	stored["spec"] = map[string]any{"sources": []any{map[string]any{"inline": []string{"<html>"}}}}
+	client.call(http.MethodPut, "/objects/blocklists/default/blocked", stored, http.StatusOK, nil)
+	if got := failures(client)["BlockList/default/blocked"]; !strings.HasSuffix(got, blocking.PreviousInUse) {
+		t.Fatalf("diagnosis of the changed list: %q", got)
+	}
+	waitReady()
+	assertMountedBlockingDNS(t, cfg, true)
+	stored = nil
+	client.call(http.MethodGet, "/objects/blocklists/default/blocked", nil, http.StatusOK, &stored)
+	stored["spec"] = good
+	client.call(http.MethodPut, "/objects/blocklists/default/blocked", stored, http.StatusOK, nil)
+
 	client.call(http.MethodDelete, "/objects/blocklists/default/bad", nil, http.StatusNoContent, nil)
 	if got := failures(client); len(got) != 0 {
 		t.Fatal("the deleted list is still diagnosed", got)

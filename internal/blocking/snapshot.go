@@ -23,9 +23,9 @@ type Snapshot struct {
 	lists      []*List // sorted by name
 	byName     map[string]*List
 	generation uint64
-	// failed holds the lists that did not load, as name -> error text: see
-	// Failed and WithFailed.
-	failed map[string]string
+	// loadErrors holds the lists that did not load completely, as name ->
+	// error text: see LoadErrors and Failed.
+	loadErrors map[string]string
 }
 
 // NewSnapshot returns a snapshot of the given lists. Names must be unique.
@@ -51,37 +51,39 @@ func (s *Snapshot) Generation() uint64 { return s.generation }
 // List returns the named list or nil.
 func (s *Snapshot) List(name string) *List { return s.byName[name] }
 
-// WithFailed returns a snapshot with the lists of s that also reports failed
-// (list name -> error text) as failed. Unlike the failed lists of Rebuild,
-// these can be in the snapshot, without the sources that failed (#333).
-func (s *Snapshot) WithFailed(failed map[string]string) *Snapshot {
-	if len(failed) == 0 {
+// PreviousInUse ends the load error of a list that kept its previous version.
+const PreviousInUse = "; the previous version stays in use"
+
+// WithLoadErrors returns a snapshot with the lists of s and these load errors
+// (list name -> text), for a snapshot that Rebuild did not make.
+func (s *Snapshot) WithLoadErrors(errs map[string]string) *Snapshot {
+	if len(errs) == 0 {
 		return s
 	}
 	out := *s
-	out.failed = maps.Clone(failed)
+	out.loadErrors = maps.Clone(errs)
 	return &out
 }
 
-// Failed returns the error of a list that failed to compile or to load.
-// After Rebuild such a list is not in the snapshot: no previous version
-// existed. In a complete candidate (WithFailed) it is, without the sources
-// that failed. It stays failed until its spec changes: it is not loading
-// (#332).
-func (s *Snapshot) Failed(name string) (string, bool) {
-	if s == nil {
-		return "", false
-	}
-	msg, ok := s.failed[name]
-	return msg, ok
-}
-
-// FailedLists returns the failed lists as name -> error text (see Failed).
-func (s *Snapshot) FailedLists() map[string]string {
+// LoadErrors returns, as name -> error text, each list whose stored version
+// did not load completely. The snapshot can still contain such a list: its
+// previous version, or the sources that did load (#333).
+func (s *Snapshot) LoadErrors() map[string]string {
 	if s == nil {
 		return nil
 	}
-	return maps.Clone(s.failed)
+	return maps.Clone(s.loadErrors)
+}
+
+// Failed returns the error of a list that is not in the snapshot because
+// it failed to compile or to load, and no previous version existed. Such a
+// list stays failed until its spec changes: it is not loading (#332).
+func (s *Snapshot) Failed(name string) (string, bool) {
+	if s == nil || s.byName[name] != nil {
+		return "", false
+	}
+	msg, ok := s.loadErrors[name]
+	return msg, ok
 }
 
 // Lists returns all lists sorted by name.
@@ -289,7 +291,7 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 	if prev != nil {
 		gen = prev.generation
 	}
-	var failed map[string]string
+	loadErrors := map[string]string{}
 	reports := make([]ListReport, 0, len(specs))
 	lists := make([]*List, 0, len(specs))
 	seen := make(map[string]bool, len(specs))
@@ -314,12 +316,10 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 		switch {
 		case err != nil && old != nil:
 			l, r.KeptOld = old, true
+			loadErrors[spec.Name] = err.Error() + PreviousInUse
 		case err != nil:
 			l = nil
-			if failed == nil {
-				failed = map[string]string{}
-			}
-			failed[spec.Name] = err.Error()
+			loadErrors[spec.Name] = err.Error()
 		case l == old:
 			r.Reused = true
 		}
@@ -341,6 +341,6 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 		// Unreachable: duplicate names are filtered above.
 		panic(err)
 	}
-	s.failed = failed
+	s.loadErrors = loadErrors
 	return s, reports
 }

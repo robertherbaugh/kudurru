@@ -12,7 +12,6 @@ import (
 
 	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/blocking"
-	"github.com/robertherbaugh/kudurru/internal/blocking/matcher"
 	"github.com/robertherbaugh/kudurru/internal/blocking/parser"
 )
 
@@ -49,17 +48,17 @@ func TestPrepareCompleteServesWithoutAListThatDoesNotCompile(t *testing.T) {
 			if !slices.Equal(got.Failed, []string{"default/bad"}) {
 				t.Fatalf("failed = %v", got.Failed)
 			}
-			msg, failed := got.Snapshot.Failed("default/bad")
+			msg, failed := got.Snapshot.LoadErrors()["default/bad"]
 			if !failed || !strings.Contains(msg, test.reason.Error()) || !strings.Contains(msg, "default/bad") || strings.Contains(msg, "secret-content") {
 				t.Fatalf("failed = %v, message %q", failed, msg)
 			}
-			if _, failed := got.Snapshot.Failed("default/good"); failed {
+			if _, failed := got.Snapshot.LoadErrors()["default/good"]; failed {
 				t.Fatal("the good list is reported as failed")
 			}
 
 			empty := inlineList("bad", public.ListSource{Inline: []string{}})
 			corrected, err := PrepareComplete(t.Context(), []*public.BlockList{empty, good}, opts)
-			if err != nil || corrected.Identity == got.Identity || len(corrected.Failed) != 0 || len(corrected.Snapshot.FailedLists()) != 0 {
+			if err != nil || corrected.Identity == got.Identity || len(corrected.Failed) != 0 || len(corrected.Snapshot.LoadErrors()) != 0 {
 				t.Fatalf("an empty list looks like a failed one: %v", err)
 			}
 		})
@@ -78,7 +77,7 @@ func TestPrepareCompleteAppliesTheGoodSourcesOfAFailedList(t *testing.T) {
 	if got.Snapshot.Contains("good.example.test", "default/mixed") == nil {
 		t.Fatal("the good source does not apply")
 	}
-	if msg, failed := got.Snapshot.Failed("default/mixed"); !failed || !strings.Contains(msg, `source "bad"`) || strings.Contains(msg, `source "good"`) {
+	if msg, failed := got.Snapshot.LoadErrors()["default/mixed"]; !failed || !strings.Contains(msg, `source "bad"`) || strings.Contains(msg, `source "good"`) {
 		t.Fatalf("failed = %v, message %q", failed, msg)
 	}
 
@@ -94,7 +93,7 @@ func TestPrepareCompleteAppliesTheGoodSourcesOfAFailedList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if msg, failed := got.Snapshot.Failed("default/remote"); !failed || !strings.Contains(msg, "lists.example.test") || strings.Contains(msg, "secret") || strings.Contains(msg, "password") {
+	if msg, failed := got.Snapshot.LoadErrors()["default/remote"]; !failed || !strings.Contains(msg, "lists.example.test") || strings.Contains(msg, "secret") || strings.Contains(msg, "password") {
 		t.Fatalf("failed = %v, message %q", failed, msg)
 	}
 }
@@ -120,55 +119,6 @@ func TestPrepareCompleteFailedListKeepsItsRPZPolicy(t *testing.T) {
 	got := selected(inlineList("feed", rpz, public.ListSource{Name: "bad", Inline: []string{"<html>"}}))
 	if len(want) != 1 || !slices.Equal(got, want) {
 		t.Fatalf("selected %v, want %v", got, want)
-	}
-}
-
-// A list that is too large alone is a failed list. When only the sum of the
-// lists is too large, no list is at fault and the candidate is refused
-// (TestPrepareCompleteAggregateProgramRefusal).
-func TestPrepareCompleteListOverItsOwnProgramLimit(t *testing.T) {
-	_, _, opts := completeFixture(t)
-	good := inlineList("good", public.ListSource{Inline: []string{"good.example.test"}})
-	small := inlineList("a-small", public.ListSource{Format: "regex", Inline: []string{"a.*z"}})
-	large := inlineList("large", public.ListSource{Format: "regex", Inline: []string{"a.*z", "b.*y", "c.*x", "d.*w"}})
-	bytes := func(list *public.BlockList) int64 {
-		t.Helper()
-		got, err := PrepareComplete(t.Context(), []*public.BlockList{list}, opts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got.Snapshot.List(ListName(list.Namespace, list.Name)).ProgramBytes()
-	}
-	smallBytes, largeBytes := bytes(small), bytes(large)
-	if largeBytes <= smallBytes+1 {
-		t.Fatalf("small %d, large %d bytes", smallBytes, largeBytes)
-	}
-	for name, edit := range map[string]func(*CompleteOptions){
-		"list limit":      func(o *CompleteOptions) { o.Compile.ProgramBytes = largeBytes - 1 },
-		"candidate limit": func(o *CompleteOptions) { o.MaxProgramBytes = largeBytes - 1 },
-	} {
-		t.Run(name, func(t *testing.T) {
-			o := opts
-			edit(&o)
-			parent := matcher.NewProgramBudget(128 << 20)
-			o.Compile.ProgramBudget = parent
-			got, err := PrepareComplete(t.Context(), []*public.BlockList{small, large, good}, o)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(got.Failed, []string{"default/large"}) || got.Snapshot.Contains("good.example.test", "default/good") == nil ||
-				got.Snapshot.Contains("abz", "default/a-small") == nil || got.Snapshot.Contains("bay", "default/large") != nil {
-				t.Fatalf("failed = %v", got.Failed)
-			}
-			if parent.Used() != smallBytes {
-				t.Fatalf("%d bytes reserved, want %d", parent.Used(), smallBytes)
-			}
-		})
-	}
-	// Each list fits alone: refused, whichever list comes last.
-	opts.MaxProgramBytes = largeBytes + smallBytes - 1
-	if got, err := PrepareComplete(t.Context(), []*public.BlockList{small, large}, opts); got != nil || !errors.Is(err, matcher.ErrProgramBudget) || !errors.Is(err, ErrIncomplete) {
-		t.Fatalf("the sum of the lists: %v, %v", got, err)
 	}
 }
 

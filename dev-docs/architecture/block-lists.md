@@ -168,15 +168,28 @@ A body that cannot be read, a digest mismatch, an ambiguous source name or a
 cancellation rejects the whole candidate. The publisher retains its previous
 complete bundle.
 
-The content of one list does not reject the candidate (D460). A source that is
-not a list (binary or HTML) contributes nothing, and the other sources of the
-list apply. A list that exceeds its expression program budget when it is
-compiled alone stays in the candidate as an empty list. When only the sum of the
-lists exceeds the budget, no list is at fault and the candidate is rejected.
-`PreparedLists.Failed` names the failed lists, `Snapshot.Failed` gives the reason,
-and the identity of the candidate has a `failed` marker. Diagnosis shows
-`LoadFailed` on the BlockList, also when no policy uses it. A failed list with an
-RPZ source still requires its feed (D390). Disabled and
+The content of lists does not reject the candidate (D460, D461). Two things can
+fail: a source that is not a list (binary or HTML), and expressions that do not fit
+into the 128 MiB that all lists share. Such a list keeps its previous version.
+Without one, the sources that did load apply, or the list is empty.
+
+`LastLists` has what the last candidate of the process loaded, by name, UID and
+mode. It also avoids a second compile of a list that did not change. A list that was
+disabled, or deleted and created again, has no previous version, and a restart
+forgets all of them.
+
+When all lists do not fit, `listLoader.load` makes a second pass. It first reserves
+the space of each list that applies now, so a new list, or a change of another list,
+cannot take it. The rest goes to the lists in the order of their creation, which a
+client of the API cannot set. After a restart only that order counts, and each node
+gets the same result. The service catalog is compiled before all lists. The work for
+lists that do not fit is limited, so that many of them do not use up the 30 seconds
+of a preparation.
+
+`PreparedLists.Failed` names the lists, `Snapshot.LoadErrors` gives the reason, and
+the identity of the candidate says what applies instead. Diagnosis shows `LoadFailed`
+on the BlockList, also when no policy uses it. A failed list with an RPZ source still
+requires its feed (D390). Disabled and
 empty lists remain explicit; RPZ lists retain their identity while their feed
 data comes from a separately captured runtime owner. This preparer does not
 use the older-body and individual-list fallback behavior of the existing
@@ -190,8 +203,8 @@ flowchart LR
     Verify --> Compile["Compile all lists with pinned catalog"]
     Compile --> Candidate["One complete candidate"]
     Verify -->|failure| Retain["Retain previous whole serving bundle"]
-    Compile -->|"read error, or all lists together too large"| Retain
-    Compile -->|"one list fails: load it without what failed"| Candidate
+    Compile -->|"read error"| Retain
+    Compile -->|"a list fails or does not fit:<br/>its previous version, or what did load"| Candidate
 ```
 
 ## Inside a compiled list

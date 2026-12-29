@@ -103,10 +103,9 @@ func (r *InfoMessageReads) InfoMessages(ctx context.Context, now time.Time, emit
 			}
 		}
 	}
-	failed := objects.Objects.Lists().FailedLists()
-	for _, name := range slices.Sorted(maps.Keys(failed)) {
-		if err := add("warning", "blocklists", policy.ReasonLoadFailed, "BlockList/"+name, "Not applied, because it failed to load: "+failed[name],
-			"The other sources of the list stay in use. Correct or remove the source."); err != nil {
+	loadErrors := objects.Objects.Lists().LoadErrors()
+	for _, name := range slices.Sorted(maps.Keys(loadErrors)) {
+		if err := add("warning", "blocklists", policy.ReasonLoadFailed, "BlockList/"+name, loadErrors[name], policy.LoadFailedHint); err != nil {
 			return err
 		}
 	}

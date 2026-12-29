@@ -30,7 +30,7 @@ func TestFailedCollector(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = `
-# HELP kudurru_blocklist_failed 1 when this node does not apply a BlockList, or some of its sources, because it failed to load.
+# HELP kudurru_blocklist_failed 1 when the stored version of a BlockList did not load completely on this node, which uses the previous version or what did load.
 # TYPE kudurru_blocklist_failed gauge
 kudurru_blocklist_failed{list="default/bad"} 1
 kudurru_blocklist_failed{list="default/good"} 0

@@ -11,6 +11,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/auth/providerresources"
 	"github.com/robertherbaugh/kudurru/internal/dnsserver"
 	"github.com/robertherbaugh/kudurru/internal/edgeblock"
+	"github.com/robertherbaugh/kudurru/internal/listfetcher"
 	"github.com/robertherbaugh/kudurru/internal/primaryruntime"
 	"github.com/robertherbaugh/kudurru/internal/serving"
 	"github.com/robertherbaugh/kudurru/internal/servingauth"
@@ -19,6 +20,8 @@ import (
 
 // Builder prepares every required real owner before a publisher can swap its pointer.
 // It has no independent serving pointer and never substitutes old owner values.
+// Only a BlockList whose new version does not load keeps its previous version
+// (listfetcher.LastLists, D461).
 type Builder struct{ opts Options }
 
 // New checks infrastructure without reading the store or starting workers.
@@ -32,6 +35,7 @@ func New(opts Options) (*Builder, error) {
 	if opts.Namespace == "" {
 		opts.Namespace = "default"
 	}
+	opts.lastLists = &listfetcher.LastLists{}
 	return &Builder{opts: opts}, nil
 }
 

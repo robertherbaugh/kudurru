@@ -15,7 +15,6 @@ import (
 	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/blocking"
 	"github.com/robertherbaugh/kudurru/internal/blocking/matcher"
-	"github.com/robertherbaugh/kudurru/internal/blocking/parser"
 	"github.com/robertherbaugh/kudurru/internal/listdata/catalogue"
 )
 
@@ -36,6 +35,9 @@ type CompleteOptions struct {
 	// independently of the source-body byte budget. Zero uses 128 MiB;
 	// explicit values cannot exceed that ceiling. This is not total RSS.
 	MaxProgramBytes int64
+	// Last keeps what the previous candidates of this node loaded. Nil keeps
+	// nothing: a list that fails has no previous version.
+	Last *LastLists
 }
 
 // PreparedLists contains an immutable exact-input compilation. Preparation
@@ -43,9 +45,10 @@ type CompleteOptions struct {
 type PreparedLists struct {
 	Snapshot *blocking.Snapshot
 	Identity string
-	// Failed names, sorted, the lists with a source that is not a list, or
-	// that exceed their own program limit. Each is in Snapshot without what
-	// failed, and Snapshot.Failed gives the reason.
+	// Failed names, sorted, the lists whose stored version did not load
+	// completely: a source is not a list, or its expressions do not fit. Each
+	// is in Snapshot with its previous version or with what did load, and
+	// Snapshot.LoadErrors gives the reason.
 	Failed []string
 }
 
@@ -55,10 +58,12 @@ type PreparedLists struct {
 // a cache fallback. File descriptors stay pinned across verification and parsing.
 // RPZ remains an explicit external-policy list, with its own captured owner.
 //
-// The content of one list never refuses the candidate (#333): a verified body
-// that is not a list contributes nothing, like a source that was never
-// downloaded, and the list is in Failed. A user can store such a list, and
-// must not stop every later configuration change with it.
+// The content of lists never refuses the candidate (#333, #335): a list whose
+// verified content is not a list, or whose expressions do not fit into
+// MaxProgramBytes next to the other lists, keeps its previous version
+// (opts.Last). Without one, it applies the sources that did load, or nothing.
+// It is in Failed. A user can store such a list, and must not stop every later
+// configuration change with it, or the lists that already apply.
 func PrepareComplete(ctx context.Context, objects []*public.BlockList, opts CompleteOptions) (*PreparedLists, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -121,36 +126,25 @@ func PrepareComplete(ctx context.Context, objects []*public.BlockList, opts Comp
 	slices.SortFunc(cloned, func(a, b *public.BlockList) int {
 		return strings.Compare(ListName(a.Namespace, a.Name), ListName(b.Namespace, b.Name))
 	})
+	compileOptions := []string{fmt.Sprint(opts.Compile.RegexHardCap), fmt.Sprint(opts.Compile.ProgramBytes), fmt.Sprint(opts.MaxProgramBytes)}
 	fingerprint := &fpBuilder{}
-	fingerprint.add("complete-lists/v2-lazy-dfa", opts.Catalogue.Fingerprint(), fmt.Sprint(opts.Compile.RegexHardCap), fmt.Sprint(opts.Compile.ProgramBytes), fmt.Sprint(opts.MaxProgramBytes))
-	var compiled []*blocking.List
-	var failedNames []string
-	failed := map[string]string{}
+	fingerprint.add(append([]string{"complete-lists/v3-last-version", opts.Catalogue.Fingerprint()}, compileOptions...)...)
+	var plans []*plannedList
 	for _, object := range cloned {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if !public.IsDisabled(object) && object.DeletionTimestamp == nil {
+			pl := plan(object, DefaultRefreshInterval, DefaultMinRefreshInterval)
+			plans = append(plans, &pl)
 		}
-		if public.IsDisabled(object) || object.DeletionTimestamp != nil {
-			continue
-		}
-		pl := plan(object, DefaultRefreshInterval, DefaultMinRefreshInterval)
-		list, identity, failure, err := compileComplete(ctx, pl, opts, &left)
-		if err != nil {
-			return nil, err
-		}
-		if failure != "" {
-			failedNames = append(failedNames, pl.name)
-			failed[pl.name] = failure
-		}
-		compiled = append(compiled, list)
-		fingerprint.add(identity)
 	}
-	for _, spec := range opts.Catalogue.Specs() {
+	specs := opts.Catalogue.Specs()
+	if len(plans)+len(specs) > opts.MaxLists {
+		return nil, ErrTooLarge
+	}
+	// The service catalog first: no BlockList takes its space.
+	var compiled []*blocking.List
+	for _, spec := range specs {
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		if len(compiled) >= opts.MaxLists {
-			return nil, ErrTooLarge
 		}
 		list, err := blocking.Compile(contextSpec(ctx, spec, nil), nil, opts.Compile)
 		if err != nil {
@@ -161,6 +155,22 @@ func PrepareComplete(ctx context.Context, objects []*public.BlockList, opts Comp
 		}
 		compiled = append(compiled, list)
 	}
+	loader := newListLoader(opts, strings.Join(compileOptions, " "), left)
+	loaded, err := loader.load(ctx, plans)
+	if err != nil {
+		return nil, err
+	}
+	var failedNames []string
+	loadErrors := map[string]string{}
+	for _, pl := range plans {
+		l := loaded[pl.name]
+		if l.failure != "" {
+			failedNames = append(failedNames, pl.name)
+			loadErrors[pl.name] = l.failure
+		}
+		compiled = append(compiled, l.list)
+		fingerprint.add(l.identity, l.marker)
+	}
 	snapshot, err := blocking.NewSnapshot(1, compiled...)
 	if err != nil {
 		return nil, ErrIncomplete
@@ -170,14 +180,14 @@ func PrepareComplete(ctx context.Context, objects []*public.BlockList, opts Comp
 	}
 	digest := sha256.Sum256([]byte(fingerprint.String()))
 	retained = true
-	return &PreparedLists{Snapshot: snapshot.WithFailed(failed), Identity: hex.EncodeToString(digest[:]), Failed: failedNames}, nil
+	loader.commit(loaded)
+	return &PreparedLists{Snapshot: snapshot.WithLoadErrors(loadErrors), Identity: hex.EncodeToString(digest[:]), Failed: failedNames}, nil
 }
 
-// compileComplete returns the compiled list, its identity and, when its
-// content failed, the reason. An error refuses the whole candidate.
-func compileComplete(ctx context.Context, pl plannedList, opts CompleteOptions, left *int64) (list *blocking.List, identity, failure string, err error) {
-	var opened openedSources
-	defer opened.close()
+// verifyComplete checks that each published body of pl is exactly the one in the
+// cache, and returns the spec to compile and the identity of the content. The
+// bodies are in opened. An error refuses the whole candidate.
+func verifyComplete(ctx context.Context, pl *plannedList, opts CompleteOptions, left *int64, opened *openedSources) (blocking.Spec, string, error) {
 	spec := blocking.Spec{Name: pl.name, Mode: pl.mode, ExternalPolicy: pl.externalPolicy()}
 	fp := &fpBuilder{}
 	fp.add(pl.name, string(pl.mode))
@@ -186,7 +196,7 @@ func compileComplete(ctx context.Context, pl plannedList, opts CompleteOptions, 
 	seen := map[string]bool{}
 	for _, status := range pl.obj.Status.Sources {
 		if status.Name == "" || seen[status.Name] {
-			return nil, "", "", ErrIncomplete
+			return blocking.Spec{}, "", ErrIncomplete
 		}
 		seen[status.Name] = true
 	}
@@ -194,7 +204,7 @@ func compileComplete(ctx context.Context, pl plannedList, opts CompleteOptions, 
 	for i := range pl.sources {
 		ps := &pl.sources[i]
 		if seen[ps.name] {
-			return nil, "", "", ErrIncomplete
+			return blocking.Spec{}, "", ErrIncomplete
 		}
 		seen[ps.name] = true
 		switch {
@@ -238,28 +248,28 @@ func compileComplete(ctx context.Context, pl plannedList, opts CompleteOptions, 
 			fp.add(ps.name, "awaiting", ps.status.Digest)
 		default:
 			if !isHexName(ps.status.Digest) || strings.ToLower(ps.status.Digest) != ps.status.Digest {
-				return nil, "", "", ErrIncomplete
+				return blocking.Spec{}, "", ErrIncomplete
 			}
 			file, entry, err := opts.Cache.Open(ps.key)
 			if err != nil {
-				return nil, "", "", ErrIncomplete
+				return blocking.Spec{}, "", ErrIncomplete
 			}
 			// Register the descriptor before any validation can return.
 			source := opened.fileSource(ps.name, ps, file, entry.Size)
 			if entry.Digest != ps.status.Digest || entry.Size < 0 || entry.Size > opts.MaxBodyBytes || entry.Size > *left {
-				return nil, "", "", ErrIncomplete
+				return blocking.Spec{}, "", ErrIncomplete
 			}
 			info, err := file.Stat()
 			if err != nil || info.Size() != entry.Size || !info.Mode().IsRegular() {
-				return nil, "", "", ErrIncomplete
+				return blocking.Spec{}, "", ErrIncomplete
 			}
 			hash := sha256.New()
 			n, err := io.Copy(hash, contextReader{ctx, io.NewSectionReader(file, 0, entry.Size)})
 			if err != nil {
-				return nil, "", "", err
+				return blocking.Spec{}, "", err
 			}
 			if n != entry.Size || hex.EncodeToString(hash.Sum(nil)) != entry.Digest {
-				return nil, "", "", ErrDigestMismatch
+				return blocking.Spec{}, "", ErrDigestMismatch
 			}
 			*left -= entry.Size
 			spec.Sources = append(spec.Sources, source)
@@ -270,49 +280,7 @@ func compileComplete(ctx context.Context, pl plannedList, opts CompleteOptions, 
 	if len(spec.Sources) == 0 && !spec.ExternalPolicy {
 		spec.Sources = []blocking.Source{emptySource()}
 	}
-	var readErr error
-	list, err = blocking.Compile(contextSpec(ctx, spec, &readErr), nil, opts.Compile)
-	if ctx.Err() != nil {
-		return nil, "", "", ctx.Err()
-	}
-	if err != nil {
-		switch {
-		case readErr != nil:
-			// A pinned body could not be read: that says nothing about the list.
-			return nil, "", "", ErrIncomplete
-		case errors.Is(err, matcher.ErrProgramBudget):
-			if !exceedsOwnBudget(ctx, spec, opts) {
-				return nil, "", "", errors.Join(ErrIncomplete, err)
-			}
-		case !errors.Is(err, parser.ErrHTML) && !errors.Is(err, parser.ErrBinary):
-			return nil, "", "", ErrIncomplete
-		}
-		failure = failureText(&pl, err)
-		// The marker keeps the identity different from that of an empty list.
-		fp.add("failed")
-		if list == nil {
-			// Nothing is left of the list. It stays in the candidate, empty,
-			// and one with an RPZ source still requires its feed (D390).
-			spec.Sources = []blocking.Source{emptySource()}
-			if list, err = blocking.Compile(spec, nil, opts.Compile); err != nil {
-				return nil, "", "", ErrIncomplete
-			}
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, "", "", err
-	}
-	return list, fp.String(), failure, nil
-}
-
-// exceedsOwnBudget reports whether a list that did not fit into the
-// candidate's program budget does not fit alone either. Otherwise the sum of
-// the lists is too large, and no single list is at fault.
-func exceedsOwnBudget(ctx context.Context, spec blocking.Spec, opts CompleteOptions) bool {
-	alone := opts.Compile
-	alone.ProgramBudget = matcher.NewProgramBudget(opts.MaxProgramBytes)
-	_, err := blocking.Compile(contextSpec(ctx, spec, nil), nil, alone)
-	return errors.Is(err, matcher.ErrProgramBudget)
+	return spec, fp.String(), nil
 }
 
 // failureText is the compile error for Diagnosis. It names the list, the

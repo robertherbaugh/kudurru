@@ -8,7 +8,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/zonecache"
 )
 
-// failedCollector exports the lists that failed to load on this node, read
+// failedCollector exports the lists that did not load completely on this node, read
 // from the objects that answer DNS at the time of the scrape.
 type failedCollector struct {
 	read func(use func(zonecache.ObjectSet))
@@ -29,7 +29,7 @@ type failedCollector struct {
 // the previous one; a gap in the series would restart the time of an alert.
 func NewFailedCollector(read func(use func(zonecache.ObjectSet))) prometheus.Collector {
 	return &failedCollector{read: read, desc: prometheus.NewDesc("kudurru_blocklist_failed",
-		"1 when this node does not apply a BlockList, or some of its sources, because it failed to load.", []string{"list"}, nil)}
+		"1 when the stored version of a BlockList did not load completely on this node, which uses the previous version or what did load.", []string{"list"}, nil)}
 }
 
 func (c *failedCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.desc }
@@ -43,7 +43,7 @@ func (c *failedCollector) Collect(ch chan<- prometheus.Metric) {
 			c.last[ListName(bl.Namespace, bl.Name)] = false
 		}
 		// Also the lists of the service catalog ("service:<id>").
-		for name := range objects.Lists().FailedLists() {
+		for name := range objects.Lists().LoadErrors() {
 			c.last[name] = true
 		}
 	})
