@@ -3,6 +3,7 @@ package servingbuild
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -100,6 +101,13 @@ func (r *InfoMessageReads) InfoMessages(ctx context.Context, now time.Time, emit
 			if err := add("error", "blocklists", "ListsNotLoaded", "BlockList/"+name, "This node has no available compiled copy of this enabled blocklist.", ""); err != nil {
 				return err
 			}
+		}
+	}
+	failed := objects.Objects.Lists().FailedLists()
+	for _, name := range slices.Sorted(maps.Keys(failed)) {
+		if err := add("warning", "blocklists", policy.ReasonLoadFailed, "BlockList/"+name, "Not applied, because it failed to load: "+failed[name],
+			"The other sources of the list stay in use. Correct or remove the source."); err != nil {
+			return err
 		}
 	}
 	for _, condition := range objects.Degraded() {

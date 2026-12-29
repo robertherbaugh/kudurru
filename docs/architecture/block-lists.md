@@ -69,6 +69,10 @@ uses when it starts. After the start, a new list loads while the node stays read
 A list that failed to load, and that has no older copy, does not make a node wait.
 The policy shows `LoadFailed` and does not apply that list until it loads.
 
+With the SQLite store, a list can contain a source that is not a text list. The
+node then uses the other sources of that list, and **Diagnosis** shows `LoadFailed`
+on the list. All other changes of the configuration continue to apply.
+
 ## Rules
 
 kudurru reads hosts files, lists of names, AdGuard filters and regular
@@ -118,6 +122,7 @@ list page show it. [RPZ feeds](../deploy/rpz.md) tells you how to add one.
 |---|---|
 | `kudurru_blocklist_entries` | The number of rules in use, for each list |
 | `kudurru_blocklist_stale` | 1 when the node uses an older copy of the list |
+| `kudurru_blocklist_failed` | 1 when the list failed to load, and the node does not apply all of it |
 | `kudurru_blocklist_pending_sources` | Sources that the node waits for |
 | `kudurru_blocklist_update_failures_total` | Failed downloads |
 

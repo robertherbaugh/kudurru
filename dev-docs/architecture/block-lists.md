@@ -164,8 +164,19 @@ body bytes. The file descriptor remains open through verification and parsing.
 Preparation performs no network requests or store reads, and bounds the number
 of lists, sources and bytes it consumes.
 
-A missing body, digest mismatch or compilation failure rejects the whole
-candidate. The publisher retains its previous complete bundle. Disabled and
+A body that cannot be read, a digest mismatch, an ambiguous source name or a
+cancellation rejects the whole candidate. The publisher retains its previous
+complete bundle.
+
+The content of one list does not reject the candidate (D460). A source that is
+not a list (binary or HTML) contributes nothing, and the other sources of the
+list apply. A list that exceeds its expression program budget when it is
+compiled alone stays in the candidate as an empty list. When only the sum of the
+lists exceeds the budget, no list is at fault and the candidate is rejected.
+`PreparedLists.Failed` names the failed lists, `Snapshot.Failed` gives the reason,
+and the identity of the candidate has a `failed` marker. Diagnosis shows
+`LoadFailed` on the BlockList, also when no policy uses it. A failed list with an
+RPZ source still requires its feed (D390). Disabled and
 empty lists remain explicit; RPZ lists retain their identity while their feed
 data comes from a separately captured runtime owner. This preparer does not
 use the older-body and individual-list fallback behavior of the existing
@@ -179,7 +190,8 @@ flowchart LR
     Verify --> Compile["Compile all lists with pinned catalog"]
     Compile --> Candidate["One complete candidate"]
     Verify -->|failure| Retain["Retain previous whole serving bundle"]
-    Compile -->|failure| Retain
+    Compile -->|"read error, or all lists together too large"| Retain
+    Compile -->|"one list fails: load it without what failed"| Candidate
 ```
 
 ## Inside a compiled list

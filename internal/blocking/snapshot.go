@@ -3,6 +3,7 @@ package blocking
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -22,8 +23,8 @@ type Snapshot struct {
 	lists      []*List // sorted by name
 	byName     map[string]*List
 	generation uint64
-	// failed holds the lists that Rebuild could not compile and had no
-	// previous version of, as name -> error text.
+	// failed holds the lists that did not load, as name -> error text: see
+	// Failed and WithFailed.
 	failed map[string]string
 }
 
@@ -50,15 +51,37 @@ func (s *Snapshot) Generation() uint64 { return s.generation }
 // List returns the named list or nil.
 func (s *Snapshot) List(name string) *List { return s.byName[name] }
 
-// Failed returns the error of a list that is not in the snapshot because
-// it failed to compile or to load, and no previous version existed. Such a
-// list stays failed until its spec changes: it is not loading (#332).
+// WithFailed returns a snapshot with the lists of s that also reports failed
+// (list name -> error text) as failed. Unlike the failed lists of Rebuild,
+// these can be in the snapshot, without the sources that failed (#333).
+func (s *Snapshot) WithFailed(failed map[string]string) *Snapshot {
+	if len(failed) == 0 {
+		return s
+	}
+	out := *s
+	out.failed = maps.Clone(failed)
+	return &out
+}
+
+// Failed returns the error of a list that failed to compile or to load.
+// After Rebuild such a list is not in the snapshot: no previous version
+// existed. In a complete candidate (WithFailed) it is, without the sources
+// that failed. It stays failed until its spec changes: it is not loading
+// (#332).
 func (s *Snapshot) Failed(name string) (string, bool) {
 	if s == nil {
 		return "", false
 	}
 	msg, ok := s.failed[name]
 	return msg, ok
+}
+
+// FailedLists returns the failed lists as name -> error text (see Failed).
+func (s *Snapshot) FailedLists() map[string]string {
+	if s == nil {
+		return nil
+	}
+	return maps.Clone(s.failed)
 }
 
 // Lists returns all lists sorted by name.
