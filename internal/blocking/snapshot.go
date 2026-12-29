@@ -22,6 +22,9 @@ type Snapshot struct {
 	lists      []*List // sorted by name
 	byName     map[string]*List
 	generation uint64
+	// failed holds the lists that Rebuild could not compile and had no
+	// previous version of, as name -> error text.
+	failed map[string]string
 }
 
 // NewSnapshot returns a snapshot of the given lists. Names must be unique.
@@ -46,6 +49,17 @@ func (s *Snapshot) Generation() uint64 { return s.generation }
 
 // List returns the named list or nil.
 func (s *Snapshot) List(name string) *List { return s.byName[name] }
+
+// Failed returns the error of a list that is not in the snapshot because
+// it failed to compile or to load, and no previous version existed. Such a
+// list stays failed until its spec changes: it is not loading (#332).
+func (s *Snapshot) Failed(name string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	msg, ok := s.failed[name]
+	return msg, ok
+}
 
 // Lists returns all lists sorted by name.
 func (s *Snapshot) Lists() []*List { return slices.Clone(s.lists) }
@@ -252,6 +266,7 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 	if prev != nil {
 		gen = prev.generation
 	}
+	var failed map[string]string
 	reports := make([]ListReport, 0, len(specs))
 	lists := make([]*List, 0, len(specs))
 	seen := make(map[string]bool, len(specs))
@@ -267,12 +282,22 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 		if prev != nil {
 			old = prev.byName[spec.Name]
 		}
-		l, err := Compile(spec, old, opts)
+		var l *List
+		err := spec.Err
+		if err == nil {
+			l, err = Compile(spec, old, opts)
+		}
 		r.Err = err
 		switch {
 		case err != nil && old != nil:
 			l, r.KeptOld = old, true
-		case err == nil && l == old:
+		case err != nil:
+			l = nil
+			if failed == nil {
+				failed = map[string]string{}
+			}
+			failed[spec.Name] = err.Error()
+		case l == old:
 			r.Reused = true
 		}
 		if !r.Reused && len(specs) > 1 && l != nil && l.stats.Bytes >= gcAfterBytes {
@@ -293,5 +318,6 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 		// Unreachable: duplicate names are filtered above.
 		panic(err)
 	}
+	s.failed = failed
 	return s, reports
 }

@@ -98,6 +98,7 @@ Kubernetes and the edge then send queries to other nodes.
 An upstream that does not answer never makes a node not ready.
 The node still answers for its own zones and from the cache. Without this rule, one failed upstream could remove all nodes.
 A failure of the port for managed devices also never makes a node not ready.
+A block list that failed to load also never makes a node not ready. `/healthz/ready` then answers `ready` and names the list on the next line.
 
 These addresses need no sign-in. Permit port 8081 only for your probes.
 

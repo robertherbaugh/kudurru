@@ -89,6 +89,10 @@ type Spec struct {
 	// RPZ sources execute in a separate engine. It permits zero ordinary
 	// sources, without inventing text rules or source statistics.
 	ExternalPolicy bool
+	// Err says that the list could not be read, for example because each
+	// source failed to download. Rebuild then does not compile it: it keeps
+	// the previous version, or records the list as failed (Snapshot.Failed).
+	Err error
 }
 
 func (s *Spec) validate() error {

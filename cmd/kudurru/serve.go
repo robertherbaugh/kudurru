@@ -929,7 +929,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		return err
 	}
 	if sql == nil {
-		checker.Register("blocking", bs.Ready)
+		checker.RegisterNoted("blocking", bs.Ready)
 	}
 	bs.Toggle().SetOnChange(edgeFlush.BlockingChanged)
 	if kubeFeeds != nil {

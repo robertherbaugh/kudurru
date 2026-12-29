@@ -65,7 +65,9 @@
 // blocking.Snapshot is searched for "namespace/name" first and then for
 // the bare name, so either naming convention of the list compiler works.
 // A referenced BlockList that exists but is not compiled yet is reported
-// by NotLoaded, the readiness input of blocking.allowDegraded.
+// by NotLoaded, the readiness input of blocking.allowDegraded. One that
+// failed to compile or to download, with no older copy, is not loading: it
+// is reported by Failed and Diagnosis LoadFailed, and holds no readiness.
 //
 // blockedServices IDs resolve to the catalogue's compiled block lists
 // "service:<id>" (internal/listdata/catalogue), which the list resolver
