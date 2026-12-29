@@ -24,6 +24,24 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
   });
 
+  it('keeps the explanation and its button during a retry', async () => {
+    signIn('admin');
+    let calls = 0;
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    server.use(http.get(`${API}/auth/me`, async () => {
+      if (++calls > 1) await held;
+      return HttpResponse.json({ error: { key: 'unavailable', message: 'the store does not answer' } }, { status: 503 });
+    }));
+    renderApp('/');
+    const button = await screen.findByRole('button', { name: 'Try again now' });
+    fireEvent.click(button);
+    await waitFor(() => expect(calls).toBe(2));
+    expect(screen.getByRole('button', { name: 'Try again now' })).toBe(button);
+    expect(screen.getByText(/the store does not answer/)).toBeInTheDocument();
+    answer();
+  });
+
   it('signs in locally and lands on the dashboard', async () => {
     renderApp('/');
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();

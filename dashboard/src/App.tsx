@@ -94,8 +94,12 @@ function Gate() {
   const session = useSession();
   const { refetch } = session;
   const retry = useCallback(() => void refetch(), [refetch]);
-  if (session.isPending) return <FullPageSpinner label="Connecting to kudurru" />;
-  if (session.data === undefined) return <SessionUnavailable error={session.error} retry={retry} />;
+  // A retry clears the error and is pending again. The page stays, with the last
+  // error, until there is an answer.
+  const [lastError, setLastError] = useState<unknown>(null);
+  if (session.error && session.error !== lastError) setLastError(session.error);
+  if (session.isPending && session.errorUpdateCount === 0) return <FullPageSpinner label="Connecting to kudurru" />;
+  if (session.data === undefined) return <SessionUnavailable error={session.error ?? lastError} retry={retry} />;
   if (!session.data) return <LoginPage />;
   return (
     <Suspense fallback={<FullPageSpinner label="Loading dashboard" />}>
