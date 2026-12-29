@@ -446,6 +446,51 @@ func TestDownloadFailureMarksListFailed(t *testing.T) {
 	}
 }
 
+// A source without a name is called by its URL. Diagnosis shows the load error
+// and the notes of the resolver, so neither has the credentials of the URL:
+// not when the server refuses, when it does not answer, or when a cached body
+// is not a list.
+func TestLoadErrorHasNoCredentials(t *testing.T) {
+	srv := newListServer(t, hostsV1)
+	srv.set("404", "", "")
+	withCredentials := func(raw string) string {
+		return strings.Replace(raw, "http://", "http://user:password@", 1) + "/list?token=secret"
+	}
+	closed := newListServer(t, hostsV1)
+	closed.Close()
+	for name, test := range map[string]struct{ url, body string }{
+		"refused":        {withCredentials(srv.URL), ""},
+		"does not reply": {withCredentials(closed.URL), ""},
+		"not a list":     {withCredentials(srv.URL), "<html>"},
+		"not supported":  {"ftp://user:password@lists.example/list?token=secret", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk := newClock()
+			st := memory.New()
+			applyList(t, st, "ads", v1alpha1.ListSource{URL: test.url})
+			rep := newReplica(t, newStoreObjects(st), ResolverOptions{Now: clk.Now, Membership: &cluster.Static{SelfName: "b"}})
+			rep.r.opts.Downloader = NewDownloader(rep.cache, DownloadOptions{Now: clk.Now, AllowLocalAddresses: true})
+			if test.body != "" {
+				if _, _, err := rep.cache.Put(test.url, strings.NewReader(test.body), PutOptions{MaxSize: 1024, Fetched: clk.Now()}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				_, _ = rep.r.Resolve(context.Background())
+				clk.Advance(DefaultFallbackAfter)
+			}
+			msg := rep.sink.last().LoadErrors()["default/ads"]
+			if msg == "" {
+				t.Fatal("no load error")
+			}
+			_, notes := rep.r.Ready()
+			if text := msg + strings.Join(notes, "\n"); strings.Contains(text, "password") || strings.Contains(text, "secret") {
+				t.Errorf("credentials in %q", text)
+			}
+		})
+	}
+}
+
 // TestPublishedFailureMarksListFailed: the leader's fetcher could not fetch the
 // only source of a list and wrote the error in the status, without a digest.
 // The leader itself does not download again, and the other nodes would wait

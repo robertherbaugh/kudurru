@@ -412,6 +412,9 @@ func TestRebuild(t *testing.T) {
 	if _, failed := s2.Failed("ads"); failed {
 		t.Error("a list that kept its old version is not failed")
 	}
+	if errs := s2.LoadErrors(); len(errs) != 1 || !strings.Contains(errs["ads"], parser.ErrHTML.Error()) || !strings.HasSuffix(errs["ads"], PreviousInUse) {
+		t.Errorf("load errors with an old version: %v", errs)
+	}
 	if _, failed := s2.Failed("new"); failed {
 		t.Error("the first of two duplicate specs compiled and is not failed")
 	}
@@ -423,7 +426,7 @@ func TestRebuild(t *testing.T) {
 	}
 
 	s3, rep := Rebuild(s2, []Spec{spec("ads", body), spec("new", "b.example\n")}, CompileOptions{})
-	if !rep[0].Reused || !rep[1].Reused || s3.List("ads") != s1.List("ads") {
+	if !rep[0].Reused || !rep[1].Reused || s3.List("ads") != s1.List("ads") || len(s3.LoadErrors()) != 0 {
 		t.Errorf("unchanged lists not reused: %+v", rep)
 	}
 

@@ -121,6 +121,15 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   `/healthz/ready` names the list after `ready`. `allowDegraded: false` now waits only at the
   start: a list that a change adds later loads while the node stays ready (D459, #332).
 
+- With the SQLite store, one BlockList that does not compile no longer stops all changes of the
+  configuration. The node became not ready, the API answered `503`, also when you tried to delete
+  the list, and after a restart DNS answered SERVFAIL. No policy had to use the list. The same
+  occurred when the regular expressions of all lists together used more than 128 MiB. The node now
+  keeps the previous version of such a list or, without one, applies the sources that do load.
+  Lists that are in use keep their memory. **Diagnosis** shows `LoadFailed` on the list, and the
+  new metric `kudurru_blocklist_failed` and the alert `KudurruBlocklistFailed` report it
+  (D460, D461, #333).
+
 - The dashboard loads again after an upgrade from 0.1 with a central database. With many former
   nodes (on Kubernetes, each replaced pod is one), each statistics request took more than its limit
   of 15 seconds. The dashboard then showed no queries per second, `API unreachable` and errors 503.

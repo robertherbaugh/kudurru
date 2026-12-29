@@ -677,7 +677,11 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		return err
 	}
 	if sql == nil {
-		reg.MustRegister(zoneview.NewCollector(zc, secondaries))
+		reg.MustRegister(zoneview.NewCollector(zc, secondaries), listfetcher.NewFailedCollector(func(use func(zonecache.ObjectSet)) {
+			if snap := zc.Snapshot(); snap != nil {
+				use(snap.Objects)
+			}
+		}))
 	}
 	reg.MustRegister(secondary.NewCollector(secondaries))
 	stubClient := &stub.Client{}
@@ -1235,7 +1239,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		}
 		capturedZoneReads = zoneReads
 		integrationAdmin = complete.integrations
-		reg.MustRegister(newServingZoneCollector(zoneReads))
+		reg.MustRegister(newServingZoneCollector(zoneReads), listfetcher.NewFailedCollector(servedObjects(zoneReads)))
 		httpAuth, err := newServingHTTP(servingHTTPOptions{
 			Runtime: complete, Cookie: ids.Cookie(), CrossOrigin: crossOrigin,
 			ClientIP: apiClientIP, Hasher: users.NewHasher(0),

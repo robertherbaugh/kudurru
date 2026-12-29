@@ -135,6 +135,14 @@ spec:
             severity: warning
           annotations:
             summary: Blocklist {{ $labels.list }} is served from an older body because its last download failed.
+        - alert: KudurruBlocklistFailed
+          expr: max by (list) (kudurru_blocklist_failed) == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: The stored version of blocklist {{ $labels.list }} did not load completely on at least one node.
+            description: The node uses the previous version of the list or, without one, only what did load. The Diagnosis page and GET /api/v1/info/messages show the reason (LoadFailed). Correct the source that is not a list, or use fewer regular expressions.
         - alert: KudurruBlocklistNotRefreshed
           expr: time() - max by (list) (kudurru_blocklist_last_update_timestamp_seconds) > 3 * 86400
           labels:

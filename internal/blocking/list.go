@@ -2,6 +2,7 @@ package blocking
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -392,6 +393,8 @@ func Compile(spec Spec, prev *List, opts CompileOptions) (*List, error) {
 
 // fingerprint hashes normalized rule lines and collects all badfilter
 // directives before compilation. Comment-only changes do not force a rebuild.
+// Compile applies the other sources when one fails, so the directives of those
+// are complete also next to an error, which is the first one.
 func fingerprint(spec *Spec, regexCap int, programBytes int64) (uint32, map[string]bool, error) {
 	var h listFingerprint
 	h.field("kudurru-blocking-v3-lazy-dfa")
@@ -404,10 +407,12 @@ func fingerprint(spec *Spec, regexCap int, programBytes int64) (uint32, map[stri
 	}
 	h.write("external-policy=")
 	h.boolean(spec.ExternalPolicy)
+	var failed error
 	for _, src := range spec.Sources {
 		rc, err := src.Open()
 		if err != nil {
-			return 0, nil, err
+			failed = cmp.Or(failed, err)
+			continue
 		}
 		var excluded map[string]bool
 		if len(src.Exclude) > 0 {
@@ -442,8 +447,12 @@ func fingerprint(spec *Spec, regexCap int, programBytes int64) (uint32, map[stri
 			return parser.ErrUnsupportedSlow
 		}})
 		_ = rc.Close()
-		if err != nil {
+		if errors.Is(err, matcher.ErrProgramBudget) {
 			return 0, nil, err
+		}
+		if err != nil {
+			failed = cmp.Or(failed, err)
+			continue
 		}
 		format := src.Format
 		if format == "" {
@@ -454,6 +463,9 @@ func fingerprint(spec *Spec, regexCap int, programBytes int64) (uint32, map[stri
 		h.boolean(src.HostsSubdomains)
 		h.checksum(checksum)
 		h.field(ExcludeDigest(src.Exclude))
+	}
+	if failed != nil {
+		return 0, validation.badfilters, failed
 	}
 	return h.crc, validation.badfilters, nil
 }
