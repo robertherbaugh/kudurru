@@ -407,8 +407,9 @@ applies a persisted copy, or fails closed, from its first answer, whatever
 `blocking.allowDegraded` says; the downloaded sources of a mixed list still
 apply only once it is compiled. With `blocking.allowDegraded: false` the node
 also stays not ready after its start until every referenced list is in the policy
-(after it was ready once, a list that loads is only a note, and a list in
-`Snapshot.Failed` never counts; D459): on a restart
+(after it was ready once with an index that is not from the empty `Unsynced`
+snapshot, a list that loads is only a note, and a list in `Snapshot.Failed`
+never counts; D459): on a restart
 from `local.db` the zone cache reports ready only once the snapshot built from
 `local.db` is published, not when it switches to it (before the fix, the empty
 unsynced snapshot's index, which references no list, made the node ready about

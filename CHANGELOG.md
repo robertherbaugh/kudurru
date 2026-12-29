@@ -110,8 +110,9 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   list that a policy used and that failed to compile or to download, with no older copy, made
   every node not ready until somebody removed it. The edges then had no backends, the VIPs moved
   away, and all queries failed. A user who can write BlockLists could do this, for example with
-  a source that is not a text list. Such a list now has the diagnosis `LoadFailed` on its Policy
-  and is not applied, and the node stays ready. `allowDegraded: false` now waits only at the
+  a source that is not a text list, or with a URL that does not answer. Such a list now has the
+  diagnosis `LoadFailed` on its Policy and is not applied, the node stays ready, and
+  `/healthz/ready` names the list after `ready`. `allowDegraded: false` now waits only at the
   start: a list that a change adds later loads while the node stays ready (D459, #332).
 
 - The upgrade of a large central database completes. One attempt had a limit of 30 seconds, and
