@@ -23,6 +23,7 @@ import type {
   Policy,
   QueryRow,
   SourceStatus,
+  ExternalUser,
   SessionRecordInfo,
   StatusClass,
   TopDim,
@@ -86,6 +87,16 @@ function ownSessions(username: string): SessionRecordInfo[] {
   return rows;
 }
 
+const mockDigest = (n: number) => n.toString(16).padStart(64, '0');
+let mockRevisions = 0x100;
+const mockExternalUser = (n: number, username: string, displayName: string, disabled: boolean): ExternalUser => ({
+  name: mockDigest(n), uid: n.toString(16).padStart(32, '0'), revision: mockDigest(0x10 + n), provider: 'corp', providerUID: '', origin: 'config',
+  issuer: 'https://login.example.com', subject: `8f2c-${n}`, username: `corp:${username}`, displayName, email: `${username}@example.com`, groups: ['corp:staff'],
+  disabled, createdAt: '2026-01-05T09:00:00Z',
+});
+const initialExternalUsers = () => [mockExternalUser(1, 'robin', 'Robin Example', false), mockExternalUser(2, 'sam', 'Sam Example', true)];
+let mockExternalUsers = initialExternalUsers();
+
 /** Resets the database to the fixtures (tests call it in beforeEach). */
 export function resetDB(now?: number): MockDB {
   db = addBrandingFixture(createDB(now));
@@ -97,6 +108,7 @@ export function resetDB(now?: number): MockDB {
   mockFactors.clear();
   mockSetups.clear();
   mockSessions.clear();
+  mockExternalUsers = initialExternalUsers();
   return db;
 }
 
@@ -872,7 +884,23 @@ export const handlers = [
     db.session = null;
     return new HttpResponse(null, { status: 204 });
   }),
-  http.get(`${B}/iam/external-users`, () => HttpResponse.json({ error: { key: 'external_users_unavailable', message: 'External account administration is unavailable in this demo.' } }, { status: 503 })),
+  http.get(`${B}/iam/external-users`, ({ request }) => {
+    const denied = guard(request, 'users', 'read');
+    if (denied) return denied;
+    return ok({ items: structuredClone(mockExternalUsers) });
+  }),
+  http.post(`${B}/iam/external-users/:name/:action`, async ({ request, params }) => {
+    const denied = guard(request, 'users', 'write');
+    if (denied) return denied;
+    const row = mockExternalUsers.find((u) => u.name === params.name);
+    if (!row) return fail(404, 'not_found', 'no such external account');
+    const body = await request.json() as Record<string, unknown>;
+    if (body.uid !== row.uid || body.revision !== row.revision) return fail(409, 'conflict', 'the external account changed; refresh before making a new request');
+    if (params.action !== 'logout') row.disabled = params.action === 'disable';
+    if (params.action !== 'enable') row.validAfter = new Date().toISOString();
+    row.revision = mockDigest(++mockRevisions);
+    return new HttpResponse(null, { status: 204 });
+  }),
   http.post(`${B}/iam/users/:name/totp/recover`, async ({ request, params }) => {
     const denied = guard(request, 'users', 'write');
     if (denied) return denied;

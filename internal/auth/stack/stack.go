@@ -4,7 +4,7 @@
 // internal token), LoadPrincipal, the authorizer (rbac.Engine over SAR for
 // Kubernetes identities, config and RoleBinding-object bindings, and the
 // implicit local admin), local users and the first-boot admin, API tokens
-// and the bootstrap token, sealed sessions, OIDC providers from the config
+// and the bootstrap token, enrolled sessions, OIDC accounts and providers from the config
 // file and IdentityProvider objects, the /api/v1/auth/* and /api/v1/iam/*
 // routes and the admin socket.
 //
@@ -39,6 +39,7 @@ import (
 	eerbac "github.com/robertherbaugh/kudurru/ee/rbac"
 	"github.com/robertherbaugh/kudurru/internal/auth"
 	"github.com/robertherbaugh/kudurru/internal/auth/adminsock"
+	"github.com/robertherbaugh/kudurru/internal/auth/enroll"
 	"github.com/robertherbaugh/kudurru/internal/auth/k8s"
 	"github.com/robertherbaugh/kudurru/internal/auth/keys"
 	"github.com/robertherbaugh/kudurru/internal/auth/loginlimit"
@@ -170,6 +171,7 @@ type Stack struct {
 	users    *users.Users
 	tokens   *tokens.Tokens
 	sealed   *session.Sealed
+	enrolled *enroll.Enrollments
 	cookie   session.CookieConfig
 	sessAuth *session.Authenticator
 	k8s      *k8s.Authenticator
@@ -297,15 +299,8 @@ func New(ctx context.Context, opts Options) (*Stack, error) {
 	s.roleBindings = objcache.New[*internalv1.RoleBinding](opts.Store, internalv1.KindRoleBinding, objcache.Options{Logger: log})
 	s.roleBindings.OnChange(s.syncRoleBindings)
 	s.idps = objcache.New[*internalv1.IdentityProvider](opts.Store, internalv1.KindIdentityProvider, objcache.Options{Logger: log})
-	if err := s.initialize(ctx); err != nil {
-		if ctx.Err() != nil || opts.RetryUnavailable == nil || !opts.RetryUnavailable(err) {
-			return nil, err
-		}
-		s.initializePending = true
-		log.Warn("identity initialization deferred until the apiserver is available", "error", err)
-	}
 
-	// Sessions.
+	// Sessions, and the accounts of OIDC users.
 	s.cookie = session.CookieConfig{Secure: session.SecureMode(cfg.Auth.Session.Secure), TrustForwardedProto: opts.TrustForwardedProto, HostPrefix: true}
 	if err := s.cookie.Validate(); err != nil {
 		return nil, err
@@ -318,8 +313,20 @@ func New(ctx context.Context, opts Options) (*Stack, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if s.sessAuth, err = session.NewAuthenticator(session.AuthenticatorOptions{Store: s.sealed, Cookie: s.cookie, CrossOrigin: s.cop, Logger: log, Now: opts.Now}); err != nil {
+	if s.enrolled, err = enroll.New(enroll.Options{Store: opts.Store, Sealed: s.sealed, Parse: parseIdentity, Format: formatIdentity, LocalValidAfter: s.users.ValidAfter,
+		RevokeTokens: s.tokens.RevokeOwnerUntil, Logger: log, Now: opts.Now}); err != nil {
 		return nil, err
+	}
+	if s.sessAuth, err = session.NewAuthenticator(session.AuthenticatorOptions{Store: s.enrolled, Cookie: s.cookie, CrossOrigin: s.cop, Logger: log, Now: opts.Now}); err != nil {
+		return nil, err
+	}
+
+	if err := s.initialize(ctx); err != nil {
+		if ctx.Err() != nil || opts.RetryUnavailable == nil || !opts.RetryUnavailable(err) {
+			return nil, err
+		}
+		s.initializePending = true
+		log.Warn("identity initialization deferred until the apiserver is available", "error", err)
 	}
 
 	// OIDC providers: config entries now, objects on every change.
@@ -364,9 +371,34 @@ func (s *Stack) Steps() []auth.Authenticator {
 }
 
 // load is the LoadPrincipal step: local users are re-read from the user
-// cache (deleted or disabled → 401; live groups and flags).
+// cache (deleted or disabled → 401; live groups and flags), and the account of
+// an OIDC user is checked (disabled or logged out → 401).
 func (s *Stack) load(ctx context.Context, p auth.Principal) (auth.Principal, error) {
-	return s.users.LoadPrincipal(ctx, p)
+	p, err := s.users.LoadPrincipal(ctx, p)
+	if err != nil {
+		return p, err
+	}
+	return s.enrolled.LoadPrincipal(ctx, p)
+}
+
+// parseIdentity splits the principal ID of an OIDC user.
+func parseIdentity(principalID string) (enroll.Identity, error) {
+	k, err := oidc.ParseIdentityKey(principalID)
+	return enroll.Identity{Provider: k.Provider, Issuer: k.Issuer, Subject: k.Subject}, err
+}
+
+func formatIdentity(id enroll.Identity) string {
+	return oidc.IdentityKey{Provider: id.Provider, Issuer: id.Issuer, Subject: id.Subject}.String()
+}
+
+// signIn records the account of a permitted OIDC sign-in.
+func (s *Stack) signIn(ctx context.Context, id oidc.Identity) (string, time.Time, error) {
+	uid, notBefore, err := s.enrolled.SignIn(ctx, enroll.Identity{Provider: id.Key.Provider, Issuer: id.Key.Issuer, Subject: id.Key.Subject,
+		Username: id.Username, DisplayName: id.DisplayName, Email: id.Email, Groups: id.Groups})
+	if errors.Is(err, enroll.ErrDisabled) {
+		err = oidc.ErrAccountDisabled
+	}
+	return uid, notBefore, err
 }
 
 func (s *Stack) onAuthError(r *http.Request, e *auth.Error) {
@@ -403,8 +435,8 @@ func (s *Stack) Users() *users.Users { return s.users }
 // Tokens returns the token store.
 func (s *Stack) Tokens() *tokens.Tokens { return s.tokens }
 
-// Sessions returns the sealed session store.
-func (s *Stack) Sessions() *session.Sealed { return s.sealed }
+// Sessions returns the session store: sealed cookies with a server-side record.
+func (s *Stack) Sessions() *enroll.Enrollments { return s.enrolled }
 
 // Cookie returns the session cookie configuration.
 func (s *Stack) Cookie() session.CookieConfig { return s.cookie }
@@ -469,6 +501,7 @@ func (s *Stack) Run(ctx context.Context) error {
 	wg.Go(func() { _ = s.tokens.Run(ctx) })
 	wg.Go(func() { _ = s.roleBindings.Run(ctx) })
 	wg.Go(func() { _ = s.idps.Run(ctx) })
+	wg.Go(func() { _ = s.enrolled.Run(ctx) })
 	if s.floors != nil {
 		wg.Go(func() { s.floors.run(ctx) })
 	}
@@ -496,7 +529,7 @@ func (s *Stack) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, prime := range []func(context.Context) error{s.users.Prime, s.tokens.Prime, s.roleBindings.Prime, s.idps.Prime} {
+	for _, prime := range []func(context.Context) error{s.users.Prime, s.tokens.Prime, s.roleBindings.Prime, s.idps.Prime, s.enrolled.Prime} {
 		if err := prime(ctx); err != nil {
 			return fmt.Errorf("stack: loading identity objects: %w", err)
 		}
@@ -513,7 +546,7 @@ func (s *Stack) initialize(ctx context.Context) error {
 		}
 		s.tokensBootstrapped = true
 	}
-	if s.sealed != nil {
+	if s.registry.Load() != nil {
 		// A configured clientSecretRef may also have been unavailable on
 		// startup. Retry it without discarding config validation failures.
 		return s.rebuildRegistry(ctx, false)
@@ -670,7 +703,7 @@ func (s *Stack) buildProvider(ctx context.Context, idp *internalv1.IdentityProvi
 	}
 	p, err := oidc.NewProvider(pc, oidc.Options{
 		Key: s.opts.Keys.Current, PreviousKey: s.opts.Keys.Previous,
-		Sessions: s.sealed, SessionLifetime: s.sealed.Lifetime(), Cookie: s.cookie,
+		Sessions: s.enrolled, SignIn: s.signIn, SessionLifetime: s.sealed.Lifetime(), Cookie: s.cookie,
 		Resolver:    oidc.BindingResolver{Bindings: s.bindings.Bindings},
 		Permissions: s.perms, HTTPClient: s.opts.HTTPClient, Logger: s.log, Now: s.opts.Now,
 	})

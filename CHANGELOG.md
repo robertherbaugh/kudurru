@@ -8,6 +8,12 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- **Sessions and provider accounts on Kubernetes.** kudurru now stores each browser session and each
+  account that signs in through a provider in the namespace of the release. **Browser sessions**
+  lists your sessions and ends one of them on every replica. **External accounts**
+  disables, enables and signs out an account without a change at the provider; this also stops its
+  API tokens and its ID tokens. On Kubernetes, everybody signs in again after the upgrade, because older
+  sessions have no record (D463).
 - **Managed devices.** A laptop or desktop with the new **Kudurru Agent** uses
   this server as its DNS on every network, with the policies of its client
   group. An administrator creates a link under Devices in the dashboard, or with

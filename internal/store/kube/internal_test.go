@@ -293,6 +293,15 @@ func TestEnvtestInternalKinds(t *testing.T) {
 	})
 
 	t.Run("snapshot strips internal kinds when safe", func(t *testing.T) {
+		// A restore must not make an ended session valid again.
+		now := metav1.NewTime(time.Now().Truncate(time.Second))
+		if _, err := s.Apply(ctx, &internalkinds.Session{ObjectMeta: metav1.ObjectMeta{Name: internalkinds.SessionName("sid")}, Spec: internalkinds.SessionSpec{
+			OwnerID: "local:admin", AccountUID: "u", IssuedAt: now, ExpiresAt: metav1.NewTime(now.Add(time.Hour))}}, store.ApplyOptions{Manager: store.ManagerSystem}); err != nil {
+			t.Fatal(err)
+		}
+		if l, err := s.List(ctx, internalkinds.KindSession, store.ListOptions{}); err != nil || len(l.Items) != 1 {
+			t.Fatalf("stored session: %v %v", l.Items, err)
+		}
 		var full, safe bytes.Buffer
 		if err := s.Snapshot(ctx, &full, store.SnapshotOptions{}); err != nil {
 			t.Fatal(err)
@@ -302,6 +311,9 @@ func TestEnvtestInternalKinds(t *testing.T) {
 		}
 		if !strings.Contains(full.String(), "kind: LocalUser") || !strings.Contains(full.String(), "kind: RoleBinding") {
 			t.Errorf("full snapshot lacks internal kinds:\n%s", full.String())
+		}
+		if strings.Contains(full.String(), "kind: Session") {
+			t.Errorf("the backup holds a session:\n%s", full.String())
 		}
 		if strings.Contains(safe.String(), "LocalUser") || strings.Contains(safe.String(), "passwordHash") {
 			t.Errorf("safe snapshot leaks internal kinds:\n%s", safe.String())

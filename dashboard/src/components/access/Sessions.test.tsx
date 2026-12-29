@@ -242,9 +242,9 @@ describe('Access own browser sessions', () => {
   });
 
   it.each([403, 503])('keeps unavailable read%s separate from empty and allows a safe refresh', async (status) => {
-    server.use(http.get(`${API}/auth/sessions`, () => fail(status, status === 503 ? 'sessions_unavailable' : 'forbidden')));
+    server.use(http.get(`${API}/auth/sessions`, () => fail(status, status === 503 ? 'unavailable' : 'forbidden')));
     renderWithApp(<SessionsPanel />);
-    await screen.findByText(status === 503 ? 'Session inventory is unavailable on this server.' : 'Session inventory was refused. Your current session may no longer have access.');
+    await screen.findByText(status === 503 ? 'Session inventory is unavailable. Refresh to try a new read.' : 'Session inventory was refused. Your current session may no longer have access.');
     expect(screen.queryByText('No retained sessions in this snapshot.')).not.toBeInTheDocument();
     server.use(http.get(`${API}/auth/sessions`, () => HttpResponse.json({ items: [] })));
     click('Refresh sessions');

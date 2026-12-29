@@ -1395,7 +1395,7 @@ Manage identity configuration and upgrades.
 
 ### kudurru iam external-users
 
-Inspect persisted external identities and revoke their Kudurru credentials. Requires the complete SQLite runtime and users.read or users.write permission. Read the exact name, UID and revision before choosing a mutation. A conflict requires a fresh review; commands never refresh or replay a mutation for you. Log out everywhere is local to Kudurru and does not end identity-provider sessions.
+Inspect persisted external identities and revoke their Kudurru credentials. Requires users.read or users.write permission. Read the exact name, UID and revision before choosing a mutation. A conflict requires a fresh review; commands never refresh or replay a mutation for you. Log out everywhere is local to Kudurru and does not end identity-provider sessions.
 
 #### kudurru iam external-users disable
 

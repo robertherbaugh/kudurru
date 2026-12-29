@@ -131,7 +131,7 @@ func TestExpectedRefusalInheritance(t *testing.T) {
 		{ShapeStandalone, "createToken", http.MethodPost, "", true},
 		// Kubernetes inherits nothing.
 		{ShapeKubernetes, "exportSettingsSectionYAML", http.MethodPost, "", true},
-		{ShapeKubernetes, "listSessions", http.MethodGet, "sessions_unavailable", true},
+		{ShapeKubernetes, "totpStatus", http.MethodGet, "factor_management_unavailable", true},
 		// A fenced or conflicted member refuses everything.
 		{ShapeFenced, "getCluster", http.MethodGet, "cluster_fenced", true},
 		{ShapeConflicted, "createToken", http.MethodPost, "cluster_conflict", true},
@@ -201,7 +201,7 @@ func TestRefusalRetryAfterRules(t *testing.T) {
 		{"listIntegrations", KeyUnavailable, http.StatusServiceUnavailable, false, false},
 		{"oidcStart", KeyUnavailable, http.StatusServiceUnavailable, true, false},
 		{"verifyCLILogin", KeyUnavailable, http.StatusServiceUnavailable, true, false},
-		{"oidcStart", "sessions_unavailable", http.StatusServiceUnavailable, false, false},
+		{"oidcStart", "factor_management_unavailable", http.StatusServiceUnavailable, false, false},
 		{"listSessions", "generation_pending", http.StatusServiceUnavailable, true, true},
 		{"login", "completion_unknown", http.StatusServiceUnavailable, true, false},
 	} {

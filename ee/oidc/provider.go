@@ -51,6 +51,11 @@ type Options struct {
 	// IdentityExists answers "is this identity known?" for
 	// autoProvision: never. Required in that mode.
 	IdentityExists func(ctx context.Context, key IdentityKey) (bool, error)
+	// SignIn records the account of a verified and permitted sign-in before
+	// its session is issued. It returns the account UID and the earliest
+	// issue time that the account accepts, or ErrAccountDisabled. nil keeps
+	// no accounts.
+	SignIn func(ctx context.Context, id Identity) (accountUID string, notBefore time.Time, err error)
 	// Permissions validates provisioning.defaultRole when set.
 	Permissions *rbac.Permissions
 	// HTTPClient talks to the IdP (discovery, JWKS, token). Default: a
@@ -64,6 +69,10 @@ type Options struct {
 	// ErrorHandler renders refused logins; default DefaultErrorHandler.
 	ErrorHandler ErrorHandler
 }
+
+// ErrAccountDisabled is returned by Options.SignIn for an account that an
+// administrator disabled in kudurru.
+var ErrAccountDisabled = errors.New("oidc: account disabled")
 
 // Provider is one configured OpenID Provider and its Start and Callback
 // handlers. Discovery is lazy and retried, so kudurru starts (and serves
@@ -372,6 +381,19 @@ func (p *Provider) callback(w http.ResponseWriter, r *http.Request) (auth.Sessio
 		}
 	}
 
+	if p.opts.SignIn != nil {
+		uid, notBefore, err := p.opts.SignIn(ctx, id)
+		if errors.Is(err, ErrAccountDisabled) {
+			return auth.Session{}, "", loginErr(http.StatusForbidden, CodeAccountDisabled, "this account is disabled in kudurru; ask an administrator", err)
+		}
+		if err != nil {
+			return auth.Session{}, "", loginErr(http.StatusServiceUnavailable, CodeUnavailable, "your account could not be checked; try again shortly", err)
+		}
+		principal.AccountUID = uid
+		if now.Before(notBefore) {
+			now = notBefore
+		}
+	}
 	s := auth.Session{
 		Principal:     principal,
 		RolesSnapshot: auth.GrantStrings(grants),
@@ -384,6 +406,9 @@ func (p *Provider) callback(w http.ResponseWriter, r *http.Request) (auth.Sessio
 		if errors.Is(err, session.ErrTooLarge) {
 			return auth.Session{}, "", loginErr(http.StatusInternalServerError, CodeSessionTooLarge,
 				fmt.Sprintf("your %d role bindings do not fit in a session cookie; ask an administrator to consolidate them", len(grants)), err)
+		}
+		if errors.Is(err, session.ErrUnavailable) {
+			return auth.Session{}, "", loginErr(http.StatusServiceUnavailable, CodeUnavailable, "the session could not be stored; try again shortly", err)
 		}
 		return auth.Session{}, "", loginErr(http.StatusInternalServerError, CodeInternal, "could not create the session", err)
 	}
