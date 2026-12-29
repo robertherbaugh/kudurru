@@ -41,6 +41,8 @@ type testOP struct {
 	sub   atomic.Value
 	email atomic.Value
 	nonce atomic.Value
+	// stranger signs tokens of a person that no role binding names.
+	stranger atomic.Bool
 }
 
 func newTestOP(t *testing.T) *testOP {
@@ -74,8 +76,12 @@ func (op *testOP) idToken() string { return op.idTokenAt(time.Now()) }
 
 func (op *testOP) idTokenAt(now time.Time) string {
 	nonce, _ := op.nonce.Load().(string)
+	name, groups := "robin", []string{"staff"}
+	if op.stranger.Load() {
+		name, groups = "stranger", nil
+	}
 	raw, _ := json.Marshal(map[string]any{"iss": op.srv.URL, "sub": op.sub.Load(), "aud": "kudurru", "iat": now.Unix(), "exp": now.Add(10 * time.Minute).Unix(),
-		"nonce": nonce, "email": op.email.Load(), "email_verified": true, "name": "Robin", "preferred_username": "robin", "groups": []string{"staff"}})
+		"nonce": nonce, "email": op.email.Load(), "email_verified": true, "name": "Robin", "preferred_username": name, "groups": groups})
 	return oidctest.SignIDToken(op.key, "k", gooidc.RS256, string(raw))
 }
 
@@ -428,6 +434,25 @@ func TestBearerOnlyUserGetsAnAccount(t *testing.T) {
 	}
 	if r := a.do(http.MethodGet, "/api/v1/auth/me", nil, bearer(raw)); r.code != http.StatusUnauthorized {
 		t.Fatalf("bearer of a disabled account: %d", r.code)
+	}
+}
+
+// Whoever can get a token of the provider must not fill the store: a person
+// without a grant passes without an account, as the browser sign-in does.
+func TestBearerWithoutAGrantLeavesNoAccount(t *testing.T) {
+	op, a, _ := accountEnv(t, authtest.Memory(t))
+	op.stranger.Store(true)
+	op.sub.Store("sub-stranger")
+	op.email.Store("stranger@example.com")
+	if r := a.do(http.MethodGet, "/api/v1/auth/me", nil, bearer(op.idToken())); r.code != http.StatusOK {
+		t.Fatalf("bearer: %d %s", r.code, r.raw)
+	}
+	if r := a.oidcLogin(); r.cookie != nil {
+		t.Fatalf("the browser sign-in of a person without a grant: %d", r.code)
+	}
+	admin, _ := a.login("admin", "admin-password-1")
+	if rows := a.items("/iam/external-users", admin); len(rows) != 0 {
+		t.Fatalf("accounts: %v, want none", rows)
 	}
 }
 

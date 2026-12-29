@@ -314,6 +314,7 @@ func New(ctx context.Context, opts Options) (*Stack, error) {
 		return nil, err
 	}
 	if s.enrolled, err = enroll.New(enroll.Options{Store: opts.Store, Sealed: s.sealed, Parse: parseIdentity, Format: formatIdentity, LocalValidAfter: s.users.ValidAfter,
+		HasAccess:    func(p auth.Principal) bool { return len(s.effectiveGrants(p)) > 0 },
 		RevokeTokens: s.tokens.RevokeOwnerUntil, Logger: log, Now: opts.Now}); err != nil {
 		return nil, err
 	}

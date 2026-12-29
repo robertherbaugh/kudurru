@@ -1275,7 +1275,8 @@ flowchart TD
 - Another replica learns of a change from its watch. A replica whose watch is
   interrupted answers from its last state until the watch is back.
 - An account is created at the first sign-in, or at the first request with an ID
-  token or an older API token. The groups in it are for display; authorization uses
+  token or an older API token if the person has a grant. Without one there is no
+  account, so a large provider cannot fill the store. The groups in it are for display; authorization uses
   the grants of the session.
 - Activity slides the cookie as before. The record follows at most every five
   minutes (a quarter of the idle timeout if that is less), as a status update, which

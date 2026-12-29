@@ -75,6 +75,9 @@ type Options struct {
 	Parse func(principalID string) (Identity, error)
 	// Format is the reverse of Parse. Required.
 	Format func(Identity) string
+	// HasAccess reports whether a principal has any grant. A person without
+	// one gets no account from a bearer token. Nil means everybody has.
+	HasAccess func(auth.Principal) bool
 	// LocalValidAfter is the revocation floor of a local principal.
 	LocalValidAfter func(principalID string) time.Time
 	// RevokeTokens deletes the API tokens of an owner that were created at or
@@ -118,6 +121,9 @@ func New(opts Options) (*Enrollments, error) {
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.HasAccess == nil {
+		opts.HasAccess = func(auth.Principal) bool { return true }
 	}
 	if opts.LocalValidAfter == nil {
 		opts.LocalValidAfter = func(string) time.Time { return time.Time{} }
@@ -456,7 +462,9 @@ func check(acct *internalv1.ExternalAccount, uid string, issuedAt time.Time) err
 // LoadPrincipal is the LoadPrincipal step for OIDC users: every credential of
 // a disabled account, or from before its floor, is refused. A person who is
 // known only from a bearer ID token or an older API token gets an account now,
-// so that an administrator can find and stop it.
+// so that an administrator can find and stop it. Without a grant there is
+// nothing to stop, and whoever can get a token of the provider could fill the
+// store, so such a person passes without an account and without permissions.
 func (e *Enrollments) LoadPrincipal(ctx context.Context, p auth.Principal) (auth.Principal, error) {
 	if p.Kind != auth.KindUser {
 		return p, nil
@@ -467,6 +475,9 @@ func (e *Enrollments) LoadPrincipal(ctx context.Context, p auth.Principal) (auth
 	}
 	acct, ok := e.accounts.Get(accountKey(internalv1.ExternalAccountName(id.Provider, id.Issuer, id.Subject)))
 	if !ok {
+		if p.AccountUID == "" && !e.opts.HasAccess(p) {
+			return p, nil
+		}
 		id.Username, id.Groups = p.Name, p.Groups
 		ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 		defer cancel()
