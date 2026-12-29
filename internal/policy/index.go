@@ -205,6 +205,9 @@ type Membership struct {
 // It is independent of policy priority/schedules and grants no authority.
 func (m *Membership) RateLimitExempt() bool { return m != nil && m.rateLimitExempt }
 
+// LoadFailedHint is the hint of ReasonLoadFailed on a BlockList.
+const LoadFailedHint = "The node uses the previous version of the list, or else the sources that did load. Correct the list, or make it smaller if it does not fit."
+
 // Diagnosis reasons.
 const (
 	// ReasonTie: an IP, MAC, hostname, clientID or equal-length CIDR is

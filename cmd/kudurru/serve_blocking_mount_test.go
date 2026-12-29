@@ -22,6 +22,60 @@ import (
 // The actual mounted POST must change the canonical state used by complete DNS,
 // preserve its absolute deadline on restart, and acknowledge serving publication.
 func TestRunServeSQLiteBlockingCommandRestart(t *testing.T) {
+	cfg := mountedBlockingConfig(t)
+	v, err := validator.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, local, _, err := openStore(t.Context(), cfg, v, prometheus.NewRegistry(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, obj := range []store.Object{
+		&public.DNSZone{ObjectMeta: metav1.ObjectMeta{Name: "root"}, Spec: public.DNSZoneSpec{Type: public.ZoneTypeForward, ZoneName: "."}},
+		&public.BlockList{ObjectMeta: metav1.ObjectMeta{Name: "blocked", Namespace: "default"}, Spec: public.BlockListSpec{Sources: []public.ListSource{{Inline: []string{"blocked.example"}, Format: "domains"}}}},
+		&public.Policy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: "default"}, Spec: public.PolicySpec{BlockListRefs: []string{"blocked"}}},
+	} {
+		if _, err := st.Apply(t.Context(), obj, store.ApplyOptions{Manager: store.ManagerAPI}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := local.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var deadline time.Time
+	for restart := range 2 {
+		client, stop := startMountedBlocking(t, cfg)
+		var state api.BlockingState
+		if restart == 0 {
+			assertMountedBlockingDNS(t, cfg, true)
+			deadline = time.Now().Add(2 * time.Minute).Truncate(time.Second)
+			client.call(http.MethodPost, "/dns/blocking", map[string]any{"blocking": false, "until": deadline}, http.StatusOK, &state)
+		} else {
+			client.call(http.MethodGet, "/dns/blocking", nil, http.StatusOK, &state)
+		}
+		if state.Scope != "cluster" || !state.Configured || state.Blocking || state.Until == nil || !state.Until.Equal(deadline) || state.Timer == nil || *state.Timer <= 0 {
+			t.Fatal("canonical blocking deadline was not published or changed on restart")
+		}
+		assertMountedBlockingDNS(t, cfg, false)
+		if restart == 1 {
+			client.call(http.MethodPost, "/dns/blocking", map[string]any{"blocking": true}, http.StatusOK, &state)
+			if !state.Blocking || state.Until != nil || state.Timer != nil {
+				t.Fatal("enable did not acknowledge the published blocking state")
+			}
+			assertMountedBlockingDNS(t, cfg, true)
+		}
+		stop()
+	}
+}
+
+// mountedBlockingConfig is a SQLite node whose native upstream answers each A
+// query with 192.0.2.90.
+func mountedBlockingConfig(t *testing.T) *config.Config {
+	t.Helper()
 	upstream, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -50,93 +104,56 @@ func TestRunServeSQLiteBlockingCommandRestart(t *testing.T) {
 	group.Servers = []string{upstream.LocalAddr().String()}
 	group.Timeout = config.Duration(time.Second)
 	cfg.Upstreams.Groups = map[string]config.UpstreamGroup{"default": group}
-	v, err := validator.New()
+	return cfg
+}
+
+// startMountedBlocking runs the node until stop, and returns when it is ready
+// with a client that is logged in.
+func startMountedBlocking(t *testing.T, cfg *config.Config) (*contractClient, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- runServe(ctx, cfg, "") }()
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error("blocking mount shutdown", err)
+			}
+		case <-time.After(15 * time.Second):
+			t.Error("blocking mount did not join shutdown")
+		}
+	}
+	t.Cleanup(stop)
+	until := time.Now().Add(30 * time.Second)
+	for offlineHTTPStatus(cfg.Listeners.Ops.Address, "/healthz/ready") != http.StatusOK {
+		select {
+		case err := <-done:
+			t.Fatal("blocking mount ended before ready", err)
+		case <-time.After(25 * time.Millisecond):
+		}
+		if time.Now().After(until) {
+			t.Fatal("blocking mount never became ready")
+		}
+	}
+	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, local, _, err := openStore(t.Context(), cfg, v, prometheus.NewRegistry(), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, obj := range []store.Object{
-		&public.DNSZone{ObjectMeta: metav1.ObjectMeta{Name: "root"}, Spec: public.DNSZoneSpec{Type: public.ZoneTypeForward, ZoneName: "."}},
-		&public.BlockList{ObjectMeta: metav1.ObjectMeta{Name: "blocked", Namespace: "default"}, Spec: public.BlockListSpec{Sources: []public.ListSource{{Inline: []string{"blocked.example"}, Format: "domains"}}}},
-		&public.Policy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: "default"}, Spec: public.PolicySpec{BlockListRefs: []string{"blocked"}}},
-	} {
-		if _, err := st.Apply(t.Context(), obj, store.ApplyOptions{Manager: store.ManagerAPI}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := local.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	var deadline time.Time
-	for restart := range 2 {
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() { done <- runServe(ctx, cfg, "") }()
-		stopped := false
-		stop := func() {
-			if stopped {
-				return
-			}
-			stopped = true
-			cancel()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Error("blocking mount shutdown", err)
-				}
-			case <-time.After(15 * time.Second):
-				t.Error("blocking mount did not join shutdown")
-			}
-		}
-		t.Cleanup(stop)
-		until := time.Now().Add(30 * time.Second)
-		for offlineHTTPStatus(cfg.Listeners.Ops.Address, "/healthz/ready") != http.StatusOK {
-			select {
-			case err := <-done:
-				t.Fatal("blocking mount ended before ready", err)
-			case <-time.After(25 * time.Millisecond):
-			}
-			if time.Now().After(until) {
-				t.Fatal("blocking mount never became ready")
-			}
-		}
-		jar, err := cookiejar.New(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Toggle requests below are idempotent enable/absolute-deadline values.
-		// Any fixture retry is a new HTTP request, never a renewed relative timer.
-		client := &contractClient{t: t, base: "http://" + cfg.Listeners.API.Address + api.BasePath, http: &http.Client{Jar: jar, Timeout: 15 * time.Second, Transport: mountedRetryTransport{}}}
-		var login api.SessionInfo
-		client.call(http.MethodPost, "/auth/login", api.LoginRequest{Username: "admin", Password: "mounted-test-password-1"}, http.StatusOK, &login)
-		client.csrf = login.CSRF
-		var state api.BlockingState
-		if restart == 0 {
-			assertMountedBlockingDNS(t, cfg, true)
-			deadline = time.Now().Add(2 * time.Minute).Truncate(time.Second)
-			client.call(http.MethodPost, "/dns/blocking", map[string]any{"blocking": false, "until": deadline}, http.StatusOK, &state)
-		} else {
-			client.call(http.MethodGet, "/dns/blocking", nil, http.StatusOK, &state)
-		}
-		if state.Scope != "cluster" || !state.Configured || state.Blocking || state.Until == nil || !state.Until.Equal(deadline) || state.Timer == nil || *state.Timer <= 0 {
-			t.Fatal("canonical blocking deadline was not published or changed on restart")
-		}
-		assertMountedBlockingDNS(t, cfg, false)
-		if restart == 1 {
-			client.call(http.MethodPost, "/dns/blocking", map[string]any{"blocking": true}, http.StatusOK, &state)
-			if !state.Blocking || state.Until != nil || state.Timer != nil {
-				t.Fatal("enable did not acknowledge the published blocking state")
-			}
-			assertMountedBlockingDNS(t, cfg, true)
-		}
-		stop()
-	}
+	// Toggle requests of the callers are idempotent enable/absolute-deadline
+	// values. Any fixture retry is a new HTTP request, never a renewed
+	// relative timer.
+	client := &contractClient{t: t, base: "http://" + cfg.Listeners.API.Address + api.BasePath, http: &http.Client{Jar: jar, Timeout: 15 * time.Second, Transport: mountedRetryTransport{}}}
+	var login api.SessionInfo
+	client.call(http.MethodPost, "/auth/login", api.LoginRequest{Username: "admin", Password: "mounted-test-password-1"}, http.StatusOK, &login)
+	client.csrf = login.CSRF
+	return client, stop
 }
 
 func assertMountedBlockingDNS(t *testing.T, cfg *config.Config, blocked bool) {

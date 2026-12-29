@@ -369,11 +369,13 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 	defer opened.close()
 	var waiting, notes []string
 	referenced := map[string]bool{}
+	plans := map[string]*plannedList{}
 	fp := &fpBuilder{}
 
 	for _, bl := range r.opts.Objects.BlockLists() {
 		res.Lists++
 		pl := plan(bl, settings.refresh, r.opts.MinRefreshInterval)
+		plans[pl.name] = &pl
 		spec := blocking.Spec{Name: pl.name, Mode: pl.mode, ExternalPolicy: pl.externalPolicy()}
 		ls := internalapi.ListStatus{Name: pl.name}
 		fp.add("list", pl.name, string(pl.mode))
@@ -432,7 +434,7 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 					msg, ok, published = ps.status.Error, true, true
 				}
 				if ok {
-					failure := fmt.Sprintf("%s source %q: %s", pl.name, ps.name, msg)
+					failure := fmt.Sprintf("%s source %q: %s", pl.name, ps.label(), msg)
 					if published {
 						res.Published = append(res.Published, failure)
 					} else {
@@ -446,7 +448,7 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 				} else {
 					res.Waiting++
 					listWaiting = true
-					waiting = append(waiting, fmt.Sprintf("%s source %q: %s", pl.name, ps.name, r.waitReason(wanted, &leader)))
+					waiting = append(waiting, fmt.Sprintf("%s source %q: %s", pl.name, ps.label(), r.waitReason(wanted, &leader)))
 					fp.add(ps.fp("missing")...)
 				}
 				continue
@@ -455,11 +457,11 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 			if err != nil {
 				res.Waiting++
 				listWaiting = true
-				waiting = append(waiting, fmt.Sprintf("%s source %q: cache: %v", pl.name, ps.name, err))
+				waiting = append(waiting, fmt.Sprintf("%s source %q: cache: %v", pl.name, ps.label(), err))
 				continue
 			}
 			if !current {
-				notes = append(notes, fmt.Sprintf("%s source %q: serving an older body while the published one is pending", pl.name, ps.name))
+				notes = append(notes, fmt.Sprintf("%s source %q: serving an older body while the published one is pending", pl.name, ps.label()))
 			}
 			spec.Sources = append(spec.Sources, opened.fileSource(ps.name, ps, f, fe.Size))
 			ls.Digests = append(ls.Digests, fe.Digest)
@@ -496,11 +498,24 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 
 	if !r.published || fp.String() != r.lastFP {
 		snap, reports := blocking.Rebuild(r.snap, specs, r.opts.Compile)
+		loadErrors := snap.LoadErrors()
 		for _, rep := range reports {
-			if rep.Err != nil {
-				r.log.Warn("blocklist compile", "list", rep.Name, "keptOld", rep.KeptOld, "err", rep.Err)
+			if rep.Err == nil {
+				continue
 			}
+			text := rep.Err.Error()
+			if pl := plans[rep.Name]; pl != nil { // not a list of the service catalog
+				text = failureText(pl, rep.Err)
+			}
+			if _, ok := loadErrors[rep.Name]; ok {
+				loadErrors[rep.Name] = text
+				if rep.KeptOld {
+					loadErrors[rep.Name] += blocking.PreviousInUse
+				}
+			}
+			r.log.Warn("blocklist compile", "list", rep.Name, "keptOld", rep.KeptOld, "err", text)
 		}
+		snap = snap.WithLoadErrors(loadErrors)
 		r.snap, r.lastFP, r.published = snap, fp.String(), true
 		r.opts.Sink.SetLists(snap)
 		r.m.rebuilds.Inc()

@@ -179,6 +179,15 @@ func (p *plannedSource) download() Source {
 	return Source{Key: p.key, Format: p.format, ConfigMap: p.cm}
 }
 
+// label is the name of the source for messages. A source without a name is
+// called by its URL, which can contain a password or a token.
+func (p *plannedSource) label() string {
+	if p.cm == nil && p.key != "" && p.name == p.key {
+		return redact(p.name)
+	}
+	return p.name
+}
+
 // inlineDigest is the digest reported for inline sources: the sha256 of
 // the lines joined by "\n".
 func inlineDigest(lines []string) string {
