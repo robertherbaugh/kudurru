@@ -6,6 +6,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/servingbuild"
+	"github.com/robertherbaugh/kudurru/internal/zonecache"
 	"github.com/robertherbaugh/kudurru/internal/zoneview"
 )
 
@@ -28,6 +29,21 @@ func capturedAuthoritativeZones(ctx context.Context, source *servingbuild.Diagno
 		}
 	}
 	return out
+}
+
+// servedObjects reads the objects of the current serving generation, for
+// metrics callbacks. It does not call use when none is served.
+func servedObjects(source *servingbuild.Diagnostics) func(use func(zonecache.ObjectSet)) {
+	return func(use func(zonecache.ObjectSet)) {
+		cut, err := source.Capture(context.Background())
+		if err != nil {
+			return
+		}
+		defer cut.Release()
+		if objects, err := cut.Objects(); err == nil {
+			use(objects)
+		}
+	}
 }
 
 type servingZoneCollector struct {

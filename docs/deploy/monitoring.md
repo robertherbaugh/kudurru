@@ -66,6 +66,7 @@ The alert rules do not use these metrics. No label contains the name of a device
 | `KudurruServingFromSnapshot`, `KudurruSnapshotStale` | See [the API server is not available](runbooks.md#cold-start-without-the-apiserver). |
 | `KudurruCentralDatabaseDown`, `KudurruAuditSpoolDropping` | See [the central database is not available](runbooks.md#central-database-unavailable). |
 | `KudurruEdgeBackendDown`, `KudurruVIPNoMaster` | Check dnsdist and keepalived on the page [Nodes](../guide/dashboard/nodes.md). |
+| `KudurruBlocklistFailed` | Open **Diagnosis** and find `LoadFailed`. Correct or remove the source that is not a text list. |
 | `KudurruProxyProtocolRejected` | dnsdist and kudurru do not have the same proxy secret. |
 
 `KudurruQuerylogNearCap` uses the default size of 10 GiB. If you change `querylog.retention.maxDBBytes`, change the rule too.
