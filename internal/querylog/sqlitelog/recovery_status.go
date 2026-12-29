@@ -5,18 +5,40 @@ import (
 	"strings"
 )
 
-// sourceWhere binds source visibility to actual retained references as well as
-// its current registration. A renamed source's old node is not reassigned.
+// selectSources finds the sources of the selected node once for the whole
+// read: those registered for it now, and those with a retained reference to it.
+// A renamed source's old node is not reassigned. Each part reads the rows of
+// one node by its index; a test for each source reads them once per source.
+// query_domain_hour has a row for each retained fact and is much smaller.
+func (t *rtx) selectSources(ctx context.Context) error {
+	args := []any{t.node}
+	parts := []string{"SELECT s.id FROM source s WHERE s.node=(SELECT name FROM dict_node WHERE id=?)"}
+	for _, table := range append([]string{"query_domain_hour"}, rollupTableNames()...) {
+		parts = append(parts, "SELECT ref.source FROM "+table+" ref WHERE ref.source IS NOT NULL"+t.nodeWhere("ref.", &args))
+	}
+	rows, err := t.QueryContext(ctx, strings.Join(parts, " UNION "), args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	t.sources = []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		t.sources = append(t.sources, id)
+	}
+	return rows.Err()
+}
+
+// sourceWhere limits source rows to those of the selected node (selectSources).
 func (t *rtx) sourceWhere(alias string, args *[]any) string {
 	if !t.scoped {
 		return ""
 	}
-	*args = append(*args, t.node)
-	parts := []string{alias + "node=(SELECT name FROM dict_node WHERE id=?)"}
-	for _, table := range append([]string{"query"}, rollupTableNames()...) {
-		parts = append(parts, "EXISTS(SELECT 1 FROM "+table+" ref WHERE ref.source="+alias+"id"+t.nodeWhere("ref.", args)+")")
-	}
-	return " AND (" + strings.Join(parts, " OR ") + ")"
+	*args = append(*args, t.d.idsArg(t.sources))
+	return " AND " + t.d.inIDs(alias+"id")
 }
 
 func (t *rtx) backfillStatus(ctx context.Context) (*RollupBackfillStatus, error) {

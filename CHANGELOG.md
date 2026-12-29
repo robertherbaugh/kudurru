@@ -115,6 +115,18 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   `/healthz/ready` names the list after `ready`. `allowDegraded: false` now waits only at the
   start: a list that a change adds later loads while the node stays ready (D459, #332).
 
+- The dashboard loads again after an upgrade from 0.1 with a central database. With many former
+  nodes (on Kubernetes, each replaced pod is one), each statistics request took more than its limit
+  of 15 seconds. The dashboard then showed no queries per second, `API unreachable` and errors 503.
+  The first node with this version adds small indexes to the central database. The statistics of
+  one former node and the hourly cleanup of unused names had the same problem (D462).
+- On Kubernetes, a page that sends many requests at once no longer gets errors 503
+  (`iam_migration_required`): the requests wait for their turn (D462).
+- When the server gives no answer to the session check, the dashboard says so and tries again. It
+  showed the sign-in page before. The sidebar shows `Statistics unavailable` when only the
+  statistics fail, and `API unreachable` only when the API does not answer.
+- **Nodes** shows the health checks of each node, not only of the node that serves the dashboard.
+
 - The upgrade of a large central database completes. One attempt had a limit of 30 seconds, and
   each statement a limit of 15 seconds. With some millions of queries it never finished: each
   attempt loaded the database again, and the central history and statistics stayed off. An attempt

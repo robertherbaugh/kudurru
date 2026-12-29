@@ -100,6 +100,8 @@ type rtx struct {
 	d      dialect
 	scoped bool
 	node   int64
+	// sources are the ids of the selected node's sources (selectSources).
+	sources []int64
 }
 
 func (t *rtx) QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
