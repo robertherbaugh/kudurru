@@ -81,6 +81,19 @@ func TestPrepareCompleteAppliesTheGoodSourcesOfAFailedList(t *testing.T) {
 		t.Fatalf("failed = %v, message %q", failed, msg)
 	}
 
+	// A rule that a good source cancels stays canceled, wherever the bad one is.
+	bad := public.ListSource{Name: "bad", Inline: []string{"<html>"}}
+	canceled := public.ListSource{Name: "good", Format: "adblock", Inline: []string{"||ads.example.test^", "||ads.example.test^$badfilter", "||x.example.test^"}}
+	for name, sources := range map[string][]public.ListSource{"good only": {canceled}, "bad last": {canceled, bad}, "bad first": {bad, canceled}} {
+		got, err := PrepareComplete(t.Context(), []*public.BlockList{inlineList("mixed", sources...)}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Snapshot.Contains("ads.example.test", "default/mixed") != nil || got.Snapshot.Contains("x.example.test", "default/mixed") == nil {
+			t.Errorf("%s: the $badfilter rule of the good source does not apply", name)
+		}
+	}
+
 	// A source without a name is called by its URL: no token in the message.
 	const url = "https://user:password@lists.example.test/list?token=secret" //nolint:gosec // invented: the test looks for it in the message
 	entry, _, err := cache.Put(url, strings.NewReader("<html>\n"), PutOptions{MaxSize: 1024})

@@ -283,15 +283,13 @@ func verifyComplete(ctx context.Context, pl *plannedList, opts CompleteOptions, 
 	return spec, fp.String(), nil
 }
 
-// failureText is the compile error for Diagnosis. It names the list, the
-// source and the reason, never the content. A source without a name is called
-// by its URL, which can contain a token.
+// failureText is an error of pl for Diagnosis. It names the list, the source
+// and the reason, never the content or the credentials of a source URL.
 func failureText(pl *plannedList, err error) string {
 	text := strings.ReplaceAll(err.Error(), "\n", "; ")
 	for i := range pl.sources {
-		if ps := &pl.sources[i]; ps.cm == nil && ps.key != "" && ps.name == ps.key {
-			text = strings.ReplaceAll(text, strconv.Quote(ps.name), strconv.Quote(redact(ps.name)))
-		}
+		ps := &pl.sources[i]
+		text = strings.ReplaceAll(text, strconv.Quote(ps.name), strconv.Quote(ps.label()))
 	}
 	return truncate(text, maxStatusError)
 }
