@@ -2233,7 +2233,7 @@ hints to peers so every replica transfers independently.
   0.2 has opened); SQLite stops an upgrade on stored objects 0.2 refuses;
   apply `kudurru-crds` first (five new CRDs); the offline Kubernetes IAM
   migration; the AuditLog key ring; `store.kube.expectedClusterID`; projected
-  ServiceAccount tokens of at most 600 seconds; central database schema 6;
+  ServiceAccount tokens of at most 600 seconds; central database schema 7;
   the new Compose files; BlockLists stored by 0.1 keep `refreshInterval: 24h`;
   the optional separate SQLite storage.
 - During a host-by-host upgrade of static twins, a 0.2 twin lists a 0.1.0 twin
