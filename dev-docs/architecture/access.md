@@ -1210,8 +1210,10 @@ rechecks the journal UID and resourceVersion after verification. Native installs
 return no migration bindings; incomplete state and errors close remote admission.
 
 The gate runs before identity bootstrap and outside the HTTP authentication
-stack, including login and OIDC callbacks. It admits at most eight concurrent
-checks, each bounded to five seconds. Closed admission returns a sanitized 503
+stack, including login and OIDC callbacks. It runs at most eight
+checks at a time, each bounded to five seconds. More callers wait, at most five
+seconds, for one shared check that starts after they arrived, so no caller gets
+an older result and a burst is not refused (D462). Closed admission returns a sanitized 503
 with retry advice; IAM mutations independently recheck current admission before
 writing. Every unfinished initialization attempt captures fresh admission before
 priming and bootstrap. A startup API outage defers initialization and retries;
