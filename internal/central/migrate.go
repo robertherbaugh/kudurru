@@ -19,7 +19,7 @@ import (
 // SchemaVersion. Additive migrations keep CompatVersion; a migration
 // that older binaries cannot work with raises it to its own version.
 const (
-	SchemaVersion = 6
+	SchemaVersion = 7
 	CompatVersion = 6
 )
 
@@ -35,6 +35,18 @@ type MigrateResult struct {
 	SchemaVersion, CompatVersion int
 	// Applied lists the migrations this call ran.
 	Applied []int
+	// Placeholders counts, per dictionary table, the entries this call added
+	// for ids that 0.1.0 stored without an entry (repairDictionaries).
+	Placeholders map[string]int
+}
+
+// PlaceholderCount is the total of Placeholders.
+func (r MigrateResult) PlaceholderCount() int {
+	n := 0
+	for _, c := range r.Placeholders {
+		n += c
+	}
+	return n
 }
 
 type migration struct {
@@ -163,7 +175,13 @@ func MigrateReport(ctx context.Context, q Querier, report func(step string)) (Mi
 			continue
 		}
 		report(m.name)
-		if _, err := tx.Exec(ctx, m.sql); err != nil {
+		if m.version == dictionaryRepairVersion {
+			res.Placeholders, err = repairDictionaries(ctx, tx)
+		}
+		if err == nil {
+			_, err = tx.Exec(ctx, m.sql)
+		}
+		if err != nil {
 			var pe *pgconn.PgError
 			if errors.As(err, &pe) {
 				return res, fmt.Errorf("central: migration %s: %s (%s)", m.name, pe.Message, pe.Code)

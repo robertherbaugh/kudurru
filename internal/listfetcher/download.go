@@ -165,7 +165,7 @@ func (d *Downloader) Fetch(ctx context.Context, src Source, origin string) (Resu
 	}
 	u, err := url.Parse(src.Key)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return Result{}, fmt.Errorf("%w: %q", ErrUnsupportedURL, src.Key)
+		return Result{}, fmt.Errorf("%w: %q", ErrUnsupportedURL, redact(src.Key))
 	}
 	if !d.opts.AllowLocalAddresses {
 		if err := checkURLHost(u); err != nil {
@@ -212,8 +212,11 @@ func (d *Downloader) fetchOnce(ctx context.Context, src Source, origin string) (
 	}
 	resp, err := d.opts.Client.Do(req)
 	if err != nil {
+		// net/http wraps errors with the URL, which can contain tokens.
+		if wrapped, ok := errors.AsType[*url.Error](err); ok {
+			err = wrapped.Err
+		}
 		if errors.Is(err, downloadpolicy.ErrHTTPSRequired) {
-			// net/http wraps errors with the URL, which can contain tokens.
 			return Result{}, false, downloadpolicy.ErrHTTPSRequired
 		}
 		if errors.Is(err, ErrLocalAddress) {

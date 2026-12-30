@@ -27,6 +27,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       previous: ${{ steps.tag.outputs.previous }}
+      tested: ${{ steps.candidate.outcome == 'success' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +35,12 @@ jobs:
       - name: v<VERSION>, checked against the latest release candidate
         id: tag
         run: hack/release-tag.sh release
+      # The step above and this one prove that this tree is the candidate's
+      # and that the candidate's run succeeded, its tests included, so
+      # publish.yml does not run them again. When this step is skipped (the tag
+      # exists: all jobs of a run started again), publish.yml tests.
       - name: The candidate was published
+        id: candidate
         if: steps.tag.outputs.exists != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,3 +69,4 @@ jobs:
     with:
       tag: ${{ needs.tag.outputs.tag }}
       previous-tag: ${{ needs.tag.outputs.previous }}
+      tested: ${{ needs.tag.outputs.tested == 'true' }}

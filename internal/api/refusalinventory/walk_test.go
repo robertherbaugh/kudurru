@@ -44,7 +44,7 @@ func TestProblemsNameWhatToAdd(t *testing.T) {
 	envelope := func(status int, key, hint, retry string) Answer {
 		return Answer{Status: status, ContentType: "application/json", Envelope: true, Key: key, Message: "m", Hint: hint, RetryAfter: retry}
 	}
-	get := Operation{Method: http.MethodGet, Path: "/auth/sessions", ID: "listSessions"}
+	get := Operation{Method: http.MethodGet, Path: "/auth/totp", ID: "totpStatus"}
 	post := Operation{Method: http.MethodPost, Path: "/auth/tokens", ID: "createToken"}
 	for _, tc := range []struct {
 		name  string
@@ -53,14 +53,14 @@ func TestProblemsNameWhatToAdd(t *testing.T) {
 		a     Answer
 		want  string
 	}{
-		{"declared refusal", api.ShapeKubernetes, get, envelope(503, "sessions_unavailable", "h", ""), ""},
+		{"declared refusal", api.ShapeKubernetes, get, envelope(503, "factor_management_unavailable", "h", ""), ""},
 		{"no refusal", api.ShapeStandalone, get, Answer{Status: 200}, ""},
 		{"plain-text error", api.ShapeStandalone, get, Answer{Status: 404, ContentType: "text/plain"}, "without the JSON error envelope"},
 		{"undeclared refusal", api.ShapeStandalone, get, envelope(503, "unavailable", "h", ""), "declares no refusal for it there"},
-		{"other key", api.ShapeKubernetes, get, envelope(503, "unavailable", "h", ""), `declares "sessions_unavailable" there`},
+		{"other key", api.ShapeKubernetes, get, envelope(503, "unavailable", "h", ""), `declares "factor_management_unavailable" there`},
 		{"declared but absent", api.ShapeKubernetes, get, Answer{Status: 200}, "remove the declaration or restore the refusal"},
-		{"no hint", api.ShapeKubernetes, get, envelope(503, "sessions_unavailable", "", ""), "without a hint"},
-		{"durable with Retry-After", api.ShapeKubernetes, get, envelope(503, "sessions_unavailable", "h", "1"), "Retry-After"},
+		{"no hint", api.ShapeKubernetes, get, envelope(503, "factor_management_unavailable", "", ""), "without a hint"},
+		{"durable with Retry-After", api.ShapeKubernetes, get, envelope(503, "factor_management_unavailable", "h", "1"), "Retry-After"},
 		{"transient without Retry-After", api.ShapeStandalone, post, envelope(503, "generation_pending", "h", ""), "declares no refusal"},
 		// The follower runs no allowlist entry write and forwards none.
 		{"follower refusal", api.ShapeFollower, Operation{Method: http.MethodPost, Path: "/allowlist", ID: "createAllowlistEntries"}, envelope(503, api.KeyPrimaryRequired, "h", ""), ""},

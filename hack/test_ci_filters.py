@@ -174,7 +174,7 @@ class ChangesTest(Repo):
         self.assertEqual(self.filters("main.go", TESTED="false")["code"], "true")
 
 
-class TestedTest(Repo):
+class Merges(Repo):
     def setUp(self):
         super().setUp()
         self.git("checkout", "-q", "-b", "feature")
@@ -184,9 +184,9 @@ class TestedTest(Repo):
     def merge(self):
         self.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
 
-    def runs(self, *conclusions, status=0):
+    def runs(self, *conclusions, status=0, created="2100-01-01T00:00:00Z"):
         """Stub gh: the runs of the pull request's head, oldest first."""
-        listed = [{"run_number": n, "conclusion": c} for n, c in enumerate(conclusions)]
+        listed = [{"run_number": n, "conclusion": c, "created_at": created} for n, c in enumerate(conclusions)]
         (self.scratch / "runs.json").write_text(json.dumps({"workflow_runs": listed[::-1]}))
         gh = self.scratch / "bin/gh"
         gh.write_text(
@@ -197,6 +197,8 @@ class TestedTest(Repo):
         )
         gh.chmod(0o755)
 
+
+class TestedTest(Merges):
     def tested(self, event="push", ref="refs/heads/main"):
         env = {"GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "GITHUB_REPOSITORY": "o/r"}
         return self.outputs("ci-tested.sh", "ci.yml", **env)["tested"]
@@ -250,6 +252,127 @@ class TestedTest(Repo):
         self.assertEqual(self.tested(event="schedule"), "false")
         self.assertEqual(self.tested(event="pull_request"), "false")
         self.assertEqual(self.tested(ref="refs/tags/v1.0.0"), "false")
+
+
+class PromotionTest(Merges):
+    """main -> release-candidate -> release, each a pull request with a merge
+    commit. HEAD is the merge that GitHub makes of the open one."""
+
+    FILTERS = ("code", "go", "fuzz", "postgres")
+
+    def setUp(self):
+        super().setUp()
+        for branch in ("release-candidate", "release"):
+            self.git("branch", branch)
+
+    def promote(self, source, into):
+        """Merge source into the branch; its pull request's head is self.head."""
+        self.head = self.git("rev-parse", source)
+        self.git("checkout", "-q", into)
+        self.git("merge", "-q", "--no-ff", "-m", "promote", source)
+
+    def feature(self, *paths):
+        """A pull request that is up to date with main, merged into main."""
+        self.git("checkout", "-q", "-B", "feature", "main")
+        self.head = self.commit(*paths)
+        self.git("checkout", "-q", "main")
+        self.merge()
+
+    def open(self, source, into):
+        """Check out GitHub's merge of the open pull request."""
+        self.git("checkout", "-q", "--detach", into)
+        self.git("merge", "-q", "--no-ff", "-m", "open", source)
+
+    def promotion(self, into, *filters):
+        env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/1/merge",
+               "GITHUB_BASE_REF": into, "GITHUB_REPOSITORY": "o/r"}
+        return self.outputs("ci-tested.sh", "ci.yml", *(filters or self.FILTERS), **env)["tested"]
+
+    def test_into_release_repeats_nothing(self):
+        for _ in range(2):  # the second candidate's base is a merge main does not have
+            self.feature("internal/a.go")
+            self.promote("main", "release-candidate")
+            self.open("release-candidate", "release")
+            self.runs("success")
+            self.assertEqual(self.promotion("release"), "code go fuzz postgres")
+
+    def test_into_release_after_a_docs_only_candidate(self):
+        self.feature("internal/a.go")
+        self.promote("main", "release-candidate")
+        self.feature("docs/a.md")
+        self.promote("main", "release-candidate")
+        self.open("release-candidate", "release")
+        self.runs("success")
+        self.assertEqual(self.promotion("release"), "fuzz postgres")
+
+    def test_a_candidate_run_older_than_its_base(self):
+        self.feature("internal/a.go")
+        self.promote("main", "release-candidate")
+        self.feature("internal/b.go")
+        self.promote("main", "release-candidate")
+        self.open("release-candidate", "release")
+        self.runs("success", created="2001-01-01T00:00:00Z")
+        self.assertEqual(self.promotion("release"), "false")
+
+    def test_into_release_candidate_still_runs_the_daily_suites(self):
+        self.feature("internal/a.go")
+        self.open("main", "release-candidate")
+        self.runs("success")
+        self.assertEqual(self.promotion("release-candidate"), "code go")
+
+    def test_into_release_candidate_runs_what_the_last_merge_skipped(self):
+        self.feature("internal/a.go")
+        for path, want in {"docs/a.md": "false", "dashboard/src/a.tsx": "code", "test/fuzz/a.go": "code go fuzz"}.items():
+            with self.subTest(path=path):
+                self.feature(path)
+                self.open("main", "release-candidate")
+                self.runs("success")
+                self.assertEqual(self.promotion("release-candidate"), want)
+
+    def test_a_promotion_that_did_not_pass(self):
+        self.feature("internal/a.go")
+        self.promote("main", "release-candidate")
+        self.open("release-candidate", "release")
+        for conclusions, status in ((("success", "failure"), 0), (("success", None), 0), ((), 0), (("success",), 1)):
+            with self.subTest(conclusions=conclusions, status=status):
+                self.runs(*conclusions, status=status)
+                self.assertEqual(self.promotion("release"), "false")
+
+    def test_a_promotion_with_another_tree(self):
+        self.feature("internal/a.go")
+        self.promote("main", "release-candidate")
+        self.git("checkout", "-q", "release")
+        self.commit("hotfix.go")
+        self.open("release-candidate", "release")
+        self.runs("success")
+        self.assertEqual(self.promotion("release"), "false")
+
+    def test_a_promotion_of_a_commit_that_is_no_merge(self):
+        self.head = self.commit("internal/a.go")
+        self.open("main", "release-candidate")
+        self.runs("success")
+        self.assertEqual(self.promotion("release-candidate"), "false")
+
+    def test_a_stale_feature_branch(self):
+        self.commit("other.go")
+        self.merge()
+        self.open("main", "release-candidate")
+        self.runs("success")
+        self.assertEqual(self.promotion("release-candidate"), "false")
+
+    def test_no_filters_and_other_bases(self):
+        self.feature("internal/a.go")
+        self.open("main", "release-candidate")
+        self.runs("success")
+        env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "release-candidate", "GITHUB_REPOSITORY": "o/r"}
+        self.assertEqual(self.outputs("ci-tested.sh", "ci.yml", **env)["tested"], "false")
+        for into in ("main", "below"):
+            self.assertEqual(self.promotion(into), "false")
+
+    def test_the_listed_filters_do_not_run(self):
+        out = self.outputs("ci-changes.sh", *self.FILTERS, BASE="", HEAD="HEAD", TESTED="code go")
+        self.assertEqual(out, {"code": "false", "go": "false", "fuzz": "true", "postgres": "true"})
+
 
 
 if __name__ == "__main__":

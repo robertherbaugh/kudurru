@@ -123,7 +123,9 @@ func (c *central) read(ctx context.Context, fn func(tx *rtx, s *snapshot) error)
 		if !known {
 			return ErrUnknownNode
 		}
-		progressWhere, progressArgs = "true", []any{}
+		if err := t.selectSources(ctx); err != nil {
+			return err
+		}
 		progressWhere += t.sourceWhere("s.", &progressArgs)
 
 	}
@@ -207,17 +209,13 @@ func (c *central) read(ctx context.Context, fn func(tx *rtx, s *snapshot) error)
 
 	// Opaque legacy cells can outlive even their source registration. They remain
 	// visible and partial without attributing them to any current file.
-	clauses := []string{}
-	for _, table := range RollupTables {
-		clauses = append(clauses, "EXISTS(SELECT 1 FROM "+table.Name+" l WHERE l.source IS NULL AND l.node=n.id)")
-	}
 	legacyArgs := []any{}
 	legacyWhere := ""
 	if t.scoped {
 		legacyWhere = " AND n.id=?"
 		legacyArgs = append(legacyArgs, t.node)
 	}
-	legacyNodes, err := t.QueryContext(ctx, `SELECT n.name FROM dict_node n WHERE (`+strings.Join(clauses, " OR ")+`)`+legacyWhere, legacyArgs...)
+	legacyNodes, err := t.QueryContext(ctx, `SELECT n.name FROM dict_node n WHERE (`+legacyNodeWhere("n.id")+`)`+legacyWhere, legacyArgs...)
 	if err != nil {
 		return err
 	}
@@ -245,6 +243,19 @@ func (c *central) read(ctx context.Context, fn func(tx *rtx, s *snapshot) error)
 		s.scope.Scope = ScopeNode
 	}
 	return fn(t, s)
+}
+
+// legacyNodeWhere is "a rollup cell without a source names this node". Each
+// table answers with one probe of its partial index on node (migration 0007):
+// the lowest such node at or above id is id itself. EXISTS with node=id reads
+// the same, but PostgreSQL expects many matches for each node and scans the
+// table for it, and for a node without a match that is the whole table.
+func legacyNodeWhere(id string) string {
+	parts := make([]string, 0, len(RollupTables))
+	for _, table := range RollupTables {
+		parts = append(parts, id+"=(SELECT min(l.node) FROM "+table.Name+" l WHERE l.source IS NULL AND l.node>="+id+")")
+	}
+	return strings.Join(parts, " OR ")
 }
 
 // status answers GET /querylog/status for the central database.

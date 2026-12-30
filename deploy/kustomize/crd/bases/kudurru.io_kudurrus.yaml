@@ -168,11 +168,14 @@ spec:
                   blocking:
                     properties:
                       allowDegraded:
-                        description: Answer queries and report ready while blocklists
+                        description: 'Answer queries and report ready while blocklists
                           are still loading, e.g. right after a restart; queries are
                           filtered by the lists already loaded. Off, the node reports
-                          not ready until every referenced list is loaded, so load
-                          balancers keep traffic away.
+                          not ready after a start until every referenced list is loaded,
+                          so load balancers keep traffic away. A list that a change
+                          adds later, or one that failed to load, never makes the
+                          node not ready: a failed list shows LoadFailed on its policy
+                          and is not applied.'
                         type: boolean
                       blockTTL:
                         description: 'How long devices may remember a block answer,

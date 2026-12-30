@@ -100,11 +100,10 @@ function ExternalAccounts({ me }: { me: Me }) {
       <Button label="Log out everywhere" size="sm" variant="ghost" isDisabled={!can('users', 'write') || pending || q.isFetching || needsRead} tooltip={primaryOnly('users', 'write')} onClick={() => choose(row, 'logout')} />
     </HStack> },
   ];
-  const unavailable = q.error instanceof ApiError && q.error.key === 'external_users_unavailable';
   return <VStack gap={3}>
     <Text>These accounts come from identity providers. Disable and log out everywhere revoke their Kudurru sessions and personal tokens. Identity-provider sessions remain unchanged.</Text>
     {notice ? <Banner status="warning" title={notice} /> : null}
-    {q.isPending ? <Text>Loading external accounts…</Text> : q.error ? <Banner status="warning" title={unavailable ? 'External account administration is unavailable on this server.' : 'External accounts could not be read. Refresh to start a new read.'} /> : q.data?.items.length ? <Table<Row> aria-label="External accounts" idKey="name" density="compact" data={q.data.items} columns={columns} /> : <Text>No persisted external accounts.</Text>}
+    {q.isPending ? <Text>Loading external accounts…</Text> : q.error ? <Banner status="warning" title="External accounts could not be read. Refresh to start a new read." /> : q.data?.items.length ? <Table<Row> aria-label="External accounts" idKey="name" density="compact" data={q.data.items} columns={columns} /> : <Text>No persisted external accounts.</Text>}
     <HStack gap={2}>
       <Button label="Refresh accounts" variant="secondary" isDisabled={pending || q.isFetching} onClick={() => { if (current() && !flight.current) void observe(committed); }} />
       {cursor ? <Button label="First account page" variant="ghost" isDisabled={pending || q.isFetching} onClick={() => { setSelection(null); setCursor(''); }} /> : null}

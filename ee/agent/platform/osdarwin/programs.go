@@ -78,6 +78,7 @@ type lease struct {
 	Server    netip.Addr
 	Resolvers []netip.Addr
 	Suffixes  []string
+	V6Server  string // the DUID of the DHCPv6 server, for a network without DHCPv4
 }
 
 // parseLease reads "ipconfig getpacket": lines such as
@@ -111,6 +112,46 @@ func parseLease(text string) lease {
 		}
 	}
 	return out
+}
+
+// parseV6Servers reads the DNS servers of an IPv6 network from "ipconfig getv6packet"
+// (DHCPv6) or "ipconfig getra" (the RDNSS option of a router advertisement):
+//
+//	DNS_SERVERS (23) Length 16: fe80::98e8:59ff:fe06:6464
+//	rdnss option (25), length 24 (3):  lifetime 270s, addr: fe80::98e8:59ff:fe06:6464
+//
+// macOS keeps these in its own configuration, where a server entered by hand hides them;
+// while the agent is steered that server is the stub. An option with lifetime 0 takes
+// its servers back.
+func parseV6Servers(text string) []netip.Addr {
+	var out []netip.Addr
+	for _, l := range lines(text) {
+		l = strings.TrimSpace(l)
+		if !strings.HasPrefix(l, "DNS_SERVERS ") && !strings.HasPrefix(l, "rdnss option ") || strings.Contains(l, "lifetime 0s") {
+			continue
+		}
+		_, value, _ := strings.Cut(l, ": ")
+		for _, f := range strings.FieldsFunc(value, func(r rune) bool { return r == ' ' || r == ',' }) {
+			if a, err := netip.ParseAddr(f); err == nil && a.Is6() && !a.Is4In6() && usable(a) && !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out
+}
+
+// parseV6Server reads the DUID of the DHCPv6 server from "ipconfig getv6packet":
+//
+//	SERVERID (2) Length 14: DUID LLT HW 1 Time 851802479 Addr fa:c8:a5:b6:b5:86
+func parseV6Server(text string) string {
+	for _, l := range lines(text) {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(l), "SERVERID "); ok {
+			if _, value, ok := strings.Cut(rest, ": "); ok {
+				return strings.ToLower(strings.Join(strings.Fields(value), " "))
+			}
+		}
+	}
+	return ""
 }
 
 // domains adds the ones that parse (11.10, rule 5), in lower case.

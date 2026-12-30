@@ -87,6 +87,7 @@ func dashboardRows() []row {
 			ts("Time since last list update", "s", target{`time() - max by (list) (kudurru_blocklist_last_update_timestamp_seconds{` + sel + `})`, "{{list}}"}),
 			ts("Stale lists and update failures", "short",
 				target{`max by (list) (kudurru_blocklist_stale{` + sel + `})`, "stale {{list}}"},
+				target{`max by (list) (kudurru_blocklist_failed{` + sel + `})`, "failed {{list}}"},
 				target{`sum by (list) (increase(kudurru_blocklist_update_failures_total{` + sel + `}[1h]))`, "failures/h {{list}}"}),
 			ts("Blocking enabled", "short", target{`min by (instance) (kudurru_blocking_enabled{` + sel + `})`, "{{instance}}"}),
 		}},
@@ -362,7 +363,7 @@ func TestPrometheusRules(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"KudurruClusterFenced", "KudurruNoLeader", "KudurruServfailRatio", "KudurruUpstreamUnhealthy", "KudurruQuerylogDrops", "KudurruQuerylogNearCap", "KudurruSerialDivergence", "KudurruServingFromSnapshot", "KudurruSnapshotStale", "KudurruLatencyP95High", "KudurruEdgeBackendDown", "KudurruVIPNoMaster", "KudurruBlocklistStale"} {
+	for _, want := range []string{"KudurruClusterFenced", "KudurruNoLeader", "KudurruServfailRatio", "KudurruUpstreamUnhealthy", "KudurruQuerylogDrops", "KudurruQuerylogNearCap", "KudurruSerialDivergence", "KudurruServingFromSnapshot", "KudurruSnapshotStale", "KudurruLatencyP95High", "KudurruEdgeBackendDown", "KudurruVIPNoMaster", "KudurruBlocklistStale", "KudurruBlocklistFailed"} {
 		if !seen[want] {
 			t.Errorf("§11.6 alert %s is missing", want)
 		}

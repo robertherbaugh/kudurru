@@ -888,9 +888,18 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
+          "expr": "max by (list) (kudurru_blocklist_failed{instance=~\"$instance\"})",
+          "legendFormat": "failed {{list}}",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
           "expr": "sum by (list) (increase(kudurru_blocklist_update_failures_total{instance=~\"$instance\"}[1h]))",
           "legendFormat": "failures/h {{list}}",
-          "refId": "B"
+          "refId": "C"
         }
       ],
       "title": "Stale lists and update failures",

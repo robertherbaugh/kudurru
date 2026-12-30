@@ -2,7 +2,7 @@
 // leader and snapshot age per node (GET /nodes), the cluster summary
 // (GET /cluster: store driver, epoch, leader), the edge supervisors
 // (GET /edge: dnsdist and keepalived state, dnsdist backends) and the
-// health components of this node on demand (GET /nodes/{name}/health).
+// health components of a node on demand (GET /nodes/{name}/health).
 // On the SQLite driver (GET /cluster role) also this node's enrollment with
 // the activation, invitation and promotion wizards, and its managed root
 // trust-anchor state (GET /cluster/enrollment, /cluster/anchors). The
@@ -191,8 +191,6 @@ export default function NodesPage() {
           label={open === n.name ? 'Hide health' : 'Health'}
           size="sm"
           variant="ghost"
-          isDisabled={!n.self}
-          tooltip={n.self ? undefined : `Ask ${n.name} directly; other nodes' health needs scatter-gather`}
           onClick={() => setOpen(open === n.name ? null : n.name)}
         />
       ),

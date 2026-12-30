@@ -41,9 +41,19 @@ func TestBuilderAndSource(t *testing.T) {
 	if (Source{}).Index() != nil {
 		t.Fatal("a Source without a cache has no index")
 	}
+	if _, synced := src.SyncedIndex(); synced {
+		t.Error("the snapshot before the first sync counts as synced")
+	}
+	if _, synced := (Source{}).SyncedIndex(); synced {
+		t.Error("a Source without a cache is synced")
+	}
 	go func() { _ = zc.Start(ctx) }()
 
 	kids := pipeline.Client{Addr: client("10.0.20.5").Addr}
+	waitFor(t, "a synced index", func() bool {
+		ix, synced := src.SyncedIndex()
+		return synced && ix != nil && ix == src.Index()
+	})
 	waitFor(t, "kids policy without lists", func() bool {
 		ix := src.Index()
 		if ix == nil {

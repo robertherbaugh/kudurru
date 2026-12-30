@@ -9,6 +9,7 @@ import (
 
 	"github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/blocking"
+	"github.com/robertherbaugh/kudurru/internal/blocking/parser"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
 )
 
@@ -586,5 +587,23 @@ func TestPendingBlockListsReachTheDecision(t *testing.T) {
 	}
 	if (*Decision)(nil).PendingBlockLists() != nil {
 		t.Fatal("nil decision has pending lists")
+	}
+
+	// A mixed list whose text sources failed to compile is failed, not
+	// loading, and its RPZ source still keeps the decision closed (#332).
+	failed, _ := blocking.Rebuild(nil, []blocking.Spec{{Name: "default/feed", Mode: blocking.ModeBlock,
+		Sources: []blocking.Source{blocking.BytesSource("s", parser.FormatAuto, []byte("PK\x03\x04\x00"))}}}, blocking.CompileOptions{})
+	ix = Build(Input{
+		ClientGroups: []*v1alpha1.ClientGroup{group(ns, "default", v1alpha1.ClientMatcher{CIDR: "10.0.0.0/24"})},
+		Policies:     []*v1alpha1.Policy{pol(ns, "default", v1alpha1.PolicySpec{ClientGroupRefs: []string{"default"}, BlockListRefs: []string{"feed"}})},
+		BlockLists:   []*v1alpha1.BlockList{feed},
+		Lists:        failed,
+	}, Options{})
+	d = ix.SelectPolicy(client("10.0.0.1"), time.Now())
+	if got := d.PendingBlockLists(); !slices.Equal(got, []string{"default/feed"}) || !d.Filters() {
+		t.Fatalf("failed mixed list: pending=%v filters=%v", got, d.Filters())
+	}
+	if nl, f := ix.NotLoaded(), ix.Failed(); len(nl) != 0 || !slices.Equal(f, []string{"default/feed"}) {
+		t.Fatalf("failed mixed list: NotLoaded=%v Failed=%v", nl, f)
 	}
 }

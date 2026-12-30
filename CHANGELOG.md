@@ -8,6 +8,12 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- **Sessions and provider accounts on Kubernetes.** kudurru now stores each browser session and each
+  account that signs in through a provider in the namespace of the release. **Browser sessions**
+  lists your sessions and ends one of them on every replica. **External accounts**
+  disables, enables and signs out an account without a change at the provider; this also stops its
+  API tokens and its ID tokens. On Kubernetes, everybody signs in again after the upgrade, because older
+  sessions have no record (D463).
 - **Managed devices.** A laptop or desktop with the new **Kudurru Agent** uses
   this server as its DNS on every network, with the policies of its client
   group. An administrator creates a link under Devices in the dashboard, or with
@@ -106,10 +112,50 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Fixed
 
+- A BlockList that cannot load no longer stops DNS. With `blocking.allowDegraded: false`, a
+  list that a policy used and that failed to compile or to download, with no older copy, made
+  every node not ready until somebody removed it. The edges then had no backends, the VIPs moved
+  away, and all queries failed. A user who can write BlockLists could do this, for example with
+  a source that is not a text list, or with a URL that does not answer. Such a list now has the
+  diagnosis `LoadFailed` on its Policy and is not applied, the node stays ready, and
+  `/healthz/ready` names the list after `ready`. `allowDegraded: false` now waits only at the
+  start: a list that a change adds later loads while the node stays ready (D459, #332).
+
+- With the SQLite store, one BlockList that does not compile no longer stops all changes of the
+  configuration. The node became not ready, the API answered `503`, also when you tried to delete
+  the list, and after a restart DNS answered SERVFAIL. No policy had to use the list. The same
+  occurred when the regular expressions of all lists together used more than 128 MiB. The node now
+  keeps the previous version of such a list or, without one, applies the sources that do load.
+  Lists that are in use keep their memory. **Diagnosis** shows `LoadFailed` on the list, and the
+  new metric `kudurru_blocklist_failed` and the alert `KudurruBlocklistFailed` report it
+  (D460, D461, #333).
+
+- The dashboard loads again after an upgrade from 0.1 with a central database. With many former
+  nodes (on Kubernetes, each replaced pod is one), each statistics request took more than its limit
+  of 15 seconds. The dashboard then showed no queries per second, `API unreachable` and errors 503.
+  The first node with this version adds small indexes to the central database. The statistics of
+  one former node and the hourly cleanup of unused names had the same problem (D462).
+- On Kubernetes, a page that sends many requests at once no longer gets errors 503
+  (`iam_migration_required`): the requests wait for their turn (D462).
+- When the server gives no answer to the session check, the dashboard says so and tries again. It
+  showed the sign-in page before. The sidebar shows `Statistics unavailable` when only the
+  statistics fail, and `API unreachable` only when the API does not answer.
+- **Nodes** shows the health checks of each node, not only of the node that serves the dashboard.
+
 - The upgrade of a large central database completes. One attempt had a limit of 30 seconds, and
   each statement a limit of 15 seconds. With some millions of queries it never finished: each
   attempt loaded the database again, and the central history and statistics stayed off. An attempt
   now has 6 hours, the other nodes wait for it, and **Diagnosis** shows `CentralMigrating` (D451).
+
+- The upgrade of a central database completes when 0.1.0 stored statistics without the name of
+  the node, domain or client. This occurred after a write to the database failed, for example
+  when 2 nodes wrote at the same time, and the upgrade then stopped at each attempt with
+  `violates foreign key constraint`. The upgrade now keeps these statistics under names that start
+  with `unknown-`, and the log and `kudurru database migrate` show how many (D458).
+
+- A node that reads its settings file while an editor writes it no longer applies the default
+  settings of an empty file for a moment. Content that the 10 second poll finds must stay the
+  same for 200 ms first.
 
 - Signing in again after a session ended works at once. The old cookie of the browser made the
   sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first
@@ -2196,7 +2242,7 @@ hints to peers so every replica transfers independently.
   0.2 has opened); SQLite stops an upgrade on stored objects 0.2 refuses;
   apply `kudurru-crds` first (five new CRDs); the offline Kubernetes IAM
   migration; the AuditLog key ring; `store.kube.expectedClusterID`; projected
-  ServiceAccount tokens of at most 600 seconds; central database schema 6;
+  ServiceAccount tokens of at most 600 seconds; central database schema 7;
   the new Compose files; BlockLists stored by 0.1 keep `refreshInterval: 24h`;
   the optional separate SQLite storage.
 - During a host-by-host upgrade of static twins, a 0.2 twin lists a 0.1.0 twin

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -342,7 +344,14 @@ func (s *Server) infoMessages(ctx context.Context, _ *struct{}) (*messagesOutput
 		for _, c := range s.opts.Cache.Degraded() {
 			add(DiagnosisMessage{Severity: "warning", Source: "zonecache", Reason: c.Reason, Object: c.Builder, Message: c.String()})
 		}
-		if snap := s.opts.Cache.Snapshot(); snap != nil && snap.State == zonecache.FromSnapshot {
+		snap := s.opts.Cache.Snapshot()
+		if snap != nil {
+			loadErrors := snap.Objects.Lists().LoadErrors()
+			for _, name := range slices.Sorted(maps.Keys(loadErrors)) {
+				add(DiagnosisMessage{Severity: "warning", Source: "blocklists", Reason: policy.ReasonLoadFailed, Object: "BlockList/" + name, Message: loadErrors[name], Hint: policy.LoadFailedHint})
+			}
+		}
+		if snap != nil && snap.State == zonecache.FromSnapshot {
 			msg := "serving from the local.db snapshot while the store is unreachable"
 			if snap.Stale {
 				msg = "serving a stale local.db snapshot; names in primary and secondary zones answer SERVFAIL"

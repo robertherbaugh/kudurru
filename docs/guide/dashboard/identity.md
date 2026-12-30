@@ -15,7 +15,7 @@ Open **System** > **Access** and click the tab **Identity**.
 
 *Figure 1. The tab Identity.*
 
-On Kubernetes, you cannot make these changes in the dashboard. [Manage identity on Kubernetes](#manage-identity-on-kubernetes) shows what to use.
+On Kubernetes, the dashboard changes only the [external accounts](#external-accounts). [Manage identity on Kubernetes](#manage-identity-on-kubernetes) shows what to use for the others.
 
 ## Local users
 
@@ -111,7 +111,7 @@ You cannot lock yourself out, because `kudurru admin` on the host always works.
 
 ## External accounts
 
-**External accounts** lists the people who signed in through a provider. Only a node with SQLite storage has this list.
+**External accounts** lists the people who signed in through a provider. An account appears after the first sign-in.
 
 | Action | Effect |
 |---|---|
@@ -154,7 +154,7 @@ The [command reference](../../../docs-site/content/reference/cli.md#kudurru-iam)
 
 | Object | What to use |
 |---|---|
-| People | Your sign-in provider and role bindings. Set the provider in the Helm value `auth.oidc.providers`. |
+| People | Your sign-in provider and role bindings. Set the provider in the Helm value `auth.oidc.providers`. To stop one person, use [**External accounts**](#external-accounts). |
 | Service accounts, providers and role bindings | Objects of `kudurru.io/v1alpha1`, with `kubectl` or your GitOps tool |
 | The first administrator | `kudurru admin` in a pod |
 | Programs in the cluster | [Kubernetes ServiceAccount tokens](../../deploy/kubernetes-service-account-auth.md) |

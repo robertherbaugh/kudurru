@@ -36,7 +36,6 @@ export function SessionsPanel() {
 }
 
 function readError(err: unknown): string {
-  if (err instanceof ApiError && err.key === 'sessions_unavailable') return 'Session inventory is unavailable on this server.';
   if (err instanceof ApiError && err.status === 403) return 'Session inventory was refused. Your current session may no longer have access.';
   return 'Session inventory is unavailable. Refresh to try a new read.';
 }

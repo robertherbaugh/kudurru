@@ -48,7 +48,7 @@ func (s *Server) registerExternalUsers() {
 	} {
 		op := withStatus(operation(http.MethodPost, "/iam/external-users/{name}/"+action.path, action.id, action.summary, "iam"), http.StatusNoContent)
 		op.MaxBodyBytes = 4096
-		op.Description = "Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance."
+		op.Description = "Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance."
 		s.forward(op, perm{resource: "users", verb: "write"}, ExternalUserCommand{}, nil)
 	}
 }

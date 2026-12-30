@@ -1,6 +1,7 @@
 -- 0004: safe reclamation of unreferenced central dictionaries.
--- Existing IDs and identity sequences are preserved. Validate every reference:
--- an invalid pre-upgrade image must fail atomically rather than lose data.
+-- Existing IDs are preserved. 0.1.0 could store IDs without an entry, so
+-- repairDictionaries (repair.go) adds placeholders for them before this file
+-- runs (D458). The constraints then validate every reference.
 -- Older shippers cannot revalidate cached IDs after reclamation; compat is 4.
 -- The FK backstop also refuses stale inserts from an already-running old node.
 

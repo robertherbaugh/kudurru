@@ -76,10 +76,10 @@ describe('external account administration', () => {
     expect(screen.getByRole('button', { name: 'Disable account' })).toBeInteractionDisabled();
     expect(screen.getByRole('button', { name: 'Log out everywhere' })).toBeInteractionDisabled();
   });
-  it('shows explicit unsupported runtime without presenting an empty inventory', async () => {
-    server.use(http.get(`${API}/iam/external-users`, () => HttpResponse.json({ error: { key: 'external_users_unavailable', message: 'private diagnostic' } }, { status: 503 })));
+  it('shows a failed read without presenting an empty inventory', async () => {
+    server.use(http.get(`${API}/iam/external-users`, () => HttpResponse.json({ error: { key: 'unavailable', message: 'private diagnostic' } }, { status: 503 })));
     renderWithApp(<ExternalUsersPanel />);
-    await screen.findByText('External account administration is unavailable on this server.');
+    await screen.findByText('External accounts could not be read. Refresh to start a new read.');
     expect(screen.queryByText('No persisted external accounts.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Disable account' })).not.toBeInTheDocument();
   });

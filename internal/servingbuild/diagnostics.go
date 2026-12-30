@@ -256,6 +256,18 @@ func (c *DiagnosticCut) Release() {
 	}
 }
 
+// Objects returns the immutable objects and lists of the cut. Do not retain
+// them beyond Release.
+func (c *DiagnosticCut) Objects() (zonecache.ObjectSet, error) {
+	if c == nil || c.lease == nil {
+		return zonecache.ObjectSet{}, serving.ErrReleased
+	}
+	if err := c.view.check(); err != nil {
+		return zonecache.ObjectSet{}, err
+	}
+	return c.view.objects, nil
+}
+
 // Zones returns detached summaries at one observation time. Retiring primary
 // coverage without a desired object retains its actual durable diagnostic, with
 // Available false. Callers advertising served serials must filter Available.

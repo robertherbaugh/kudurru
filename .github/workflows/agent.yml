@@ -29,13 +29,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # A merge to main whose pull request passed this workflow on the same
-      # tree is not tested twice (hack/ci-tested.sh says when).
+      # A merge to main, or a promotion, whose pull request passed this
+      # workflow on the same tree is not tested twice (hack/ci-tested.sh).
       - id: tested
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: hack/ci-tested.sh agent.yml | tee -a "$GITHUB_OUTPUT"
+        run: hack/ci-tested.sh agent.yml agent | tee -a "$GITHUB_OUTPUT"
       - id: filter
         env:
           TESTED: ${{ steps.tested.outputs.tested }}

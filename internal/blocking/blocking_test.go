@@ -409,6 +409,15 @@ func TestRebuild(t *testing.T) {
 	if !rep[0].KeptOld || rep[0].Err == nil || s2.List("ads") != s1.List("ads") {
 		t.Errorf("failed list not kept: %+v", rep[0])
 	}
+	if _, failed := s2.Failed("ads"); failed {
+		t.Error("a list that kept its old version is not failed")
+	}
+	if errs := s2.LoadErrors(); len(errs) != 1 || !strings.Contains(errs["ads"], parser.ErrHTML.Error()) || !strings.HasSuffix(errs["ads"], PreviousInUse) {
+		t.Errorf("load errors with an old version: %v", errs)
+	}
+	if _, failed := s2.Failed("new"); failed {
+		t.Error("the first of two duplicate specs compiled and is not failed")
+	}
 	if s2.List("gone") != nil {
 		t.Error("removed list still present")
 	}
@@ -417,14 +426,42 @@ func TestRebuild(t *testing.T) {
 	}
 
 	s3, rep := Rebuild(s2, []Spec{spec("ads", body), spec("new", "b.example\n")}, CompileOptions{})
-	if !rep[0].Reused || !rep[1].Reused || s3.List("ads") != s1.List("ads") {
+	if !rep[0].Reused || !rep[1].Reused || s3.List("ads") != s1.List("ads") || len(s3.LoadErrors()) != 0 {
 		t.Errorf("unchanged lists not reused: %+v", rep)
 	}
 
-	// A list that fails on its first compile is simply absent.
-	s4, rep := Rebuild(nil, []Spec{html}, CompileOptions{})
+	// A list that fails on its first compile is absent, and failed (#332).
+	binary := Spec{Name: "bin", Mode: ModeBlock, Sources: []Source{BytesSource("s", parser.FormatAuto, []byte("PK\x03\x04\x00"))}}
+	s4, rep := Rebuild(nil, []Spec{html, binary}, CompileOptions{})
 	if s4.List("ads") != nil || rep[0].KeptOld || rep[0].Err == nil {
 		t.Errorf("first-compile failure: %+v", rep)
+	}
+	for _, name := range []string{"ads", "bin"} {
+		if msg, failed := s4.Failed(name); !failed || msg == "" {
+			t.Errorf("%s: Failed = %q, %v", name, msg, failed)
+		}
+	}
+	if msg, _ := s4.Failed("bin"); !strings.Contains(msg, parser.ErrBinary.Error()) {
+		t.Errorf("binary source: %q", msg)
+	}
+
+	// A spec that could not be read is not compiled: failed without an old
+	// version, kept with one. A later good spec clears it.
+	unread := Spec{Name: "ads", Mode: ModeBlock, Err: errors.New("download failed")}
+	s5, rep := Rebuild(nil, []Spec{unread}, CompileOptions{})
+	if msg, failed := s5.Failed("ads"); !failed || msg != "download failed" || rep[0].Err == nil || s5.List("ads") != nil {
+		t.Errorf("unreadable spec: %q %v %+v", msg, failed, rep)
+	}
+	s6, rep := Rebuild(s1, []Spec{unread}, CompileOptions{})
+	if _, failed := s6.Failed("ads"); failed || !rep[0].KeptOld || s6.List("ads") != s1.List("ads") {
+		t.Errorf("unreadable spec with an old version: %+v", rep)
+	}
+	s7, _ := Rebuild(s5, []Spec{spec("ads", body)}, CompileOptions{})
+	if _, failed := s7.Failed("ads"); failed || s7.List("ads") == nil {
+		t.Error("a corrected list is still failed")
+	}
+	if _, failed := (*Snapshot)(nil).Failed("ads"); failed {
+		t.Error("nil snapshot")
 	}
 }
 
