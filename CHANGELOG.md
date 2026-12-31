@@ -112,6 +112,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Fixed
 
+- Recursive groups resolve `pool.ntp.org` again. Since 2026-12-30 its name servers send a DNS
+  cookie with only the client part, which RFC 7873 does not permit. The resolver discarded each
+  answer, so the names under `pool.ntp.org` failed with SERVFAIL. It still discards such an answer,
+  but when the client part is correct it stops using cookies with that server for five minutes and
+  asks again without a cookie ([#340](https://github.com/robertherbaugh/kudurru/issues/340), D464).
 - A BlockList that cannot load no longer stops DNS. With `blocking.allowDegraded: false`, a
   list that a policy used and that failed to compile or to download, with no older copy, made
   every node not ready until somebody removed it. The edges then had no backends, the VIPs moved
