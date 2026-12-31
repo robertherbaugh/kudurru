@@ -3,12 +3,14 @@
 // from the current expiry), Add member (the invite link shown once) and
 // Approve (a new person customer by default, the claims in the body; a
 // renewal proposes one term after the current expiry and keeps the
-// licensee). The requests list says why a request waits and what
-// approving would renew.
+// licensee). The requests list says why a request waits, what approving
+// would renew and which earlier request was rejected; the wizard repeats
+// the rejection before the first choice.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { ApproveBody, RenewBody, WithdrawBody } from '@shared/api';
+import type { ApproveBody, LicenseRequest, RenewBody, WithdrawBody } from '@shared/api';
 import { renderApp } from '../test/render';
-import { adminMe, customerDetail, licenseDetail, openRequest, renewalRequest, superMe, withdrawnLicenseDetail } from '../dev/fixtures';
+import { adminMe, customerDetail, licenseDetail, openRequest, rejectedBeforeRequest, renewalRequest, superMe, withdrawnLicenseDetail } from '../dev/fixtures';
+import { earlierRejectionWords } from '../lib/words';
 import { approvalBounds, approvalDefaultExpiry } from '../components/ApproveRequestWizard';
 
 const licenseHandlers = { customerGet: () => customerDetail, auditList: () => ({ items: [] }) };
@@ -89,7 +91,37 @@ test('the requests list names the reason and what approving renews', async () =>
   expect(within(renews).getByRole('link', { name: 'lic_example12' })).toHaveAttribute('href', '/licenses/lic_example12');
   // Only the renewal says so; the new key request does not.
   expect(screen.getAllByTestId('request-renews')).toHaveLength(1);
-  expect(screen.getAllByText('Approval required')).toHaveLength(2);
+  // The new key reached the daily cap; the renewal was asked while approval was required.
+  expect(screen.getByText('Daily automatic approvals used up')).toBeInTheDocument();
+  expect(screen.getByText('Approval required')).toBeInTheDocument();
+});
+
+test('an earlier rejection shows with its day, person and note, in the list and before approving', async () => {
+  const title = 'Earlier request rejected on 2026-10-08 (UTC) by Alan Admin (admin@example.org)';
+  const note = rejectedBeforeRequest.earlierRejection?.note ?? '';
+  renderApp({ route: '/requests', me: adminMe, handlers: { requestsList: () => ({ items: [rejectedBeforeRequest, openRequest] }) } });
+  expect(await screen.findByText('An earlier request was rejected')).toBeInTheDocument();
+  // Only that request says so; the other one has no earlier rejection.
+  expect(screen.getByTestId('request-earlier-rejection')).toHaveTextContent(`${title}: ${note}`);
+  fireEvent.click(screen.getByRole('button', { name: 'Approve the request of Lin Chen' }));
+  const form = await screen.findByRole('form', { name: 'Approve request' });
+  expect(within(form).getByRole('heading', { level: 3, name: 'Customer' })).toBeInTheDocument();
+  expect(within(form).getByText(title)).toBeInTheDocument();
+  expect(within(form).getByText(note)).toBeInTheDocument();
+});
+
+test('an earlier rejection shows whatever the reason, and a rejection of another member is named as one', async () => {
+  const blocked: LicenseRequest = { ...rejectedBeforeRequest, id: 'req_blocked', reviewReason: 'blocked' };
+  // A request waits after the rejection of any member; this address has none of its own.
+  const member: LicenseRequest = { ...renewalRequest, reviewReason: 'rejected_before' };
+  renderApp({ route: '/requests', me: adminMe, handlers: { requestsList: () => ({ items: [blocked, member] }) } });
+  expect(await screen.findByText('The email address is blocked')).toBeInTheDocument();
+  const [first, second] = screen.getAllByTestId('request-earlier-rejection');
+  expect(first).toHaveTextContent(/^Earlier request rejected on 2026-10-08 \(UTC\)/);
+  expect(second).toHaveTextContent(/^An earlier request of another member of this customer was rejected$/);
+  // Decided, there is nothing left to weigh: the server sends no rejection and the page adds none.
+  expect(earlierRejectionWords({ ...member, status: 'approved' })).toBeNull();
+  expect(earlierRejectionWords(openRequest)).toBeNull();
 });
 
 test('approving a renewal proposes one term after the current expiry and keeps the licensee', async () => {

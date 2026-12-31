@@ -66,7 +66,7 @@ func newHarness(t testing.TB, mods ...func(*Options)) *harness {
 		Store: h.st, Validator: testValidator(t), Config: testConfig(t),
 		Authenticate: apitest.Authenticate, Authorizer: apitest.Authorizer(apitest.StandardBindings()...), CSRF: apitest.CSRF,
 		Audit: h.audit, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Version: version.Info{Version: "v0.1.0-test", Commit: "abc", GoVersion: "go1.27"}, NodeName: "node-a",
+		Version: version.Info{Version: "v0.1.0-test", Commit: "abc", Date: "2026-10-11", GoVersion: "go1.27", Platform: "linux/test"}, NodeName: "node-a",
 	}
 	for _, m := range mods {
 		m(&opts)

@@ -6,12 +6,19 @@
 name: kudurru
 services:
   kudurru:
-    image: ghcr.io/robertherbaugh/kudurru:0.1.0
+    image: ghcr.io/robertherbaugh/kudurru:0.2.0
+    # The image has no default command (ko sets only the entrypoint).
+    command: [serve]
     restart: unless-stopped
     ports:
       - "53:53/udp"
       - "53:53/tcp"
       - "8080:8080"           # API and UI
+      # Managed devices (docs/deploy/devices.md): laptops with the Kudurru Agent.
+      # Host port 8443 must be free; a network controller often uses it. Then
+      # publish "9443:8443/tcp" and use that port in the addresses.
+      # - "8443:8443/tcp"
+      # - "8443:8443/udp"     # DNS over HTTP/3 (listeners.devices.http3)
       # Block page (blockPage in kudurru.yaml; docs/deploy/blocking-page.md):
       # browsers sent to a blocked name land here. Host port 80 must be free.
       # - "80:8090"

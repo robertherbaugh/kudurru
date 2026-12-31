@@ -7,7 +7,7 @@ import type { RequestStatus, ResponseOf } from '../../shared/api';
 import { hasBody, q, readJson, v } from '../http/body';
 import { json } from '../http/errors';
 import type { PartialHandlerMap } from '../http/types';
-import { licenseeField } from '../licensing/claims';
+import { licenseeField, noDevicesField } from '../licensing/claims';
 import { licenseDetail } from '../services/licenses';
 import { approveRequest, getRequest, listRequests, rejectRequest } from '../services/requests';
 import { actorFromCtx, inTransaction } from '../services/types';
@@ -17,6 +17,7 @@ const STATUSES: readonly RequestStatus[] = ['open', 'approved', 'rejected', 'can
 const ApproveShape = v.object({
   customerId: v.optional(v.id('customer')),
   licensee: v.optional(licenseeField),
+  devices: noDevicesField,
   expiresOn: v.optional(v.expiresOn()),
 });
 

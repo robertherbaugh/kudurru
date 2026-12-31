@@ -22,20 +22,40 @@ type Component struct {
 // ReadyFunc is a live readiness source (e.g. the DNS listener registry).
 type ReadyFunc func() (ok bool, unready []string)
 
+// Details are local operational observations, not write authority. Empty
+// fields mean no leader is known or no saved snapshot is currently served.
+type Details struct {
+	Leader      string
+	SnapshotAge string
+}
+
 // Checker aggregates component readiness and serves the probes.
 type Checker struct {
 	mu         sync.RWMutex
 	components map[string]Component
 	funcs      map[string]ReadyFunc
-	started    bool
-	lameduck   bool
-	lastLive   time.Time
-	info       map[string]any
+	// noted are the sources whose messages /healthz/ready shows also when
+	// they are ready (RegisterNoted).
+	noted    map[string]bool
+	started  bool
+	lameduck bool
+	lastLive time.Time
+	info     map[string]any
+	details  func() Details
 }
 
 // New returns an empty checker.
 func New(info map[string]any) *Checker {
-	return &Checker{components: map[string]Component{}, funcs: map[string]ReadyFunc{}, lastLive: time.Now(), info: info}
+	return &Checker{components: map[string]Component{}, funcs: map[string]ReadyFunc{}, noted: map[string]bool{}, lastLive: time.Now(), info: info}
+}
+
+// SetDetails supplies current human-probe detail. The callback must read only
+// local state without network or disk work. It runs outside the checker lock
+// and does not affect readiness, liveness or startup.
+func (c *Checker) SetDetails(fn func() Details) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.details = fn
 }
 
 // Register adds a live readiness source evaluated on every probe.
@@ -43,6 +63,18 @@ func (c *Checker) Register(name string, fn ReadyFunc) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.funcs[name] = fn
+	delete(c.noted, name)
+}
+
+// RegisterNoted is Register for a source whose messages /healthz/ready also
+// shows while the source is ready, one per line after "ready". The endpoint
+// has no login: use it only for a source whose messages name objects, never
+// URLs or other data of a source (the blocking stage's failed lists, #332).
+func (c *Checker) RegisterNoted(name string, fn ReadyFunc) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.funcs[name] = fn
+	c.noted[name] = true
 }
 
 // Set records a component's readiness.
@@ -92,24 +124,35 @@ func (c *Checker) Tick() {
 
 // Ready reports overall readiness and the names of unready components.
 func (c *Checker) Ready() (bool, []string) {
+	ok, bad, _ := c.ready()
+	return ok, bad
+}
+
+// ready is Ready, with the messages of the ready sources of RegisterNoted.
+func (c *Checker) ready() (bool, []string, []string) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if c.lameduck {
-		return false, []string{"lameduck"}
+		return false, []string{"lameduck"}, nil
 	}
-	var bad []string
+	var bad, notes []string
 	for name, comp := range c.components {
 		if !comp.Ready {
 			bad = append(bad, name)
 		}
 	}
 	for name, fn := range c.funcs {
-		if ok, unready := fn(); !ok {
-			bad = append(bad, name+"("+join(unready)+")")
+		ok, msgs := fn()
+		switch {
+		case !ok:
+			bad = append(bad, name+"("+join(msgs)+")")
+		case c.noted[name]:
+			notes = append(notes, msgs...)
 		}
 	}
 	sort.Strings(bad)
-	return len(bad) == 0, bad
+	sort.Strings(notes)
+	return len(bad) == 0, bad, notes
 }
 
 // PathLameduck is the ops-listener route of `kudurru lameduck`: POST
@@ -146,10 +189,13 @@ func (c *Checker) Handler() http.Handler {
 		status(w, started, "started", "starting")
 	})
 	mux.HandleFunc("GET /healthz/ready", func(w http.ResponseWriter, _ *http.Request) {
-		ok, bad := c.Ready()
+		ok, bad, notes := c.ready()
 		msg := "ready"
 		if !ok {
 			msg = "not ready: " + join(bad)
+		}
+		for _, n := range notes {
+			msg += "\n" + n
 		}
 		status(w, ok, msg, msg)
 	})
@@ -174,7 +220,13 @@ func (c *Checker) Handler() http.Handler {
 		for k, v := range c.info {
 			body[k] = v
 		}
+		detailFn := c.details
 		c.mu.RUnlock()
+		var details Details
+		if detailFn != nil {
+			details = detailFn()
+		}
+		body["leader"], body["snapshotAge"] = details.Leader, details.SnapshotAge
 		w.Header().Set("Content-Type", "application/json")
 		if !ok {
 			w.WriteHeader(http.StatusServiceUnavailable)

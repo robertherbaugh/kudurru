@@ -1,210 +1,130 @@
-# Access: sign-in, tokens and RBAC
+# Access: sign-in, tokens and roles
 
-Everything except DNS goes through the HTTP API on `:8080`: the dashboard is
-a single-page app served from `/` that talks only to `/api/v1`, and the CLI
-uses the same API with a bearer token. This page shows how a request
-becomes a **principal** and how the principal is **authorized**.
+This page explains how kudurru finds out who sends a request to the API, and how it permits or refuses the request.
+DNS queries do not use this process. A [client policy](policies-and-blocking.md) controls DNS.
 
-Code: `internal/api` (routes, middleware, authorization),
-`internal/auth/*` (authenticators, sessions, OIDC, tokens, users, the admin
-socket, Kubernetes tokens), `internal/rbac` (`permissions.yaml`, the
-engine, SubjectAccessReview), `internal/cluster/internalapi` (node-to-node).
+The dashboard and the CLI use the same API on port 8080. The same rules apply to both.
 
-Two parts of this page need a license key (see [licensing](licensing.md)).
-OIDC sign-in lives in `ee/oidc`: without a key the providers stay configured
-but are switched off. Roles beyond the built-in administrator live in
-`ee/rbac`: without a key the authorization step (see "Authorization" below)
-ends after the built-in administrator, API token scopes and the peer-node
-grant, so role bindings and Kubernetes SubjectAccessReview grant nothing. The
-first-boot administrator, the bootstrap token and the admin socket keep full
-access.
+## Who can use the API
 
-## Principals
-
-| Kind | Comes from | Typical caller |
+| Identity | How it proves who it is | Typical use |
 |---|---|---|
-| `User` | local password login, or OIDC sign-in | a person in the dashboard |
-| `ServiceAccount` | a `kdr_` API token owned by a kudurru ServiceAccount | automation, the bootstrap token |
-| `KubernetesServiceAccount` | a projected ServiceAccount token (audience `kudurru`) | a Job or controller in the cluster |
-| `LocalRoot` | a peer on the unix admin socket (uid 0, the server's uid, or a configured gid) | `kudurru admin` inside the container |
-| `Node` | the internal node token | another kudurru node, an edge supervisor |
+| User | A password, or an OIDC identity provider | A person in the dashboard |
+| Service account | An API token that starts with `kdr_` | A script or a program |
+| Kubernetes service account | A projected token for the audience `kudurru` | A job in the cluster. Kubernetes store only |
+| Local administrator | The admin socket on the host | `kudurru admin`, when you cannot sign in |
+| Node | A token that comes from the shared encryption key | A different kudurru node or the edge |
 
-## The request path
+An OIDC provider and roles other than the built-in administrator need a [license key](licensing.md).
 
-```mermaid
-flowchart LR
-    R(["HTTP request"]) --> M1["recover, request ID,<br/>real IP (trusted proxies),<br/>security headers, access log"]
-    M1 --> M2["cross-origin protection<br/>(Sec-Fetch-Site / Origin)"]
-    M2 --> AUTHN["authenticate<br/>(/api/v1 only)"]
-    AUTHN --> ROUTE["route: each operation declares<br/>resource + verb (+ zone scope)"]
-    ROUTE --> AUTHZ["authorize"]
-    AUTHZ --> H["handler"]
-    H --> AUD["audit: mutations, denials,<br/>runtime actions"]
-```
+A [managed device](devices.md) is not in this table. Its credential opens DNS and the functions of the agent, but not this API.
 
-### Authentication: first claim wins
-
-```mermaid
-flowchart TD
-    R(["request to /api/v1"]) --> B{"Authorization:<br/>Bearer kdr_…?"}
-    B -- "yes" --> TOK["API token: look up the id, compare<br/>sha256 in constant time, check expiry"]
-    B -- "no" --> J{"Bearer JWT?"}
-    J -- "yes" --> ISS{"route by iss"}
-    ISS -- "a configured OIDC issuer" --> OIDC["verify ID token (JWKS),<br/>aud, azp, claim mapping"]
-    ISS -- "the cluster's issuer" --> K8S["ServiceAccount token:<br/>JWKS offline, else TokenReview<br/>(cached 2 min)"]
-    J -- "no" --> CK{"session cookie?"}
-    CK -- "yes" --> SES["open the sealed cookie: expiry,<br/>idle timeout, sessionsValidAfter;<br/>unsafe method needs X-Kudurru-CSRF"]
-    CK -- "no" --> UX{"unix socket peer?"}
-    UX -- "yes" --> ROOT["LocalRoot"]
-    UX -- "no" --> NT{"internal node token?"}
-    NT -- "yes" --> NODE["Node (viewer + auditor)"]
-    NT -- "no" --> ANON["anonymous"]
-    TOK --> P(["principal"])
-    OIDC --> P
-    K8S --> P
-    SES --> P
-    ROOT --> P
-    NODE --> P
-```
-
-A credential that is present but wrong is rejected at once (401); it never
-falls through to the next authenticator, and an unknown bearer value is
-never anonymous.
-
-## Signing in
-
-### First start
-
-When there is no `LocalUser`, the server creates `admin` (built-in admin)
-with the password from `KUDURRU_ADMIN_PASSWORD[_FILE]` or
-`auth.bootstrap.adminPasswordFile`; otherwise it generates one, prints it
-once, and requires a change at the first sign-in (every permission route
-answers `403 password_change_required` until then).
-`KUDURRU_BOOTSTRAP_TOKEN[_FILE]` creates an admin API token for automation.
-
-Local passwords are Argon2id (19 MiB, t=2, p=1). Failed sign-ins lock an
-address for 5 minutes after 5 failures, and an account for 15 minutes after
-10.
-
-### OIDC in the browser
-
-kudurru is a confidential client (backend for frontend): the browser never
-sees a token, only a sealed cookie.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor B as browser
-    participant K as kudurru API
-    participant I as identity provider
-    B->>K: GET /api/v1/auth/oidc/{idp}/start?next=/zones
-    K->>K: discovery (lazy), state, nonce, PKCE verifier
-    K-->>B: 302 to IdP + sealed pre-auth cookie (10 min, single use)
-    B->>I: authorize (code, S256 challenge, nonce)
-    I-->>B: 302 /callback?code&state
-    B->>K: GET /api/v1/auth/oidc/{idp}/callback
-    K->>K: open pre-auth cookie, check state
-    K->>I: exchange code + verifier + client secret
-    I-->>K: ID token
-    K->>K: verify signature, aud, azp, nonce, at_hash
-    K->>K: claims → username (prefix) and groups (prefix)
-    K->>K: bindings for the user and groups → grants<br/>(none: defaultRole, or 403 no_bindings)
-    K-->>B: Set-Cookie session (sealed) + 302 next
-    B->>K: GET /api/v1/auth/me → principal, permissions, CSRF token
-```
-
-OIDC users are not stored. Their grants are resolved at sign-in and frozen
-in the session; deleting or narrowing a binding revokes frozen grants on the
-next request. There is no refresh token: the session lasts 12 hours, or
-30 minutes without activity.
-
-### The sealed session cookie
+## What happens to a request
 
 ```mermaid
 flowchart LR
-    KEY["KUDURRU_ENCRYPTION_KEY<br/>(+ _PREVIOUS while rotating)"] --> HK1["HKDF-SHA256<br/>info kudurru/session/v1"]
-    KEY --> HK2["HKDF-SHA256<br/>info kudurru/oidc-preauth/v1"]
-    KEY --> HK3["HKDF-SHA256<br/>info kudurru/internal/v1"]
-    KEY --> HK4["HKDF-SHA256<br/>info kudurru/internal-ca/v1"]
-    HK1 --> C1["session cookie<br/>AES-256-GCM: sid, principal,<br/>grants, exp, idle_exp, csrf"]
-    HK2 --> C2["OIDC pre-auth cookie"]
-    HK3 --> C3["node token (:8082)"]
-    HK4 --> C4["Ed25519 CA → node<br/>certificates (90 days)"]
+    R["Request"] --> A{"Who is it?"}
+    A -- "no credential or<br/>wrong credential" --> E1["401"]
+    A -- "known identity" --> T{"Does the scope of<br/>the token permit it?"}
+    T -- "no" --> E2["403"]
+    T -- "yes, or no token" --> B{"Does a role<br/>permit it?"}
+    B -- "no" --> E2
+    B -- "yes" --> D["Do the action"]
+    D --> L["Write a change<br/>to the audit trail"]
 ```
 
-Because every node derives the same keys from the shared encryption key, any
-replica can open any session, and nodes trust each other on `:8082`, without
-a shared session store or an extra Secret. The cookie is
-`__Host-kudurru_session` when it is Secure (the default, since the API
-serves a self-signed certificate unless told otherwise), HttpOnly and
-SameSite=Lax, and is re-sealed at most once a minute to slide the idle
-timeout.
+1. kudurru reads one credential. A wrong token gets `401` immediately. kudurru does not try a different one.
+   A session that is over counts as no credential, so the sign-in page continues to work.
+2. Each action needs one or more permissions, for example `zones.write`.
+3. An API token can have scopes. A scope can only remove permissions from the owner of the token. It cannot add them.
+4. A role must grant the permission for all of kudurru, for the zone or for the zone group.
+5. A refusal is `403`. The answer names the missing permission, and the audit trail records the refusal.
 
-### The CLI
+## Sign-in with a password
 
-`kudurru login --token kdr_…` stores a token. `kudurru login --username`
-signs in with a password, creates a personal token
-(`kudurru-cli@<host>`), signs out, and stores the token. Tokens go to the
-OS keyring, with a 0600 file as the fallback. Browser and device-code
-sign-in for the CLI are planned for v0.2.
+The first start creates the user `admin`. If you do not configure a password, kudurru generates one,
+prints it once and asks for a new one at the first sign-in.
 
-## Authorization
+kudurru locks further attempts after too many failures:
 
-```mermaid
-flowchart TD
-    R(["route permission"]) --> PUB{"public?"}
-    PUB -- "yes" --> H["handler"]
-    PUB -- "no" --> WHO{"principal?"}
-    WHO -- "no" --> E401["401 unauthenticated"]
-    WHO -- "yes" --> AU{"authenticated-only route?"}
-    AU -- "yes" --> H
-    AU -- "no" --> PW{"must change password?"}
-    PW -- "yes" --> E403P["403 password_change_required"]
-    PW -- "no" --> ROOT{"LocalRoot?"}
-    ROOT -- "yes" --> H
-    ROOT -- "no" --> SC{"token scopes cover<br/>resource.verb at scope?"}
-    SC -- "no" --> DENY
-    SC -- "yes" --> BA{"built-in admin, or an<br/>implicit grant (Node)?"}
-    BA -- "yes" --> H
-    BA -- "no" --> KSA{"Kubernetes<br/>ServiceAccount?"}
-    KSA -- "yes" --> SAR{"SubjectAccessReview on<br/>kudurru.io/<resource> allows?"}
-    SAR -- "yes" --> H
-    SAR -- "no" --> BIND
-    KSA -- "no" --> BIND{"a RoleBinding (or a frozen grant<br/>still backed by one) grants it?"}
-    BIND -- "yes" --> H
-    BIND -- "no" --> SCOP{"scopable route<br/>(lists, apply)?"}
-    SCOP -- "yes" --> HF["handler filters<br/>per object"]
-    SCOP -- "no" --> DENY["403 forbidden<br/>hint: missing resource, verb, scope<br/>(audited)"]
-```
-
-`internal/rbac/permissions.yaml` is the single source for resources, verbs
-and roles; it generates the aggregated ClusterRoles in the chart, and a lint
-fails the build when a route declares no permission.
-
-| Role | Can |
+| Failures | Lock |
 |---|---|
-| `viewer` | read zones, records, lists, groups, policies, stats, cache, settings (redacted) |
-| `auditor` | viewer + the query log (with client addresses), its export, the audit log |
-| `operator` | write records, lists, groups, policies, clients; flush the cache; toggle blocking; decide unblock requests |
-| `zone-admin` | everything on one zone (the only scoped role: `zone-admin@zone:<name>`) |
-| `admin` | `*.*` |
+| 5 in 5 minutes from one address (IPv6: one /64 network) | 5 minutes for this address |
+| 10 in 15 minutes for one user name | 15 minutes for this name |
 
-A binding gives a role at a scope (`cluster` or `zone:<name>`) to users,
-groups (the prefixed IdP group names) or service accounts. Kubernetes
-identities can instead be authorized by Kubernetes RBAC through
-SubjectAccessReview on the `kudurru.io` resources, including virtual ones
-such as `querylogs` and `caches`; a request is allowed when either path
-allows it, and the audit record names the path.
+The members of a SQLite cluster and the replicas on Kubernetes share these counters. Static twins do not.
+On SQLite, a user can also add a second factor (an authenticator code).
 
-## Node to node (`:8082`)
+## Sign-in with an identity provider
 
-| Route | Used by |
+1. The browser goes to the OIDC provider, for example Keycloak or Google. The password never comes to kudurru.
+2. The provider sends the browser back with a code that is valid once.
+3. kudurru exchanges the code for a signed token and checks it.
+4. kudurru takes the user name and the groups from the token. A prefix keeps the names of different providers apart.
+5. The role bindings for the user and the groups decide what the person can do.
+
+The sign-in must finish in 10 minutes. kudurru does not keep the tokens of the provider.
+
+## Sessions
+
+After the sign-in, the browser has an encrypted cookie. JavaScript cannot read it.
+A session ends after 12 hours at most, or when the idle time of 30 minutes is over. You can change both values.
+
+| | SQLite | Kubernetes |
+|---|---|---|
+| Where the session is | In the store and in the cookie | In the cookie, with a record in the store |
+| Start of the idle time | The sign-in. Activity does not extend the session | The last activity |
+| See and end one session | Yes | Yes |
+| Groups of an OIDC user | From the sign-in | From the sign-in |
+| Removal of a role binding | Applies to open sessions | Applies to open sessions |
+
+A cookie without its record in the store does not work. Thus you can end a session before its time is over.
+kudurru also keeps an account for each person who signs in through a provider. If you disable the account, its sessions and tokens stop.
+
+If you change the groups at the provider, the user must sign in again.
+All nodes use the same encryption key. Thus a session works on each node.
+
+## Roles
+
+| Role | Permissions |
 |---|---|
-| `GET /internal/status` | the Nodes page (`GET /api/v1/nodes` fetches every peer's status), edge supervisors |
-| `GET /internal/lists/{digest}` | replicas pulling list bodies from the leader |
-| `GET /internal/zones` | edge supervisors (zone serials) |
-| `GET /internal/catalogue`, `/internal/catalogue/adguard` | replicas pulling the services catalogue |
+| `viewer` | Read zones, lists, policies, clients, statistics and settings. Not the query log. See and remove only their own managed devices |
+| `auditor` | `viewer`, and read and export the query log and the audit trail. Read the list of managed devices |
+| `operator` | `viewer`, the query log, and change records, lists, groups, policies and managed devices. Turn blocking off and answer access requests |
+| `zone-admin` | All actions on one zone or one zone group. See and remove only their own managed devices |
+| `admin` | All actions |
 
-Always TLS with the derived CA, always the bearer node token, rate-limited
-per client. The same token is accepted on `:8080` as a `Node` principal with
-`viewer` and `auditor`.
+A role binding gives one role to a user, a group or a service account.
+All identities except the built-in administrator, the admin socket and the nodes start without permissions.
+
+A zone group is the label `kudurru.io/zonegroup` on a zone. A person who can change this label can change who has access.
+For this reason, the API permits the change only with `zones.write` for all of kudurru.
+
+[Users and roles](../guide/dashboard/identity.md) and [role bindings](../deploy/rolebindings.md) give the steps.
+
+### Kubernetes RBAC
+
+For a Kubernetes service account, kudurru also asks the Kubernetes API if its RBAC permits the action.
+One permission is sufficient: a kudurru role binding or Kubernetes RBAC.
+The token must have a lifetime of 10 minutes or less. A deleted account can thus work for 10 minutes at most.
+Read [Kubernetes service accounts](../deploy/kubernetes-service-account-auth.md).
+
+By default, kudurru writes to the Kubernetes API with its own account.
+With [impersonation](../deploy/helm.md), it writes as the person who sent the request.
+
+CAUTION: Impersonation gives kudurru rights that are equal to a cluster administrator.
+If an attacker controls a kudurru pod, the attacker controls the cluster.
+
+## Trust between nodes
+
+Nodes and the edge talk to each other on port 8082. The connection always uses TLS and a token.
+By default, each node calculates the certificate authority and the token from `KUDURRU_ENCRYPTION_KEY`.
+All nodes must thus have the same key, and you do not need more secrets.
+
+- A node with this token can read, but it cannot change the configuration.
+- The members of a SQLite cluster also have their own certificates. An invitation adds a member.
+- A person who knows the encryption key can read data from each node. Protect it as you protect the administrator password.
+
+Permit port 8082 only between the nodes and the edge. [Ports and secrets](../deploy/ports-and-secrets.md) lists all connections.
+
+Engineering detail: [Access: sign-in, tokens and RBAC](../../dev-docs/architecture/access.md).

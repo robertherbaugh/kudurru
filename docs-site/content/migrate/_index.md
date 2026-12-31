@@ -1,104 +1,51 @@
 ---
-title: Move over to kudurru
+title: Move to kudurru
 linkTitle: Migrate
-description: Compare Pi-hole, AdGuard Home, Technitium and kudurru, then migrate lists, clients and zones with a tested cutover and rollback plan.
+description: Compare the features and move from your present DNS server.
 weight: 30
 ---
 
-Start with the DNS server you run today. These guides describe **kudurru
-v0.1.0**: working features, configuration differences and the checks to make
-before changing a network's DNS.
+You can run kudurru beside your present DNS server, copy the configuration and test it. The network changes only at the end.
 
-| Your current server | What the guide covers |
-|---|---|
-| [Pi-hole](/migrate/pihole/) | Teleporter backup, adlists, exact/wildcard/regex domains, groups, local DNS and a DHCP handoff |
-| [AdGuard Home](/migrate/adguard-home/) | Configuration backup, filter compatibility, exceptions, persistent clients, rewrites and encrypted DNS |
-| [Technitium](/migrate/technitium/) | Zone export/import, conditional forwarders, allowed/blocked zones, DNS Apps and features to retain elsewhere |
-| [Cutover and rollback checklist](/migrate/cutover/) | Parallel installation, CLI setup, client identity, real DNS tests, IPv4/IPv6 rollout and recovery |
+| From | Lists, rules and clients | Zones and local names | How |
+|---|---|---|---|
+| [Pi-hole v6](/migrate/pihole/) | Yes | Local DNS records | From the running server |
+| [Technitium](/migrate/technitium/) | Allowed and blocked names, lists | Unsigned primary zones | From the running server |
+| [AdGuard Home](/migrate/adguard-home/) | Part | Exact rewrites | From the configuration file |
+| [Blocky](/migrate/blocky/) | Part | IP mappings | From the configuration file |
+| [CoreDNS](/migrate/coredns/) | Access rules | `hosts` entries. Zone files with a separate command | From the Corefile |
 
-**Pi-hole v6 and Technitium have built-in API importers.** In **Tools**, choose
-**Import from DNS server** to connect, preview and import directly, or use
-`kudurru import pihole|technitium --source-url URL --apply`. Supported objects
-and upstreams transfer automatically; the preview reports unsupported features.
-kudurru cannot restore a Pi-hole Teleporter archive, `AdGuardHome.yaml` or a
-Technitium backup. `kudurru import bind` imports standard DNS zone files.
-Migration time
-depends on your rules and services; a server that also provides DHCP,
-DNSSEC or app-specific behavior needs more preparation than a basic blocker.
+For all other servers, import standard zone files with `kudurru import bind`.
+
+## How a migration goes
+
+1. Install kudurru on a different address and make a backup of the old server: [Prepare](/migrate/cutover/#prepare).
+2. Preview the import and read all warnings. Then import.
+3. Add by hand what the import does not move. The page of your server lists it.
+4. [Test](/migrate/cutover/#validate) with one real client from each group.
+5. [Change the DNS address](/migrate/cutover/#switch-over) of the network. Keep the old server for a [rollback](/migrate/cutover/#roll-back).
+
+These items never move: query history, statistics, passwords, API tokens and plugins.
 
 ## Feature comparison
 
-Built-in capabilities unless stated otherwise; planned features are labeled
-explicitly. Reviewed October 16, 2026
-against the [Pi-hole documentation](https://docs.pi-hole.net/),
-[AdGuard Home configuration reference](https://github.com/AdguardTeam/AdGuardHome/wiki/Configuration),
-[Technitium feature list](https://technitium.com/dns/) and
-[kudurru changelog](/project/changelog/). Other projects evolve independently;
-check the version you run.
+The columns for the other products come from their documentation of October 16, 2026. Compare them with the version that you run.
 
-| Feature | Pi-hole | AdGuard Home | Technitium | kudurru v0.1.0 |
+| Feature | Pi-hole | AdGuard Home | Technitium | kudurru |
 |---|---|---|---|---|
-| Filtering | Hosts, domains, regex and groups | Adblock DNS syntax, allowlists and client settings | Allowed/blocked zones and lists; Advanced Blocking app | Hosts, domains, adblock subset and RE2; client-group policies |
-| Local names and authority | Local DNS and CNAME records | DNS rewrites | Primary, secondary, stub, forwarder and catalog zones | Primary and forward zones; BIND import/export; AXFR/IXFR out |
-| Resolution | Forwarding; recursion with a separate resolver | Forwarding | Full recursion or forwarding | Forwarding or built-in recursion (QNAME minimization) per named upstream group; conditional forwarding |
-| DNSSEC | Optional validation | Requests DNSSEC data from upstreams | Validation and authoritative signing | Validation in recursive groups; no signing |
-| DHCP | Built in | Built in | Built in | Opt-in DHCPv4 on Linux; dashboard setup; three-node quorum failover on SQLite or an elected replica behind a relay on Kubernetes; no DHCPv6 |
-| Encrypted DNS listeners | Separate proxy | DoT, DoH, DoQ | DoT, DoH, DoQ | DoT, DoH, DoQ, DoH3 |
-| Multiple servers | Separate instances; external sync tools | Separate instances; external sync tools | Built-in clustering | Shared Kubernetes store; Compose HA uses shared object files |
-| Kubernetes configuration | Container configuration; no native CRDs | Container configuration; no native CRDs | Container configuration; no native CRDs | Native CRDs, Helm, external-dns webhook |
-| Identity | Local dashboard login | Local users | Roles, OIDC, LDAP | Local users; OIDC and scoped roles with a key |
-| License | Open source; component licenses apply | GPL-3.0 | GPL-3.0 | Source available; eligible community use free, commercial production by agreement |
+| Filter rules | Hosts, domains, regex | Adblock DNS syntax | Zones and lists, Advanced Blocking app | Hosts, domains, adblock DNS rules, regex (RE2) |
+| Rules for client groups | Yes | Client settings | Advanced Blocking app | Yes, [policies](/guide/dashboard/policies/) |
+| Local names | DNS and CNAME records | DNS rewrites | Full zones | Full zones and [rewrites](/deploy/response-processing/) |
+| Zone types | Local records only | Rewrites only | Primary, secondary, stub, forwarder, catalog | Primary, secondary, stub, forward |
+| Recursion | With a separate resolver | Forwarding only | Yes | [Yes](/guide/dashboard/upstreams/), for each upstream group |
+| DNSSEC | Optional validation | Asks upstreams for DNSSEC data | Validation and signing | [Validation](/deploy/dnssec-validation/), no signing |
+| Encrypted DNS for clients | With a separate proxy | DoT, DoH, DoQ | DoT, DoH, DoQ | DoT, DoH, DoQ, DoH3 |
+| DHCP | Yes | Yes | Yes | [DHCPv4](/deploy/dhcp/) on Linux, no DHCPv6 |
+| More than one server | Separate, with external tools | Separate, with external tools | Clustering | [SQLite cluster](/deploy/sqlite-cluster/), [shared files](/deploy/compose-ha/) or [Kubernetes](/deploy/helm/) |
+| Kubernetes objects | No | No | No | Yes |
+| Sign-in | Local | Local users | Roles, OIDC, LDAP | Local users. OIDC and scoped roles with a [license key](/guide/dashboard/license/). No LDAP |
+| License | Open source | GPL-3.0 | GPL-3.0 | [Source available](/project/licensing/) |
 
-AdGuard Home's DNSSEC option requests DNSSEC records from its upstreams;
-it does not make it a local validating resolver. kudurru v0.1.0 validates
-DNSSEC in upstream groups set to recursive mode, which resolve from the root
-servers instead of forwarding; it does not validate answers from forwarding
-groups (forward to a validating resolver for that) and does not sign zones.
-Forwarding stays the default; see
-[resolving names yourself](/start/home/#7-resolve-names-yourself-optional).
-A schema field for a future feature does not mean that feature is active.
-In particular, secondary/stub/catalog zones, RFC 2136 updates and general
-per-policy answer rewrites are not implemented in v0.1.0.
-
-### DHCPv4 support
-
-Built-in DHCPv4 is included in v0.1.0 and disabled by default. It supports
-standalone Linux/SQLite nodes or a three-node quorum, the
-[Kubernetes store](/deploy/dhcp/#kubernetes) (`DHCPScope` and `DHCPLease`
-objects, one elected replica serving relayed clients), durable leases and
-reservations, complete dashboard setup, multiple subnets and trusted relays,
-conflict checks, network/boot options, live management, lease import/export
-and persistent local DNS ownership. See the [DHCPv4 deployment guide](/deploy/dhcp/)
-for setup and cutover.
-
-You can keep your existing DHCP server or move DHCPv4 to kudurru. Stop the
-old allocator before activating its replacement. DHCPv6 is not supported;
-keep IPv6 router and DNS advertisements on your router.
-
-### License and deployment choices
-
-Without a key, kudurru runs one node, `Policy/default` and the built-in
-administrator. Additional policies, OIDC, scoped roles, audit storage,
-statistics older than 24 hours and the edge supervisors need the applicable
-entitlements. A free key for eligible community use unlocks these features
-and up to three nodes. Business and government production use requires a
-commercial agreement; see [licensing](/project/licensing/) and
-[request a key](https://kudurru.io/license/).
-
-For multiple nodes, choose [Kubernetes](/deploy/helm/) for a shared
-configuration store, or the [Compose HA layout](/deploy/compose-ha/) for
-independent SQLite nodes managed from the same object files. Independent
-Docker containers do not synchronize their configuration automatically.
-Follower and Raft stores are deferred.
-
-## How to approach the move
-
-1. Complete [preparation](/migrate/cutover/#prepare) and take a source backup.
-2. Follow your product's guide to recreate lists, groups, upstreams and zones.
-3. Complete the [validation checklist](/migrate/cutover/#validate), including one real client from each group.
-4. [Switch DNS advertisements](/migrate/cutover/#switch-over) only after the checks pass.
-5. Keep the old server available through the observation period and use the
-   [rollback procedure](/migrate/cutover/#roll-back) if needed.
-
-Query history, statistics, passwords, API tokens and source-specific plugins
-stay with the original server. Export history separately if you need to keep it.
+Without a license key, kudurru has one node, one policy and one administrator.
+A free key for personal use adds more policies, OIDC, roles and up to 3 nodes.
+Some functions need the SQLite store or Kubernetes: see [What works where](/deploy/capabilities/).

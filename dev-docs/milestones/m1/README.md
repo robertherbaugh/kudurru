@@ -2,7 +2,7 @@
 
 These reports record the M1 implementation and measurements before
 v0.1.0. For the release's behavior and limitations, read the
-[architecture tour](../../../docs/architecture/README.md) and [changelog](../../../CHANGELOG.md).
+[architecture tour](../../architecture/README.md) and [changelog](../../../CHANGELOG.md).
 
 Six work packages, each with its own report, wired together in `cmd/kudurru/serve.go` (commit "feat(serve): wire milestone M1"). Decisions D79 to D85 in [design-record.md](../../design-record.md) record what changed.
 

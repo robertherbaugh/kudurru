@@ -1,0 +1,5 @@
+go test fuzz v1
+byte(']')
+string("/dns-query")
+string("application/dns-message")
+[]byte("00 0\x00\x01000000\x00")

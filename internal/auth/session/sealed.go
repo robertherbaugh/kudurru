@@ -38,6 +38,11 @@ var (
 	ErrTooLarge    = errors.New("session: sealed cookie exceeds the 4 KiB guard")
 )
 
+// ErrUnavailable means that the server-side record of a session could not be
+// read or written. It says nothing about the session: the request fails, and
+// the cookie stays.
+var ErrUnavailable = errors.New("session: the session store does not answer")
+
 // ValidAfterFunc returns the principal's sessionsValidAfter (zero when
 // unset). It is consulted on every Load and must be cheap: production wires
 // it to the store snapshot, never to a store round trip. Sessions issued at
@@ -120,10 +125,11 @@ func (st *Sealed) IdleTimeout() time.Duration { return st.opts.IdleTimeout }
 func (st *Sealed) CookieName() string { return st.opts.CookieName }
 
 type principalV1 struct {
-	Kind     auth.PrincipalKind `json:"kind"`
-	ID       string             `json:"id"`
-	Name     string             `json:"name,omitempty"`
-	Provider string             `json:"provider,omitempty"`
+	Kind       auth.PrincipalKind `json:"kind"`
+	ID         string             `json:"id"`
+	Name       string             `json:"name,omitempty"`
+	Provider   string             `json:"provider,omitempty"`
+	AccountUID string             `json:"accountUID,omitempty"`
 }
 
 // sessionV1 is the sealed payload. Field names follow §8.2 so a decrypted
@@ -163,6 +169,12 @@ func (st *Sealed) NewSession(p auth.Principal, roles []string, idp string) auth.
 	return s
 }
 
+// Fill returns s with every missing field set, as Issue seals it.
+func (st *Sealed) Fill(s auth.Session) auth.Session {
+	st.fill(&s)
+	return s
+}
+
 func (st *Sealed) fill(s *auth.Session) {
 	now := st.opts.Now()
 	if s.ID == "" {
@@ -192,10 +204,11 @@ func (st *Sealed) seal(s auth.Session) (string, error) {
 		V:   payloadV1,
 		SID: s.ID,
 		Principal: principalV1{
-			Kind:     s.Principal.Kind,
-			ID:       s.Principal.ID,
-			Name:     s.Principal.Name,
-			Provider: s.Principal.Provider,
+			Kind:       s.Principal.Kind,
+			ID:         s.Principal.ID,
+			Name:       s.Principal.Name,
+			Provider:   s.Principal.Provider,
+			AccountUID: s.Principal.AccountUID,
 		},
 		RolesSnapshot: s.RolesSnapshot,
 		IDP:           s.IDP,
@@ -233,10 +246,11 @@ func (st *Sealed) Load(_ context.Context, cookieValue string) (auth.Session, err
 	s := auth.Session{
 		ID: p.SID,
 		Principal: auth.Principal{
-			Kind:     p.Principal.Kind,
-			ID:       p.Principal.ID,
-			Name:     p.Principal.Name,
-			Provider: p.Principal.Provider,
+			Kind:       p.Principal.Kind,
+			ID:         p.Principal.ID,
+			Name:       p.Principal.Name,
+			Provider:   p.Principal.Provider,
+			AccountUID: p.Principal.AccountUID,
 		},
 		RolesSnapshot: p.RolesSnapshot,
 		IDP:           p.IDP,

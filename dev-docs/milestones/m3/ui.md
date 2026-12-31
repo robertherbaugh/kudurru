@@ -29,12 +29,13 @@ Branch `worktree-wf_287eb68b-e67-3`, on top of 3e52e5a. Everything lives in
 
 ### `dashboard/` (the SPA, D69 stack)
 
-Bun 1.4.3 + Vite 8 (rolldown) + React 19.3 + TypeScript 6 strict
+Bun 1.4.5 + Vite 8 (rolldown) + React 19.3 + TypeScript 6 strict
 (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`) + Astryx 0.6.8
 (`@astryxdesign/core`; the Kudurru brand theme and neutral, stone and the
 fun y2k as local themes in `dashboard/src/themes`, built with `astryx theme build`
 and wired through the generated `src/astryx-themes.ts`; prebuilt CSS, built
-themes only, pinned exactly) + TanStack Query 5 / Table 8 / Virtual 3 +
+themes for shipped styles, pinned exactly; Enterprise custom accents use
+Astryx runtime child themes that preserve the selected theme and status colors) + TanStack Query 5 / Table 8 / Virtual 3 +
 uPlot 1.6.32 + ECharts 6.1 (tree-shaken, dynamically imported) + lucide icons.
 No CDN, no inline script, relative asset URLs.
 
@@ -48,7 +49,7 @@ Pages (all in the side navigation, each a lazily loaded chunk; `src/routes.tsx`)
 | Query log | filters in the URL (domain with wildcards and suggestions, client, status class, type, upstream, list, since/until), keyset pagination over `cursor` (Load more plus auto-fetch near the end), virtualised table (TanStack Table column model, TanStack Virtual, one `<tbody>` per item so expanded rows measure as a unit), live tail over SSE with Last-Event-ID resume, per-row Allow/Deny with toasts, expandable "why" row (status/rcode, matched list and rule, CNAME chain, upstream or zone, cache/stale/prefetch, DNSSEC, EDE text, reply type/time/answer, node, client and group, protocol/ECS, trace id); records_total/filtered and earliest memory/disk timestamps |
 | Long-term | presets 7 d/30 d/90 d/1 y or a custom range; stacked series at `step=auto`, totals summed from it, six top lists for the range with `approximate` badges; drill-downs carry since/until |
 | Lists / Groups / Policies | one generic page (`ObjectsPage`): search, enabled switch and comment on every row, managed-by badge with the owner, multi-select + `:batchDelete` with a confirmation, create/edit dialog generated from field descriptors (`lib/objectSchemas.ts`, mirrors api/v1alpha1), read-only with the reason when another manager owns the object. Lists add health (OK / unchanged / unavailable, cached / unavailable / invalid), entry counts, last update, Refresh and "Which lists contain a domain?"; a list's page has the sources table ("N of M entries enabled") and the entries browser of every source type (URL and ConfigMap sources from the node's list cache): search, paging, "Show disabled only", a switch per entry (`spec.sources[].exclude`, or `enabled` of structured entries), add/remove for inline sources. Groups and the generated forms have "Add many" (paste IPs, CIDRs or MACs) |
-| Domains / Allowlist / Denylist | the explicit allow and deny lists (docs/deploy/allowlist.md, `/api/v1/allowlist`, `/denylist`, `/domains`): Allowlist and Denylist are the focused pages, Domains shows both together; the same table and row actions on all three: one row per entry with its switch (saved at once, optimistic with rollback; the switch column sits on the right, before the actions, as in every table with per-row switches), the value, type (exact / wildcard / regex), scope (Everyone or group chips), inline comment, added (relative time, actor and origin: manual, query log, unblock request link, migrated), its list, "overrides block list X"; switched-off entries of block lists (allow lists) appear on the Allowlist (Denylist) as "list exception" rows with only a switch and delete, the list they live in, the policies using it and the lists that still block the name, with a Kind filter; edit and add in a FormDialog (type, value with per-type validation, scope: Everyone, groups, or "Only in list …", which switches the name off in that list only; comment), delete with confirmation, bulk enable / disable / delete; filters by action, type, enabled, scope and search; policies that are managed elsewhere and miss a list are named in a banner. Navigation under Filtering: Lists, Domains, Allowlist, Denylist, Groups, Clients, Policies, Requests |
+| Domains / Allowlist / Denylist | the explicit allow and deny lists (docs/guide/dashboard/domains.md, `/api/v1/allowlist`, `/denylist`, `/domains`): Allowlist and Denylist are the focused pages, Domains shows both together; the same table and row actions on all three: one row per entry with its switch (saved at once, optimistic with rollback; the switch column sits on the right, before the actions, as in every table with per-row switches), the value, type (exact / wildcard / regex), scope (Everyone or group chips), inline comment, added (relative time, actor and origin: manual, query log, unblock request link, migrated), its list, "overrides block list X"; switched-off entries of block lists (allow lists) appear on the Allowlist (Denylist) as "list exception" rows with only a switch and delete, the list they live in, the policies using it and the lists that still block the name, with a Kind filter; edit and add in a FormDialog (type, value with per-type validation, scope: Everyone, groups, or "Only in list …", which switches the name off in that list only; comment), delete with confirmation, bulk enable / disable / delete; filters by action, type, enabled, scope and search; policies that are managed elsewhere and miss a list are named in a banner. Navigation under Filtering: Lists, Domains, Allowlist, Denylist, Groups, Clients, Policies, Requests |
 | Clients | inventory with groups, last seen, 24 h counts linking into the log, multi-select "Add to group" (PUT of the ClientGroup with name and comment) |
 | Zones | type, serial, records, Ready, transfer/NOTIFY status, managed-by; "New zone" (primary/forward) |
 | Zone | records flattened across record sets; typed per-RR editor (A, AAAA, CNAME, MX, SRV, TXT, CAA, HTTPS, SVCB, NS, PTR, TLSA, SSHFP, NAPTR, raw) with per-field validation, several targets per record, comment, disabled, record set; BIND import (file or paste, per-line skips shown), export preview and download, Send NOTIFY |
@@ -56,7 +57,9 @@ Pages (all in the side navigation, each a lazily loaded chunk; `src/routes.tsx`)
 | Nodes | version, roles, ready, q/s, leader, VIP master, snapshot age, store driver, per-node health checks on demand, cluster mode/leader/read-only, edge backends and VIP owners |
 | Tools | built-in dig (`POST /dns/query`, answer/authority/additional, list/rule/upstream/zone/CNAME chain/EDE), cache flush (one name or all), object import through `POST /apply` with per-document results, backup/export links (objects as JSON, zones as BIND, audit), doctor report assembled from version, nodes, health, query-log status and diagnosis |
 | Diagnosis | `/info/messages` sorted by severity with links to the object; badge in the top bar and the navigation |
-| License | `GET /license`: the state (no key, active, grace, expired, invalid), plan, licensee, id, source and expiry; nodes in use against the limit and the policy limit; every licensed feature (`lib/license.ts` FEATURES, in step with internal/license Features) as included or "needs a key"; how to put a key on a node (flag, environment, file, data directory; no key is typed into the browser), the contact and the links to kudurru.io/license and LICENSING.md. A banner above every page (`LicenseBanner`) appears only for an invalid or expired key, one in its grace period, one expiring within 30 days (information, dismissable) and a cluster over its node limit; a node without a key is not nagged |
+| License | `GET /license`: the state (no key, active, grace, expired, invalid), plan, licensee, id, source and expiry; nodes in use against the limit and the policy limit; every licensed feature (`lib/license.ts` FEATURES, in step with internal/license Features) as included or "needs a key"; how to put a key on a node: a field for the key (`PUT /license`, `settings.write`), and the flag, environment, file and data directory for a node that does not take one from the browser; the contact and the links to kudurru.io/license and LICENSING.md. A banner above every page (`LicenseBanner`) appears only for an invalid or expired key, one in its grace period, one expiring within 30 days (information, dismissable) and a cluster over its node limit; a node without a key is not nagged |
+| Devices | managed devices: name, group, state, last seen and protection, seats of the license; "Add a device" (turns the feature on and checks the address first, then a link that is shown once); links that are still open; approval; bulk actions; profiles of an operating system. Without `devices.read` it shows the person's own devices |
+| Device | one device: status, gaps, tampering, its group, disable, revoke, a new link, the removal code; the queries of the device |
 | Access | the principal, roles and permission matrix; own API tokens (secret shown once, revoke); read-only IAM (users, service accounts, role bindings, identity providers) |
 | Audit Log | a separate System navigation entry; filters, newest/oldest order, cursor pagination, event details, export and verification of the complete retained trail |
 
@@ -112,7 +115,7 @@ serves them in the browser; `?mockUser=admin` skips the form.
 
 ## Licensed features
 
-Seven features need a license key (docs/architecture/licensing.md). The
+Nine features need a license key (docs/architecture/licensing.md). The
 dashboard asks `GET /license` once (`useLicense`, `useFeature(key)` in
 `api/hooks.ts`) and **never requests what the node would refuse**: a locked
 page shows `FeatureLocked` (an `EmptyState` that says what needs a key and
@@ -125,7 +128,16 @@ shows a warning on role bindings (`rbac`) and identity providers (`oidc`)
 that are configured but switched off; Policies and a group's page disable
 "New policy" at the node's `policyLimit` (1 without a valid key, which the
 seeded `default` fills) and say why (`usePolicyLimit`), and the policy wizard
-opened by a link shows the same notice. While the license loads, or when it
+opened by a link shows the same notice.
+
+Managed devices (`devices`) lock less, because enrolled ones do not depend on a key. The
+list says in its own answer whether another device may be added and why not
+(`enrollment` in `GET /devices`, `seatsLock` in `lib/devices.ts`). With no device and no
+license the page shows `FeatureLocked` with the field for a key. With devices it stays usable: a
+banner gives the reason, "Add a device" is disabled with it, and group, disable, revoke and
+removal code work.
+
+While the license loads, or when it
 cannot be read (no `settings.read`), a feature counts as on and the server
 decides. The mock API (`mocks/`) serves a personal key with every feature;
 a test switches it with `mockDB().license = communityLicense()`.

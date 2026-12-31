@@ -2,12 +2,13 @@
 // top-clients ranking, keyed by IP or client ID), with the client group
 // the identify stage resolved them to; a client opens its page. Selected
 // clients can be added to a group in one step (a PUT of the ClientGroup
-// with the new matchers, each with a display name and comment).
+// with the new matchers, each with a display name and comment). An address
+// can be blocked at every dnsdist edge until an expiry, and the active edge
+// blocks are listed under the inventory with Revoke (D388).
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Code } from '@astryxdesign/core/Code';
 import { Link } from '@astryxdesign/core/Link';
 import { pixel, proportional, Table, type TableColumn } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
@@ -16,17 +17,22 @@ import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { qk, useApi, useCan, useScopeParams } from '../api/context';
+import { useDeviceIDs } from '../api/devices';
 import type { ClientGroup, ClientItem } from '../api/types';
+import { ClientName } from '../components/ClientName';
 import { matcherFor } from '../components/fields/MatchersField';
 import { SelectField } from '../components/fields/SelectField';
 import { TextField } from '../components/fields/TextField';
+import { EdgeBlockButton, EdgeBlocksPanel } from '../components/EdgeBlocks';
 import { ErrorBanner, Loading, useNotify } from '../components/Feedback';
 import { FormDialog } from '../components/FormDialog';
 import { Page, PageHeader } from '../components/layout/Page';
 import { ScopeNote } from '../components/ScopeSelector';
+import { isDeviceName } from '../lib/devices';
 import { formatExact, formatRelative } from '../lib/format';
 import { objectOwnership } from '../lib/managedBy';
-import { clientHref, objectHref } from '../lib/policies';
+import { ipError } from '../lib/objectSchemas';
+import { objectHref } from '../lib/policies';
 import { useSearchParams } from '../lib/router';
 
 export { matcherFor };
@@ -59,6 +65,8 @@ export default function ClientsPage() {
     const all = inv.data?.items ?? [];
     return s ? all.filter((c) => c.key.toLowerCase().includes(s) || (c.name ?? '').toLowerCase().includes(s) || (c.group ?? '').toLowerCase().includes(s)) : all;
   }, [inv.data, search]);
+
+  const devices = useDeviceIDs((inv.data?.items ?? []).map((c) => c.key));
 
   const assign = useMutation({
     mutationFn: async () => {
@@ -94,27 +102,15 @@ export default function ClientsPage() {
       key: 'select',
       header: <VisuallyHidden>Select</VisuallyHidden>,
       width: pixel(44),
-      renderCell: (c) => <CheckboxInput label={`Select ${c.name ?? c.key}`} isLabelHidden value={selected.has(c.key)} onChange={(on) => toggle(c, on)} />,
+      renderCell: (c) =>
+        // A device is in the group its own page sets; a matcher cannot name it.
+        isDeviceName(c.key) ? null : <CheckboxInput label={`Select ${c.name ?? c.key}`} isLabelHidden value={selected.has(c.key)} onChange={(on) => toggle(c, on)} />,
     },
     {
       key: 'key',
       header: 'Client',
       width: proportional(3, { minWidth: 180 }),
-      renderCell: (c) => (
-        <Text>
-          <Link href={clientHref(c.key)} type="inherit" color="inherit" hasUnderline>
-            {c.name ?? c.key}
-          </Link>
-          {c.name ? (
-            <Text type="supporting">
-              {' '}
-              <Code color="inherit" size="inherit">
-                {c.key}
-              </Code>
-            </Text>
-          ) : null}
-        </Text>
-      ),
+      renderCell: (c) => <ClientName client={c} device={devices.get(c.key)} />,
     },
     {
       key: 'group',
@@ -167,16 +163,24 @@ export default function ClientsPage() {
         </Link>
       ),
     },
+    {
+      key: 'actions',
+      header: <VisuallyHidden>Actions</VisuallyHidden>,
+      width: pixel(140),
+      // Edges see client addresses only; a client ID cannot be blocked there.
+      renderCell: (c) => (c.key && ipError(c.key) === null ? <EdgeBlockButton address={c.key} name={c.name} /> : null),
+    },
   ];
 
   return (
     <Page>
       <PageHeader
         title="Clients"
-        description="Every client seen in the last 24 hours, the client group it resolved to, and its query counts."
+        description="Every client seen in the last 24 hours, the client group it resolved to, and its query counts. Inventory lists the devices integrations and DHCP leases report, also those that never queried."
         actions={
           <>
             {inv.data?.scope ? <ScopeNote scope={inv.data} /> : null}
+            {can('inventory', 'read') ? <Button label="Inventory" variant="secondary" href="/inventory" tooltip="Every device the inventory knows, also those that never queried" /> : null}
             <Button
               label={`Add ${selected.size || ''} to group`.replace('  ', ' ')}
               variant="primary"
@@ -205,6 +209,7 @@ export default function ClientsPage() {
           />
         </Card>
       ) : null}
+      <EdgeBlocksPanel />
       <FormDialog
         isOpen={assigning}
         onClose={() => setAssigning(false)}

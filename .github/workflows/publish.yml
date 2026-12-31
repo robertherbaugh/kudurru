@@ -4,7 +4,10 @@
 # pre-release, no `latest`) and release.yml (v<VERSION>, `latest`) after they
 # push the tag; workflow_dispatch re-publishes an existing tag by hand. A
 # release candidate's pushed images are then scanned with Trivy (the scan
-# job).
+# job). The GitHub release is a draft until the Kudurru Agent's installers for
+# Windows are in it (agent-installers.yml, which also names what signing them
+# needs) and the images exist; the publish-release job publishes it, and from
+# then on it is immutable.
 # dev-docs/release-checklist.md, "Release pipeline".
 name: publish
 on:
@@ -19,6 +22,12 @@ on:
         type: string
         required: false
         default: ""
+      # Not an input of workflow_dispatch: a publish by hand always tests.
+      tested:
+        description: The tests passed on this tree in the run of its candidate (release.yml)
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
     inputs:
       tag:
@@ -33,11 +42,77 @@ on:
 permissions:
   contents: read
 jobs:
-  # The tests run in their own job with a read-only token and no Go module
+  # The tests run in their own jobs with a read-only token and no Go module
   # or build cache: nothing a test (or a poisoned cache entry) does can reach
   # the release job's write permissions or signing identity.
+  #
+  # The parts are those of ci.yml's go job, which says how they are divided;
+  # TestPublishRunsEveryTestShard keeps the two lists equal. In one job the
+  # suite takes over two hours on a standard runner.
+  #
+  # A release has the tree of its candidate, whose run passed these tests, so
+  # release.yml sets `tested` and the parts pass without running them. The
+  # steps are skipped and not the job: GitHub skips every job after a skipped
+  # one, however far, unless each has a condition of its own.
   test:
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: commands 1/7, suite: commands, shard: 1/7}
+          - {name: commands 2/7, suite: commands, shard: 2/7}
+          - {name: commands 3/7, suite: commands, shard: 3/7}
+          - {name: commands 4/7, suite: commands, shard: 4/7}
+          - {name: commands 5/7, suite: commands, shard: 5/7}
+          - {name: commands 6/7, suite: commands, shard: 6/7}
+          - {name: commands 7/7, suite: commands, shard: 7/7}
+          - {name: security, suite: security, shard: ''}
+          - {name: packages 1/2, suite: packages, shard: 1/2}
+          - {name: packages 2/2, suite: packages, shard: 2/2}
+    name: test ${{ matrix.name }}
+    steps:
+      - name: Tested in the run of the candidate
+        if: ${{ inputs.tested }}
+        run: echo "::notice::not run again, the candidate with this tree passed"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.tested }}
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !inputs.tested }}
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        if: ${{ !inputs.tested }}
+        with:
+          version: v4.3.0
+      # Every module once, retrying only transient proxy errors.
+      - name: Download Go modules
+        if: ${{ !inputs.tested }}
+        run: hack/go-modules.sh download
+      # kube-apiserver and etcd: the kube suites of `make test` need them
+      # (internal/primaryruntime fails without them, others would skip).
+      - name: Install envtest control-plane binaries
+        if: ${{ !inputs.tested }}
+        run: make envtest
+      - name: Test before publishing
+        if: ${{ !inputs.tested }}
+        env:
+          KUDURRU_REQUIRE_ENVTEST: "1"
+          GO_TEST_SUITE: ${{ matrix.suite }}
+          GO_TEST_SHARD: ${{ matrix.shard }}
+        run: make test TEST_SUITE="$GO_TEST_SUITE" TEST_SHARD="$GO_TEST_SHARD"
+  # The other checks before anything is published, with the same read-only
+  # token and no cache.
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -45,20 +120,24 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      # The commands of the server name the installers that
+      # agent-installers.yml will add to this release.
+      - name: The server names the installers of this release
+        env:
+          AGENT_SIGNING_ENABLED: ${{ vars.AGENT_SIGNING_ENABLED }}
+        run: hack/agent-installers.sh names
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
-      - name: Test before publishing
-        run: make test
       - name: Chart render matrix and kubeconform
         run: make helm-check
   release:
-    needs: test
-    runs-on: ubicloud-standard-4-ubuntu-2404
+    needs: [test, checks]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write        # GitHub release and assets
       packages: write        # ghcr.io images and Helm charts
@@ -85,23 +164,23 @@ jobs:
           ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
       # goreleaser's before hook builds the dashboard bundle into dashboard/dist.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.3
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+          bun-version: 1.4.5
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.5
       # goreleaser's sboms run syft on the archives and packages; the runner
       # image has no syft, and the step fails only after the builds.
-      - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.54.1
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Log in to ghcr.io
@@ -139,7 +218,7 @@ jobs:
           push: true
           provenance: false
           build-args: |
-            BASE_IMAGE=gcr.io/distroless/static:debug-nonroot@sha256:2a581fcbda6320d4d17fd6ff4774bb96e4825d2be9c2bca59f0777b429997f51
+            BASE_IMAGE=gcr.io/distroless/static:debug-nonroot@sha256:3e7f48d714a3298b4df1a69fbc8809dd6fadd16c306838862fffc2895b168158
           sbom: true
           tags: ghcr.io/robertherbaugh/kudurru-base:${{ steps.basetag.outputs.version }}-debug
           labels: |
@@ -150,7 +229,7 @@ jobs:
         run: |
           cosign sign --yes "ghcr.io/robertherbaugh/kudurru-base@${{ steps.base.outputs.digest }}"
           cosign sign --yes "ghcr.io/robertherbaugh/kudurru-base@${{ steps.debugbase.outputs.digest }}"
-      - uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: v2.18.3
@@ -219,10 +298,23 @@ jobs:
         with:
           subject-path: |
             dist/*.tar.gz
+            dist/*.zip
             dist/*.deb
             dist/*.rpm
             dist/*.apk
             dist/checksums.txt
+      # For agent-installers.yml, whose jobs cannot read the draft release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-programs
+          path: |
+            dist/checksums.txt
+            dist/checksums.txt.sig
+            dist/checksums.txt.pem
+            dist/kudurru-agent_*_windows_*.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Push the Helm charts to oci://ghcr.io/robertherbaugh/charts
         env:
           TAG: ${{ inputs.tag }}
@@ -237,6 +329,16 @@ jobs:
             digest=$(echo "${out}" | awk '/^Digest:/ {print $2}')
             cosign sign --yes "ghcr.io/robertherbaugh/charts/${chart}@${digest}"
           done
+  agent-installers:
+    # Signed only while the repository variable AGENT_SIGNING_ENABLED is "true".
+    needs: release
+    permissions:
+      contents: write        # GitHub release assets
+      id-token: write        # signing: Azure and cosign; provenance
+      attestations: write    # SLSA build provenance
+    uses: ./.github/workflows/agent-installers.yml
+    with:
+      tag: ${{ inputs.tag }}
   hostnetwork-image:
     # <version>-hostnetwork: the binary of the ko image the release job just
     # pushed with the file capability cap_net_bind_service=+ep, which ko
@@ -245,7 +347,7 @@ jobs:
     # not available on the host network. The final stage only copies files,
     # so arm64 needs no QEMU.
     needs: release
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -257,11 +359,11 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.5
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -341,19 +443,19 @@ jobs:
         platform: [amd64, arm64]
         include:
           - platform: amd64
-            runner: ubicloud-standard-2-ubuntu-2404
+            runner: ubuntu-24.04
           - platform: arm64
-            runner: ubicloud-standard-2-arm-ubuntu-2404
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.5
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -403,7 +505,7 @@ jobs:
     # index under <program version>-k<kudurru version>, cosign-signed and
     # attested by digest.
     needs: supervisor-images
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -419,11 +521,11 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.6.5
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -481,6 +583,30 @@ jobs:
           subject-name: ghcr.io/robertherbaugh/kudurru-${{ matrix.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+  publish-release:
+    # Everything that belongs to the release exists: turn the draft into the
+    # release. It is immutable afterward, so no job may add files after this
+    # one. The scan is not waited for: a finding fails the run, which is what
+    # stops the promotion. The condition is spelled out because
+    # agent-installers.yml always skips a job (signed or preview), and a
+    # skipped job would skip this one too; the script checks that the
+    # installers are there.
+    needs: [release, agent-installers, hostnetwork-image, supervisor-manifests]
+    if: ${{ !cancelled() && !failure() && needs.release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # publish the GitHub release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: hack/publish-release.sh "${TAG}"
   scan:
     # Release candidates only: Trivy on the images the jobs above pushed, as
     # pulled from ghcr.io (`make trivy-published`), not the Dockerfile builds
@@ -488,10 +614,10 @@ jobs:
     # promotion check refuse to release a candidate whose run failed
     # (hack/candidate-published.sh): fix it on main and cut a new candidate.
     # A release ships its candidate's tree, so its publish does not scan
-    # again; security.yml rescans the latest release daily.
+    # again; released-version-scan.yml rescans the latest release daily.
     needs: [release, hostnetwork-image, supervisor-manifests]
     if: contains(inputs.tag, '-rc.')
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -501,7 +627,7 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

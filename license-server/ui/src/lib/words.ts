@@ -5,14 +5,26 @@
 // features, license states and roles are labeled in shared/catalog.ts and
 // shared/permissions.ts; this file only adds what those leave out, so a
 // page never prints a raw enum value.
-import type { AuditAction, AuditTargetType, BusinessRequestStatus, CustomerKind, KeyReason, LicenseSource, MemberStatus, OrderFormStatus, PersonalOutcome, RequestSource, RequestStatus, ReviewReason } from '@shared/api';
-import { BUSINESS_CONTACT } from '@shared/catalog';
+import type { AuditAction, AuditTargetType, BusinessRequest, BusinessRequestStatus, CustomerKind, KeyReason, LicenseRequest, LicenseSource, MemberStatus, OrderFormStatus, PersonalOutcome, RequestSource, RequestStatus, ReviewReason } from '@shared/api';
+import { BUSINESS_CONTACT, BUSINESS_EDITIONS, PERSONAL_DEVICES, PERSONAL_MAX_NODES } from '@shared/catalog';
+import { formatExact } from '../ui/lib/format';
+import { utcDay } from './dates';
 
 /** The product name everywhere (design spec: never "license server"). */
 export const PRODUCT_NAME = 'kudurru license portal';
 
 /** The dev-mode banner's words (spec §7). */
 export const DEV_BANNER = 'Development mode: keys are signed with a test key no kudurru release trusts';
+
+/** What every personal key covers: "3 nodes and 100 managed devices". */
+export const PERSONAL_COVERS = `${PERSONAL_MAX_NODES} nodes and ${PERSONAL_DEVICES} managed devices`;
+
+/** What a business request asked for: "Enterprise, 12 nodes, 40 managed devices"; nothing about devices when the form left them open. */
+export function askedInWords(r: Pick<BusinessRequest, 'edition' | 'nodes' | 'devices'>): string {
+  const nodes = `${formatExact(r.nodes)} ${r.nodes === 1 ? 'node' : 'nodes'}`;
+  const devices = r.devices === null ? [] : [r.devices === 0 ? 'no managed devices' : `${formatExact(r.devices)} managed ${r.devices === 1 ? 'device' : 'devices'}`];
+  return [BUSINESS_EDITIONS[r.edition].label, nodes, ...devices].join(', ');
+}
 
 export const KIND_LABEL: Record<CustomerKind, string> = { person: 'Person', organization: 'Organization' };
 
@@ -57,7 +69,20 @@ export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
   daily_cap: 'Daily automatic approvals used up',
   withdrawn_history: 'An earlier license was withdrawn',
   blocked: 'The email address is blocked',
+  rejected_before: 'An earlier request was rejected',
 };
+
+/**
+ * The rejection an admin should know of before deciding an open request:
+ * when and by whom, and the note mailed then; null when there was none.
+ * A request also waits after the rejection of another member of the
+ * customer: then its own address has none to show.
+ */
+export function earlierRejectionWords(r: Pick<LicenseRequest, 'status' | 'reviewReason' | 'earlierRejection'>): { title: string; note: string | null } | null {
+  const e = r.earlierRejection;
+  if (e) return { title: `Earlier request rejected on ${utcDay(e.at)}${e.by ? ` by ${e.by.label}` : ''}`, note: e.note };
+  return r.status === 'open' && r.reviewReason === 'rejected_before' ? { title: 'An earlier request of another member of this customer was rejected', note: null } : null;
+}
 
 /** The pending_review outcome, word for word (the /verify page, the portal's request and renewal dialogs). */
 export const PENDING_TITLE = 'Your request is waiting for approval';
@@ -68,8 +93,8 @@ export const PENDING_BODY = 'Your key arrives by email once it is approved.';
  * for the portal's dialogs (the person is signed in), `web` for the /verify
  * page of the kudurru.io form, whose key mail carries the invite link that
  * adds the key to a portal account (signing in alone shows nothing while
- * MEMBER_AUTO_LINK is off). pending_review is the usual answer: a license
- * admin approves every personal key unless PERSONAL_AUTO_APPROVE is on.
+ * MEMBER_AUTO_LINK is off). pending_review is the exception: the request
+ * needs a review (every one does while automatic approval is off).
  */
 export function outcomeWords(outcome: PersonalOutcome, email: string | null, source: RequestSource): { title: string; body: string } {
   const to = email ? ` to ${email}` : '';
@@ -133,6 +158,7 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   'order_form.licensed',
   'blocklist.added',
   'blocklist.removed',
+  'settings.updated',
 ];
 
 export const TARGET_LABEL: Record<AuditTargetType, string> = {
@@ -144,6 +170,7 @@ export const TARGET_LABEL: Record<AuditTargetType, string> = {
   business_request: 'Business request',
   order_form: 'Order Form',
   blocked_email: 'Blocked email',
+  settings: 'Portal settings',
 };
 
 /** The portal page of an audit target, when it has one. */
@@ -159,6 +186,8 @@ export function targetHref(type: AuditTargetType, id: string): string | null {
       return '/requests?tab=business';
     case 'order_form':
       return `/orders/${encodeURIComponent(id)}`;
+    case 'settings':
+      return '/system';
     default:
       return null;
   }

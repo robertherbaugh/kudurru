@@ -17,6 +17,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/blocking"
 	"github.com/robertherbaugh/kudurru/internal/listdata/catalogue"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
+	"github.com/robertherbaugh/kudurru/internal/responsepolicy"
 )
 
 // Names of the bootstrap defaults (internal/bootstrap seeds them).
@@ -44,6 +45,17 @@ type Options struct {
 	DefaultNamespace string
 	// Hostnames feeds the hostname and nameGlob tier; nil in v0.1.
 	Hostnames HostnameResolver
+	// Inventory enables MAC and captured hostname matching supplied by the
+	// identify stage. It does not perform any inventory reads during Build.
+	Inventory bool
+	// MACGrantsInput names the zonecache external input (Cache.SetInput)
+	// that carries []MACGrant for Builder (the Kubernetes integration source
+	// runtime, D384). Empty means Builder passes no grants. Build ignores it.
+	MACGrantsInput string
+	// DevicesInput names the zonecache external input that carries the DeviceSet
+	// (by value) for Builder on Kubernetes; a change of it rebuilds the Index.
+	// Empty means Builder passes no devices. Build ignores it.
+	DevicesInput string
 	// ExceptionScope says which deny rules a @@ exception cancels; the
 	// default blocking.ScopeList matches list semantics D73.
 	ExceptionScope blocking.ExceptionScope
@@ -103,13 +115,33 @@ func EffectiveServices(spec *v1alpha1.PolicySpec, cat ServiceCatalogue) (ids, un
 	return ids, unknown
 }
 
+// MaxMACGrants bounds private captured source contributions independently of
+// public matchers. Exceeding it closes these contributions, never truncates them.
+const MaxMACGrants = 100000
+
+// MACGrant is a private, source-bound contribution to an existing public group.
+// It is compiled from one complete image, never persisted as a public matcher.
+// The original exclusive expiry is evaluated at the request's captured time.
+type MACGrant struct {
+	Group, GroupUID, MAC, Source string
+	ExpiresAt                    time.Time
+}
+type sourceMACGrant struct {
+	source     string
+	expires    time.Time
+	membership *Membership
+}
+
 // Input is the object set an Index is built from.
 type Input struct {
 	ClientGroups []*v1alpha1.ClientGroup
+	MACGrants    []MACGrant
 	Policies     []*v1alpha1.Policy
 	BlockLists   []*v1alpha1.BlockList
 	// Lists are the compiled lists; nil means none compiled yet.
 	Lists *blocking.Snapshot
+	// Devices are the managed devices; the zero value has none.
+	Devices DeviceSet
 	// Generation numbers the Index (diagnostics only).
 	Generation uint64
 }
@@ -120,6 +152,9 @@ type Tier uint8
 // Tiers in precedence order.
 const (
 	TierNone Tier = iota
+	// TierDevice is the one group of a verified managed device
+	// (dev-docs/device-agent.md 6.2). No other tier is consulted for it.
+	TierDevice
 	TierIP
 	TierMAC
 	TierCIDR
@@ -132,6 +167,8 @@ const (
 
 func (t Tier) String() string {
 	switch t {
+	case TierDevice:
+		return "device"
 	case TierIP:
 		return "ip"
 	case TierMAC:
@@ -159,9 +196,17 @@ type Membership struct {
 	// when no group (not even the default group) exists.
 	GroupIDs []string
 	// Tier is the identification tier that matched.
-	Tier Tier
-	set  *policySet
+	Tier            Tier
+	set             *policySet
+	rateLimitExempt bool
 }
+
+// RateLimitExempt reports the compiled exemption of the winning membership.
+// It is independent of policy priority/schedules and grants no authority.
+func (m *Membership) RateLimitExempt() bool { return m != nil && m.rateLimitExempt }
+
+// LoadFailedHint is the hint of ReasonLoadFailed on a BlockList.
+const LoadFailedHint = "The node uses the previous version of the list, or else the sources that did load. Correct the list, or make it smaller if it does not fit."
 
 // Diagnosis reasons.
 const (
@@ -178,6 +223,10 @@ const (
 	ReasonMissingReference = "MissingReference"
 	// ReasonNotLoaded: a referenced list exists but is not compiled yet.
 	ReasonNotLoaded = "NotLoaded"
+	// ReasonLoadFailed: a referenced list failed to compile or to download
+	// and no older copy exists; the policy applies without it until the
+	// list changes or a download succeeds.
+	ReasonLoadFailed = "LoadFailed"
 	// ReasonModeMismatch: a block list under allowListRefs or the reverse;
 	// the list is applied by its own mode.
 	ReasonModeMismatch = "ModeMismatch"
@@ -193,14 +242,20 @@ const (
 	// ReasonUnknownCategory: blockedCategories names a category the
 	// catalogue does not have; the ID is skipped.
 	ReasonUnknownCategory = "UnknownCategory"
+	// ReasonDuplicateCredential: two managed devices claim one credential
+	// ID; the device enrolled first keeps it.
+	ReasonDuplicateCredential = "DuplicateCredential"
+	// ReasonInvalidDevice: a stored managed device breaks a rule of its
+	// kind; it is ignored, so its credentials are unknown.
+	ReasonInvalidDevice = "InvalidDevice"
 )
 
 // Diagnosis is a configuration problem found while building the Index.
 // Nothing is fatal: the offending entry is ignored or applied in the safe
 // direction, and the rest of the configuration keeps working.
 type Diagnosis struct {
-	Kind    string // ClientGroup, Policy
-	Object  string // namespace/name
+	Kind    string // ClientGroup, Policy, Device
+	Object  string // namespace/name; the ID of a Device
 	Reason  string
 	Message string
 }
@@ -212,19 +267,22 @@ func (d Diagnosis) String() string {
 // Index is the immutable identification and policy index of one snapshot.
 // It is safe for concurrent use.
 type Index struct {
-	generation uint64
-	groupIDs   []string // sorted; index = group number
-	groupSets  []*policySet
+	generation  uint64
+	groupIDs    []string // sorted; index = group number
+	groupSets   []*policySet
+	groupExempt []bool
 
-	ip       map[netip.Addr]*Membership
-	mac      map[string]*Membership
-	v4, v6   cidrTable
-	hostname map[string][]int
-	globs    []globMatcher
-	clientID map[string]*Membership
-	catch4   *Membership
-	catch6   *Membership
-	def      *Membership
+	ip        map[netip.Addr]*Membership
+	mac       map[string]*Membership
+	macGrants map[string][]sourceMACGrant
+	v4, v6    cidrTable
+	hostname  map[string][]int
+	globs     []globMatcher
+	clientID  map[string]*Membership
+	catch4    *Membership
+	catch6    *Membership
+	def       *Membership
+	devices   *deviceIndex
 
 	hostnames HostnameResolver
 	hostOne   []*Membership // per group: hostname-tier membership of that group alone
@@ -234,13 +292,15 @@ type Index struct {
 	sets      map[string]*policySet // group-set key -> set
 	pols      []*compiledPolicy     // sorted by id
 	byGroup   [][]*compiledPolicy   // candidate policies per group
-	merge     func([]*compiledPolicy, bool) *Decision
+	merge     func([]*compiledPolicy, bool, []string) *Decision
 
-	fallback  *policySet
-	none      *Decision
-	lists     map[string]*ListInfo
-	notLoaded []string
-	diags     []Diagnosis
+	fallbackPolicy *compiledPolicy
+	fallback       *policySet
+	none           *Decision
+	lists          map[string]*ListInfo
+	notLoaded      []string
+	failed         []string
+	diags          []Diagnosis
 }
 
 type cidrTable struct {
@@ -350,6 +410,7 @@ func Build(in Input, opts Options) *Index {
 		generation: in.Generation,
 		ip:         map[netip.Addr]*Membership{},
 		mac:        map[string]*Membership{},
+		macGrants:  map[string][]sourceMACGrant{},
 		v4:         cidrTable{m: map[netip.Prefix]*Membership{}},
 		v6:         cidrTable{m: map[netip.Prefix]*Membership{}},
 		hostname:   map[string][]int{},
@@ -385,6 +446,7 @@ func Build(in Input, opts Options) *Index {
 	for i, g := range groups {
 		id := objectID(g.Namespace, g.Name)
 		ix.groupIDs = append(ix.groupIDs, id)
+		ix.groupExempt = append(ix.groupExempt, g.Spec.RateLimitExempt)
 		b.groupNum[id] = i
 	}
 
@@ -394,13 +456,29 @@ func Build(in Input, opts Options) *Index {
 		b.compileGroup(i, g)
 	}
 	b.intern()
-	if len(b.needHosts) > 0 && opts.Hostnames == nil {
+	b.compileDevices(in.Devices, groups)
+	if len(in.MACGrants) > MaxMACGrants {
+		b.diag("ClientGroup", "", ReasonInvalidMatcher, "private inventory MAC grant capacity exceeded")
+	} else {
+		for _, grant := range in.MACGrants {
+			n, present := b.groupNum[grant.Group]
+			mac, valid := normalizeMAC(grant.MAC)
+			if !opts.Inventory || !present || !valid || grant.Source == "" || len(grant.Source) > 256 || grant.ExpiresAt.IsZero() || string(groups[n].UID) != grant.GroupUID || grant.GroupUID == "" {
+				b.diag("ClientGroup", grant.Group, ReasonInvalidMatcher, "private inventory MAC grant is invalid or unavailable")
+				continue
+			}
+			ix.macGrants[mac] = append(ix.macGrants[mac], sourceMACGrant{source: grant.Source, expires: grant.ExpiresAt, membership: b.membership([]int{n}, TierMAC)})
+		}
+	}
+	if len(b.needHosts) > 0 && opts.Hostnames == nil && !opts.Inventory {
 		for _, id := range b.needHosts {
 			b.diag("ClientGroup", id, ReasonUnsupported, "hostname and nameGlob matchers need a hostname source; none is configured, so they never match")
 		}
 	}
-	for _, id := range b.needMAC {
-		b.diag("ClientGroup", id, ReasonUnsupported, "mac matchers need an inventory integration (v0.2); they match only when the transport supplies MAC addresses")
+	if !opts.Inventory {
+		for _, id := range b.needMAC {
+			b.diag("ClientGroup", id, ReasonUnsupported, "mac matchers need an inventory source; none is configured")
+		}
 	}
 	slices.SortStableFunc(ix.diags, func(a, b Diagnosis) int {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Object, b.Object), cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.Message, b.Message))
@@ -408,6 +486,8 @@ func Build(in Input, opts Options) *Index {
 	ix.diags = slices.Compact(ix.diags)
 	slices.Sort(ix.notLoaded)
 	ix.notLoaded = slices.Compact(ix.notLoaded)
+	slices.Sort(ix.failed)
+	ix.failed = slices.Compact(ix.failed)
 	return ix
 }
 
@@ -427,7 +507,10 @@ func (b *builder) compileLists(bls []*v1alpha1.BlockList, lists *blocking.Snapsh
 		}
 		// Inline: every enabled source is inline or structured entries
 		// (disabled ones contribute nothing to the compiled list).
-		info := &ListInfo{Name: name, Object: id, Mode: mode, Response: bl.Spec.Response}
+		info := &ListInfo{Name: name, Object: id, Mode: mode, Response: bl.Spec.Response, object: bl}
+		for _, group := range bl.EffectiveClientGroupRefs() {
+			info.groups = append(info.groups, objectID(bl.Namespace, group))
+		}
 		for i := range bl.Spec.Sources {
 			s := &bl.Spec.Sources[i]
 			if !s.IsEnabled() {
@@ -470,10 +553,19 @@ func (b *builder) resolveList(lists *blocking.Snapshot, polID, ns, ref, field st
 		return "", false
 	}
 	if name == "" {
-		if known {
+		msg, failed := lists.Failed(id)
+		if !failed {
+			msg, failed = lists.Failed(ref)
+		}
+		switch {
+		case known && failed:
+			// Not loading: it holds no readiness (#332).
+			b.ix.failed = append(b.ix.failed, id)
+			b.diag("Policy", polID, ReasonLoadFailed, "%s %q failed to load and is not applied: %s", field, ref, msg)
+		case known:
 			b.ix.notLoaded = append(b.ix.notLoaded, id)
 			b.diag("Policy", polID, ReasonNotLoaded, "%s %q is not compiled yet", field, ref)
-		} else {
+		default:
 			b.diag("Policy", polID, ReasonMissingReference, "%s %q: no such BlockList in namespace %q", field, ref, ns)
 		}
 		return "", false
@@ -493,6 +585,12 @@ func (b *builder) resolveService(lists *blocking.Snapshot, polID, svc string) (s
 		return name, true
 	}
 	if b.opts.Services != nil && b.opts.Services.HasService(svc) {
+		if msg, failed := lists.Failed(name); failed {
+			// Not loading: it holds no readiness (#332).
+			b.ix.failed = append(b.ix.failed, name)
+			b.diag("Policy", polID, ReasonLoadFailed, "blockedServices %q failed to load and is not applied: %s", svc, msg)
+			return "", false
+		}
 		b.ix.notLoaded = append(b.ix.notLoaded, name)
 		b.diag("Policy", polID, ReasonNotLoaded, "blockedServices %q is not compiled yet", svc)
 		return "", false
@@ -508,6 +606,19 @@ func (b *builder) compilePolicies(pols []*v1alpha1.Policy, lists *blocking.Snaps
 	for _, p := range pols {
 		id := objectID(p.Namespace, p.Name)
 		cp := &compiledPolicy{id: id, spec: &p.Spec, priority: p.Spec.Priority}
+		var specs []responsepolicy.RewriteSpec
+		for _, r := range p.Spec.Rewrites {
+			specs = append(specs, responsepolicy.RewriteSpec{Name: r.Name, Type: r.Type, CNAME: r.CNAME, Targets: r.Targets})
+		}
+		var responseErr error
+		cp.rewrites, responseErr = responsepolicy.CompileRewrites(specs)
+		if responseErr == nil && p.Spec.Response != nil {
+			cp.response, responseErr = responsepolicy.CompileOverrides(p.Spec.Response.DNS64Prefix, p.Spec.Response.FilterAAAA)
+		}
+		if responseErr != nil {
+			cp.responseInvalid = true
+			b.diag("Policy", id, "InvalidResponsePolicy", "%s", responseErr)
+		}
 		if p.Spec.Schedule != nil {
 			s, err := compileSchedule(p.Spec.Schedule)
 			if err != nil {
@@ -524,6 +635,11 @@ func (b *builder) compilePolicies(pols []*v1alpha1.Policy, lists *blocking.Snaps
 		for _, ref := range p.Spec.BlockListRefs {
 			if n, ok := b.resolveList(lists, id, p.Namespace, ref, "blockListRefs", v1alpha1.ListMode(blocking.ModeBlock)); ok {
 				cp.block = append(cp.block, n)
+			} else if list := b.byObject[objectID(p.Namespace, ref)]; list != nil && !b.disabled["BlockList/"+list.Object] && hasEnabledRPZSource(list.object) && !slices.Contains(cp.pending, list.Object) {
+				// resolveList still counts every known, enabled, uncompiled list
+				// in NotLoaded or Failed; only RPZ is required coverage at query
+				// time, so a failed mixed list stays closed (#332).
+				cp.pending = append(cp.pending, list.Object)
 			}
 		}
 		svcs, unknownCats := EffectiveServices(&p.Spec, b.opts.Services)
@@ -558,17 +674,26 @@ func (b *builder) compilePolicies(pols []*v1alpha1.Policy, lists *blocking.Snaps
 		sortPolicies(ix.byGroup[g])
 	}
 	scope, infos := b.opts.ExceptionScope, ix.lists
-	ix.merge = func(active []*compiledPolicy, fb bool) *Decision {
-		return mergePolicies(active, fb, lists, scope, infos)
+	ix.merge = func(active []*compiledPolicy, fb bool, groups []string) *Decision {
+		return mergePolicies(active, fb, lists, scope, infos, groups)
+	}
+	ix.fallbackPolicy = fallback
+	if fallback != nil {
+		ix.fallback = newPolicySet([]*compiledPolicy{fallback}, true, func(active []*compiledPolicy, fb bool) *Decision {
+			return ix.merge(active, fb, nil)
+		})
 	}
 	ix.none = &Decision{lists: ix.lists}
 	ix.groupSets = make([]*policySet, len(ix.groupIDs))
 	for g := range ix.groupIDs {
 		ix.groupSets[g] = ix.policySetFor([]int{g})
 	}
-	if fallback != nil {
-		ix.fallback = newPolicySet([]*compiledPolicy{fallback}, true, ix.merge)
-	}
+}
+
+func hasEnabledRPZSource(list *v1alpha1.BlockList) bool {
+	return slices.ContainsFunc(list.Spec.Sources, func(source v1alpha1.ListSource) bool {
+		return source.IsEnabled() && blocking.IsRPZSource(source)
+	})
 }
 
 func sortPolicies(ps []*compiledPolicy) {
@@ -578,11 +703,15 @@ func sortPolicies(ps []*compiledPolicy) {
 }
 
 // mergePolicies merges active (sorted by priority) into one Decision.
-func mergePolicies(active []*compiledPolicy, fallback bool, lists *blocking.Snapshot, scope blocking.ExceptionScope, infos map[string]*ListInfo) *Decision {
+func mergePolicies(active []*compiledPolicy, fallback bool, lists *blocking.Snapshot, scope blocking.ExceptionScope, infos map[string]*ListInfo, groups []string) *Decision {
 	top := active[0]
 	d := &Decision{Policy: top.id, Fallback: fallback, AllowOnly: top.spec.AllowOnly, lists: infos}
-	var allow, block []string
+	var allow, block, pending []string
+	var responseOverrides []*responsepolicy.Overrides
 	for _, p := range active {
+		d.Rewrites = append(d.Rewrites, p.rewrites...)
+		d.ResponseInvalid = d.ResponseInvalid || p.responseInvalid
+		responseOverrides = append(responseOverrides, p.response)
 		d.Policies = append(d.Policies, p.id)
 		s := p.spec
 		if d.BlockMode == "" {
@@ -605,12 +734,30 @@ func mergePolicies(active []*compiledPolicy, fallback bool, lists *blocking.Snap
 		}
 		allow = append(allow, p.allow...)
 		block = append(block, p.block...)
+		for _, obj := range p.pending {
+			if !slices.Contains(pending, obj) {
+				pending = append(pending, obj)
+			}
+		}
 	}
-	refs := slices.Concat(allow, block)
+	outOfScope := func(name string) bool {
+		info := infos[name]
+		if info == nil || len(info.groups) == 0 {
+			return false
+		}
+		return !slices.ContainsFunc(info.groups, func(group string) bool { return slices.Contains(groups, group) })
+	}
+	refs := slices.DeleteFunc(slices.Concat(allow, block), outOfScope)
+	if pending = slices.DeleteFunc(pending, outOfScope); len(pending) > 0 {
+		d.pending = pending
+	}
+	d.Response = responsepolicy.MergeOverrides(responseOverrides)
 	// Select keeps the first occurrence of each name and gives every list
 	// the role of its own mode; all names are known, so it cannot fail.
 	d.Selection, _ = lists.Select(refs, blocking.SelectOptions{AllowOnly: d.AllowOnly, ExceptionScope: scope})
-	d.filters = d.AllowOnly || len(refs) > 0 || d.SafeSearchOn()
+	// A pending list keeps the decision filtering so the blocking stage asks
+	// the RPZ selector, which requires the list's feeds before it compiles.
+	d.filters = d.AllowOnly || len(refs) > 0 || len(d.pending) > 0 || d.SafeSearchOn()
 	return d
 }
 
@@ -631,7 +778,17 @@ func (ix *Index) policySetFor(groups []int) *policySet {
 		}
 	}
 	sortPolicies(pols)
-	ps := newPolicySet(pols, false, ix.merge)
+	// Bind both active and fallback selections to private copied identities,
+	// never the exported diagnostic Membership.GroupIDs or request fields.
+	ids := make([]string, len(groups))
+	for i, g := range groups {
+		ids[i] = ix.groupIDs[g]
+	}
+	merge := func(active []*compiledPolicy, fb bool) *Decision { return ix.merge(active, fb, ids) }
+	ps := newPolicySet(pols, false, merge)
+	if ix.fallbackPolicy != nil {
+		ps.defaultSet = newPolicySet([]*compiledPolicy{ix.fallbackPolicy}, true, merge)
+	}
 	ix.sets[key] = ps
 	return ps
 }
@@ -758,6 +915,7 @@ func (b *builder) membership(groups []int, tier Tier) *Membership {
 	m := &Membership{Tier: tier, set: b.ix.policySetFor(groups)}
 	for _, g := range groups {
 		m.GroupIDs = append(m.GroupIDs, b.ix.groupIDs[g])
+		m.rateLimitExempt = m.rateLimitExempt || b.ix.groupExempt[g]
 	}
 	b.members[key] = m
 	return m
@@ -855,6 +1013,11 @@ func sortedBits(set map[int]bool) []int {
 	return out
 }
 
+// MatchesMACs reports whether a ClientGroup mac matcher exists, so that a
+// MAC with no inventory source (a DHCP lease MAC) can select a group.
+// Source-bound private grants never match such a MAC.
+func (ix *Index) MatchesMACs() bool { return ix != nil && len(ix.mac) > 0 }
+
 // Generation returns Input.Generation.
 func (ix *Index) Generation() uint64 { return ix.generation }
 
@@ -868,10 +1031,21 @@ func (ix *Index) Diagnoses() []Diagnosis { return slices.Clone(ix.diags) }
 // not compiled yet; empty once every referenced list is loaded.
 func (ix *Index) NotLoaded() []string { return slices.Clone(ix.notLoaded) }
 
+// Failed returns the referenced BlockLists ("namespace/name") that failed to
+// load and have no older copy (ReasonLoadFailed). They are not in NotLoaded.
+func (ix *Index) Failed() []string { return slices.Clone(ix.failed) }
+
 // Identify finds the client's groups. It never returns nil and does not
 // allocate except for a hostname-tier match that joins several groups for
 // the first time.
-func (ix *Index) Identify(c pipeline.Client) *Membership {
+func (ix *Index) Identify(c pipeline.Client) *Membership { return ix.IdentifyAt(c, time.Now()) }
+
+// IdentifyAt evaluates private inventory grants against the ORIGINAL request
+// time and captured inventory source. No live holder or clock is consulted.
+func (ix *Index) IdentifyAt(c pipeline.Client, at time.Time) *Membership {
+	if c.Device != nil {
+		return ix.deviceMembership(c.Device)
+	}
 	a := c.Addr.Addr()
 	valid := a.IsValid()
 	if valid {
@@ -880,16 +1054,9 @@ func (ix *Index) Identify(c pipeline.Client) *Membership {
 			return m
 		}
 	}
-	if len(ix.mac) > 0 {
-		for _, raw := range c.MACs {
-			if m, ok := ix.mac[raw]; ok {
-				return m
-			}
-			if n, ok := normalizeMAC(raw); ok {
-				if m, ok := ix.mac[n]; ok {
-					return m
-				}
-			}
+	if len(ix.mac) > 0 || len(ix.macGrants) > 0 {
+		if m := ix.byMACs(c, at); m != nil {
+			return m
 		}
 	}
 	if valid {
@@ -900,8 +1067,12 @@ func (ix *Index) Identify(c pipeline.Client) *Membership {
 		if m := t.lookup(a); m != nil {
 			return m
 		}
-		if ix.hostnames != nil && (len(ix.hostname) > 0 || len(ix.globs) > 0) {
-			if m := ix.byHostname(ix.hostnames.Hostnames(a)); m != nil {
+		if len(ix.hostname) > 0 || len(ix.globs) > 0 {
+			names := c.Names
+			if !c.IdentityCaptured && ix.hostnames != nil {
+				names = ix.hostnames.Hostnames(a)
+			}
+			if m := ix.byHostname(names); m != nil {
 				return m
 			}
 		}
@@ -920,6 +1091,50 @@ func (ix *Index) Identify(c pipeline.Client) *Membership {
 		}
 	}
 	return ix.def
+}
+
+func (ix *Index) byMACs(c pipeline.Client, at time.Time) *Membership {
+	var first *Membership
+	var groups []int
+	add := func(m *Membership) {
+		if m == nil || m == first {
+			return
+		}
+		if first == nil {
+			first = m
+			return
+		}
+		if groups == nil {
+			for _, id := range first.GroupIDs {
+				if n, ok := slices.BinarySearch(ix.groupIDs, id); ok {
+					groups = append(groups, n)
+				}
+			}
+		}
+		for _, id := range m.GroupIDs {
+			if n, ok := slices.BinarySearch(ix.groupIDs, id); ok && !slices.Contains(groups, n) {
+				groups = append(groups, n)
+			}
+		}
+	}
+	for _, raw := range c.MACs {
+		mac, valid := normalizeMAC(raw)
+		if !valid {
+			continue
+		}
+		add(ix.mac[mac])
+		if c.IdentityCaptured && c.InventorySource != "" && !at.IsZero() {
+			for _, grant := range ix.macGrants[mac] {
+				if grant.source == c.InventorySource && at.Before(grant.expires) {
+					add(grant.membership)
+				}
+			}
+		}
+	}
+	if groups == nil {
+		return first
+	}
+	return ix.joinMembership(groups, TierMAC)
 }
 
 // byHostname runs the hostname tier, then the nameGlob tier.
@@ -957,6 +1172,10 @@ func (ix *Index) byHostname(names []string) *Membership {
 		}
 		return ix.globOne[groups[0]]
 	}
+	return ix.joinMembership(groups, tier)
+}
+
+func (ix *Index) joinMembership(groups []int, tier Tier) *Membership {
 	slices.Sort(groups)
 	key := fmt.Sprintf("%d:%s", tier, groupKey(groups))
 	if m, ok := ix.dynamic.Load(key); ok {
@@ -965,6 +1184,7 @@ func (ix *Index) byHostname(names []string) *Membership {
 	m := &Membership{Tier: tier, set: ix.policySetFor(groups)}
 	for _, g := range groups {
 		m.GroupIDs = append(m.GroupIDs, ix.groupIDs[g])
+		m.rateLimitExempt = m.rateLimitExempt || ix.groupExempt[g]
 	}
 	actual, _ := ix.dynamic.LoadOrStore(key, m)
 	return actual.(*Membership)
@@ -977,6 +1197,12 @@ func (ix *Index) Select(m *Membership, now time.Time) *Decision {
 	if m != nil {
 		if d := m.set.decide(now); d != nil {
 			return d
+		}
+		if m.set != nil {
+			if d := m.set.defaultSet.decide(now); d != nil {
+				return d
+			}
+			return ix.none
 		}
 	}
 	if d := ix.fallback.decide(now); d != nil {

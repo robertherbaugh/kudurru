@@ -35,7 +35,7 @@ The scope can show **Changes pending** or **Saved, not running**.
 5. Import the final leases in **DHCP** > **Leases**, if needed.
 6. Allow client DHCP traffic to reach kudurru.
 
-Use a nonoverlapping pool or wait for old leases to expire if you cannot import them.
+Use a pool without the old addresses, or wait for old leases to expire if you cannot import them.
 The [import guide](../../deploy/dhcp-leases.md#lease-import-and-export)
 lists supported formats. Do not start two independent allocators on the same pool.
 
@@ -68,7 +68,7 @@ your node. If registration is on, query the client's full local name too.
 Restart kudurru and renew the test client's lease again. Confirm that its
 address and DNS still work. Test a second client before you move the rest.
 
-If startup fails, use [DHCP diagnosis](../../deploy/dhcp-management.md#repair-a-setup-that-could-not-start).
+If DHCP does not start, see [DHCP does not start](../../deploy/dhcp.md#repair-a-setup-that-could-not-start).
 If no lease appears, check UDP ports 67 and 68, the interface and any relay settings.
 
 For rollback, stop kudurru DHCP before you restore the old service.

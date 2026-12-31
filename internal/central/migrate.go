@@ -19,8 +19,8 @@ import (
 // SchemaVersion. Additive migrations keep CompatVersion; a migration
 // that older binaries cannot work with raises it to its own version.
 const (
-	SchemaVersion = 3
-	CompatVersion = 1
+	SchemaVersion = 7
+	CompatVersion = 6
 )
 
 //go:embed migrations/*.sql
@@ -35,6 +35,18 @@ type MigrateResult struct {
 	SchemaVersion, CompatVersion int
 	// Applied lists the migrations this call ran.
 	Applied []int
+	// Placeholders counts, per dictionary table, the entries this call added
+	// for ids that 0.1.0 stored without an entry (repairDictionaries).
+	Placeholders map[string]int
+}
+
+// PlaceholderCount is the total of Placeholders.
+func (r MigrateResult) PlaceholderCount() int {
+	n := 0
+	for _, c := range r.Placeholders {
+		n += c
+	}
+	return n
 }
 
 type migration struct {
@@ -76,7 +88,38 @@ type Querier interface {
 // binary's SchemaVersion (rolling upgrades mix versions); otherwise
 // Migrate returns ErrIncompatible and leaves it alone. It never refuses
 // to let the node start: the caller keeps serving without the database.
+//
+// Only ctx bounds the work: the transaction lifts the statement_timeout of
+// the connection, because one statement can read every retained row.
 func Migrate(ctx context.Context, q Querier) (MigrateResult, error) {
+	return MigrateReport(ctx, q, nil)
+}
+
+// MigrateDSN migrates the database that dsn names on one connection of its
+// own, for `kudurru database migrate`.
+func MigrateDSN(ctx context.Context, dsn string, report func(step string)) (MigrateResult, error) {
+	cfg, err := ParseDSN(dsn)
+	if err != nil {
+		return MigrateResult{}, err
+	}
+	cfg.ConnConfig.ConnectTimeout = connectTimeout
+	conn, err := pgx.ConnectConfig(ctx, cfg.ConnConfig)
+	if err != nil {
+		return MigrateResult{}, fmt.Errorf("connect: %w", err)
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	if _, err := checkServer(ctx, conn); err != nil {
+		return MigrateResult{}, err
+	}
+	return MigrateReport(ctx, conn, report)
+}
+
+// MigrateReport is Migrate; report (optional) hears of each step before it
+// starts, and nothing when the schema is current.
+func MigrateReport(ctx context.Context, q Querier, report func(step string)) (MigrateResult, error) {
+	if report == nil {
+		report = func(string) {}
+	}
 	var res MigrateResult
 	ms, err := migrations()
 	if err != nil {
@@ -87,8 +130,18 @@ func Migrate(ctx context.Context, q Querier) (MigrateResult, error) {
 		return res, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(migrationLock)); err != nil {
+	if err := NoStatementTimeout(ctx, tx); err != nil {
+		return res, fmt.Errorf("central: lift statement_timeout: %w", err)
+	}
+	var locked bool
+	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", int64(migrationLock)).Scan(&locked); err != nil {
 		return res, fmt.Errorf("central: migration lock: %w", err)
+	}
+	if !locked {
+		report("wait for another node that checks or migrates the schema")
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(migrationLock)); err != nil {
+			return res, fmt.Errorf("central: migration lock: %w", err)
+		}
 	}
 	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS kudurru_meta (key text PRIMARY KEY, value text NOT NULL)`); err != nil {
 		return res, fmt.Errorf("central: create kudurru_meta: %w", err)
@@ -121,7 +174,14 @@ func Migrate(ctx context.Context, q Querier) (MigrateResult, error) {
 		if m.version <= res.SchemaVersion || m.version > SchemaVersion {
 			continue
 		}
-		if _, err := tx.Exec(ctx, m.sql); err != nil {
+		report(m.name)
+		if m.version == dictionaryRepairVersion {
+			res.Placeholders, err = repairDictionaries(ctx, tx)
+		}
+		if err == nil {
+			_, err = tx.Exec(ctx, m.sql)
+		}
+		if err != nil {
 			var pe *pgconn.PgError
 			if errors.As(err, &pe) {
 				return res, fmt.Errorf("central: migration %s: %s (%s)", m.name, pe.Message, pe.Code)

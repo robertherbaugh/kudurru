@@ -1,148 +1,63 @@
 # How kudurru works
 
-A visual tour of kudurru v0.1.0: where a DNS query goes, how
-a client's policy is chosen, how configuration travels from a YAML file or
-the dashboard to every node, and how the deployment shapes fit together.
-Every page leads with a picture and then explains it.
+These pages explain what kudurru does with a query, a change and a failure, and why.
+To do a task, use the [guides](../guide/README.md). For the terms, read [how kudurru decides](../guide/concepts.md).
 
-The optional [DHCPv4 server](dhcp.md) is included in v0.1.0 on Linux with
-either store: node-local SQLite with standalone or three-node quorum operation,
-or `DHCPScope`/`DHCPLease` objects and one elected replica on the Kubernetes
-store. Both have dashboard setup.
+![kudurru at a glance: clients on the left, the optional edge, one node with its pipeline and leader tasks, the store below and the internet on the right](diagrams/overview.excalidraw.svg)
 
-This tour is for contributors and for operators who want to know what
-happens inside. For running kudurru, read the [guide](../guide/README.md)
-and the [deployment docs](../deploy/README.md).
-For *why* it is built this way, read the [design record](../../dev-docs/design-record.md)
-and its decision log (D1 onwards); where the code and the design record
-disagree, these pages follow the code and say so.
+## Five ideas behind the design
 
-![kudurru at a glance: clients, the optional edge, one kudurru node with its pipeline, snapshot, listeners and leader-only work, the store below and the internet on the right](diagrams/overview.excalidraw.svg)
+1. **One program, and all nodes are equal.** Each node answers DNS and serves the API and the dashboard.
+   Some tasks, for example the download of block lists, run on one node only: the leader.
+2. **The store holds the configuration.** On Kubernetes, the store is the Kubernetes API.
+   On other systems, it is the file `state.db` of the node.
+3. **A query never waits for the store.** Each node keeps a complete copy of the configuration in memory.
+   It continues to answer from this copy when the store is away.
+4. **The order of the steps is fixed.** You cannot change it.
+   Thus the query log can always name the step that made an answer.
+5. **Runtime data stays on the node.** Each node has its own query log and its own cache.
+   A central database is optional.
 
-## The tour
+## Where to read more
 
-| Page | What it shows |
+| Question | Page |
 |---|---|
-| [A query's journey](query-path.md) | the seven pipeline stages, every way a query can leave them, and the status each outcome gets |
-| [Clients, policies and blocking](policies-and-blocking.md) | how a client is identified, how its policies are merged, how one name is judged, the block page and unblock requests |
-| [Block lists](block-lists.md) | how a list is fetched once by the leader, shared with every node, compiled and swapped in |
-| [Upstreams and the cache](upstreams-and-cache.md) | which upstream group answers, strategies, server health, the cache and serve-stale |
-| [Zones and transfers](zones.md) | authoritative answers, serials, NOTIFY and AXFR/IXFR |
-| [DHCPv4 and leases](dhcp.md) | the optional v0.1.0 server, dashboard setup, staged restart apply, live management and persistent leases |
-| [Configuration and the store](configuration-and-store.md) | the object model, the two store drivers, the write path, the snapshot, leader election and settings |
-| [Deployment shapes](deployment.md) | one container, Kubernetes, compose HA with dnsdist and keepalived, and what happens when something fails |
-| [Access: sign-in, tokens and RBAC](access.md) | principals, the authentication chain, OIDC sign-in, authorization, the node-to-node plane |
-| [Licensing and license keys](licensing.md) | how a key is verified offline, what each state changes, and the one promise: DNS never depends on a key |
-| [Observability](observability.md) | the query log pipeline, metrics, health probes and audit |
+| What happens to one query? | [A query's journey](query-path.md) |
+| How does kudurru find the rules for a client? | [Clients, policies and blocking](policies-and-blocking.md) |
+| How does a block list get to each node? | [Block lists](block-lists.md) |
+| Which server answers a forwarded query? | [Upstreams and the cache](upstreams-and-cache.md) |
+| How does kudurru answer for its own names? | [Zones and transfers](zones.md) |
+| How do devices get an address? | [DHCPv4 and leases](dhcp.md) |
+| How does a laptop keep its policy away from home? | [Managed devices](devices.md) |
+| How does a change become active? | [Configuration and the store](configuration-and-store.md) |
+| What happens when a part fails? | [Deployment shapes](deployment.md) |
+| Who can do what? | [Access](access.md) |
+| What does kudurru record? | [Observability](observability.md) |
+| How does kudurru work with Cloudflare, UniFi or a webhook? | [Integrations](integrations.md) |
+| What does a license key change? | [License keys](licensing.md) |
 
-## Five ideas that explain most of the design
-
-1. **One binary, every node the same.** Each replica runs the whole
-   pipeline, the API and the dashboard. A few loops (status, serials,
-   NOTIFY, list downloads) run on exactly one node, the leader.
-2. **The store is the only source of truth for configuration.** In
-   Kubernetes it is the apiserver (CRDs); in Docker it is `state.db`.
-   Everything else is derived from it or local to one node.
-3. **The query path never touches the store.** Each node watches the store
-   and builds an in-memory snapshot. Queries read the snapshot without a
-   lock, and the node keeps answering from it when the store is away.
-4. **The pipeline is fixed.** The stage order is code, not configuration,
-   so every answer can be explained by the stage that produced it.
-5. **Runtime data stays on the node.** The query log, the response cache and
-   list bodies are per node; only configuration is replicated.
-
-## One process, many loops
-
-`kudurru serve` starts one runner. Loops in the first group run on every
-node from the start; loops in the second group run only while the node
-holds the leader election, and stop (without stopping the process) when it
-loses it.
-
-```mermaid
-flowchart LR
-    subgraph every["every node"]
-        direction TB
-        dns["dns listeners<br/>udp tcp dot doh doq doh3"]
-        zc["zonecache<br/>(store watch → snapshot)"]
-        lr["list resolver<br/>(compile lists)"]
-        api["api + dashboard :8080"]
-        ops["health :8081, metrics :9153"]
-        internal["node-to-node :8082"]
-        more["settings reload, objects loader,<br/>query log writer, cache sweep and<br/>persist, block page, admin socket,<br/>external-dns webhook, audit shipper,<br/>query-log shipper, central database,<br/>optional DHCPv4 (v0.1.0)"]
-    end
-    subgraph leader["leader only"]
-        direction TB
-        ctrl["controller<br/>(status, serials)"]
-        notifier["notifier<br/>(NOTIFY out)"]
-        lf["list fetcher<br/>(downloads)"]
-        jan["unblock janitor"]
-        dl["allow/deny list sync"]
-        ap["audit retention<br/>(state.db, AuditLog batches)"]
-        cj["central database janitor<br/>(with database.dsn)"]
-    end
-    elect{{"leader election<br/>kube: Lease kudurru-controller<br/>sqlite: always this node"}} --> leader
-```
-
-Some loops start only when their feature is on (the block page, the
-external-dns webhook, the query log writer, the admin socket). There is no
-`roles:` setting: every node runs the full set.
-
-## Ports
-
-| Port | Listener | Who calls it |
-|---|---|---|
-| 53 udp/tcp (5353 behind an edge) | DNS | clients, or dnsdist with PROXYv2 |
-| 67 udp (opt-in) | DHCPv4 scopes | direct clients on UDP 68; trusted relays on their authorized source port |
-| Operator-selected TCP peer port (opt-in) | DHCPv4 quorum | mutually authenticated replication and forwarded management between three voters |
-| 853 tcp / 443 tcp / 853 udp / 443 udp | DoT, DoH, DoQ, DoH3 (off by default) | clients |
-| 8080 | REST API `/api/v1` and the dashboard | browsers, the CLI, automation |
-| 8081 | `/healthz/*`, `/lameduck` (no auth) | probes, `kudurru health`, `kudurru lameduck` |
-| 8082 | node-to-node API (always TLS + token) | other replicas, edge supervisors |
-| 9153 | `/metrics` | Prometheus |
-| 80 (443) | block page (when enabled) | browsers sent there by a block answer |
-| 127.0.0.1:8888 | external-dns webhook (when enabled) | external-dns |
-| unix `/run/kudurru/kudurru.sock` | admin socket | `kudurru admin` inside the container |
+The [list of ports](../deploy/ports-and-secrets.md) shows each listener and who uses it.
 
 ## Built and not built
 
-The design record plans more than v0.1 ships. These pages describe the
-code. The main gaps between the two:
+These pages describe only what the program does now. This table shows the limits that people ask about most.
 
-| Planned in the design record | State in the code |
-|---|---|
-| 13 pipeline stages (`local`, `rewrite`, `dnssec`, `postprocess`, …) | 7 stages; the other names are reserved in `pipeline.Order` |
-| a `dnssec` stage that validates every upstream answer | recursive upstream groups validate their own answers (D170); forwarded answers are not validated |
-| `follower` and `raft` store drivers | `kube` and `sqlite` only |
-| scatter-gather across nodes | the node list, the stats and the query log are gathered over `:8082` (or read from the central database with `database.dsn`); `/nodes/{other}/health` returns 501 |
-| cluster-wide temporary disable of blocking | per node, in memory |
-| client match by MAC, hostname, DoT/DoH client ID | match by IP and CIDR (the index supports the rest; no transport fills them in) |
-| `cluster.role: static` read-only twins | no such key; each twin is an independent sqlite node |
-| secondary zones, NOTIFY in, dynamic UPDATE | NOTIMP; kudurru only sends NOTIFY |
-| DHCP server support | DHCPv4 ships in v0.1.0 on Linux: SQLite standalone or three-node quorum failover, or the Kubernetes store with `DHCPScope`/`DHCPLease` objects and one elected replica behind a relay; dashboard setup, direct/relayed subnets, conflict checks, advanced network/boot options, live management, lease import/export and persistent A/PTR ownership; DHCPv6 is excluded |
-| Kubernetes Events from the controller | events are logged only |
+| Area | Built | Not built |
+|---|---|---|
+| Clusters without Kubernetes | Static twins, and one primary with followers | Automatic promotion of a follower, and a store with a quorum |
+| Zones | Primary, forward, secondary and stub zones, NOTIFY, dynamic updates. On Kubernetes also external zones | DNSSEC signatures for your own zones, and catalog zones |
+| Zone transfer to other servers | Full transfer | Incremental transfer. An IXFR request gets the full zone |
+| DHCP | DHCPv4 on Linux | DHCPv6 |
+| The agent for managed devices | Linux with systemd. Windows and macOS as a preview | An agent for phones |
+| Integrations on Kubernetes | Cloudflare publication, UniFi clients and groups | Webhooks, UniFi records and writes to UniFi |
+| Accounts on Kubernetes | Password sign-in, OIDC, API tokens, RoleBinding objects | Authenticator codes and account changes through the API |
 
-The open list lives in [follow-ups](../../dev-docs/followups.md).
+Some functions depend on the store. [What works where](../deploy/capabilities.md) compares each shape
+and explains each refusal.
 
-## Reading the diagrams
+## About the diagrams
 
-Two kinds of pictures appear on these pages:
+In the drawings, blue is a client or a person, clay is kudurru, and purple is dnsdist or keepalived.
+Yellow is a task of the leader. The gray boxes show stored data.
 
-- **Hand-drawn diagrams** (`diagrams/*.excalidraw.svg`) give the big
-  picture. Each SVG embeds its Excalidraw scene: open it at
-  [excalidraw.com](https://excalidraw.com) (menu → Open) or with the
-  Excalidraw extension for VS Code, edit it, and export it again as SVG with
-  "Embed scene" checked, under the same name.
-- **Mermaid diagrams** (in the markdown) show flows, sequences and states.
-  GitHub and the docs site render them; edit them as text.
-
-Colours in the hand-drawn diagrams:
-
-| Colour | Meaning |
-|---|---|
-| clay | kudurru code |
-| blue | clients, people and tools |
-| purple | dnsdist and keepalived (GPL, separate processes) |
-| stone | stored data |
-| yellow | leader-only work, warnings |
-| green / red | an answer / a block |
-| white | systems outside kudurru |
+The engineering notes for contributors are in [dev-docs/architecture](../../dev-docs/architecture/README.md).

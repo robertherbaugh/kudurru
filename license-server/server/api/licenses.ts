@@ -6,11 +6,11 @@
 // transaction; downloads are license.key attachments.
 
 import type { ResponseOf } from '../../shared/api';
-import { FEATURES, MAX_NODES, MAX_TERM_DAYS, PLANS, type Feature, type LicenseState, type Plan } from '../../shared/catalog';
+import { FEATURES, MAX_DEVICES, MAX_NODES, MAX_TERM_DAYS, PLANS, type Feature, type LicenseState, type Plan } from '../../shared/catalog';
 import { hasBody, q, readJson, v } from '../http/body';
 import { HttpError, json, keyFile } from '../http/errors';
 import type { PartialHandlerMap } from '../http/types';
-import { licenseeField } from '../licensing/claims';
+import { licenseeField, noDevicesField } from '../licensing/claims';
 import { lockOpenBusinessRequest, markBusinessRequestIssued } from '../services/businessRequests';
 import { lockOrderFormForLicense, markOrderFormLicensed } from '../services/orderForms';
 import {
@@ -33,6 +33,8 @@ const STATES: readonly LicenseState[] = ['active', 'expiring', 'grace', 'expired
 
 const featuresField = v.nullable(v.array(v.enum(FEATURE_KEYS), { min: 1, unique: true }));
 const nodesField = v.int({ min: 1, max: MAX_NODES });
+/** null: no device number. A number for a personal key passes here and is refused by the policy (licensing/claims.ts). */
+const devicesField = v.nullable(v.int({ min: 1, max: MAX_DEVICES }));
 
 const IssueShape = v.object({
   customerId: v.optional(v.id('customer')),
@@ -40,6 +42,7 @@ const IssueShape = v.object({
   licensee: licenseeField,
   plan: v.enum(PLAN_KEYS),
   nodes: nodesField,
+  devices: v.optional(devicesField),
   features: featuresField,
   expiresOn: v.expiresOn(),
   agreementRef: v.optional(v.string({ max: 200, trim: true })),
@@ -53,14 +56,17 @@ const ImportShape = v.object({
   // Line breaks and tabs from a mail or a file are fine: the verifier removes whitespace as the nodes do.
   token: v.string({ min: 1, max: 16 * 1024, multiline: true }),
   customerId: v.id('customer'),
+  // The device number of an imported key is the one in the token.
+  devices: noDevicesField,
 });
 
-const RenewShape = v.object({ expiresOn: v.expiresOn(), emailCustomer: v.optional(v.bool()) });
+const RenewShape = v.object({ expiresOn: v.expiresOn(), devices: noDevicesField, emailCustomer: v.optional(v.bool()) });
 
 const ChangeShape = v.object({
   licensee: v.optional(licenseeField),
   plan: v.optional(v.enum(PLAN_KEYS)),
   nodes: v.optional(nodesField),
+  devices: v.optional(devicesField),
   features: v.optional(featuresField),
   expiresOn: v.optional(v.expiresOn()),
   customerId: v.optional(v.id('customer')),

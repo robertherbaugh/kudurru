@@ -141,6 +141,18 @@ spec:
           protocol: UDP
         {{- end }}
         {{- end }}
+        {{- with .Values.dns.devices }}
+        {{- if .enabled }}
+        - name: devices
+          containerPort: {{ .port }}
+          protocol: TCP
+        {{- if .http3 }}
+        - name: devices-http3
+          containerPort: {{ .port }}
+          protocol: UDP
+        {{- end }}
+        {{- end }}
+        {{- end }}
         - name: api
           containerPort: 8080
           protocol: TCP
@@ -183,6 +195,9 @@ spec:
         httpGet:
           path: /healthz/ready
           port: ops
+        {{- with .Values.probes.readiness.initialDelaySeconds }}
+        initialDelaySeconds: {{ . }}
+        {{- end }}
         periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
         failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
       livenessProbe:
@@ -241,6 +256,12 @@ spec:
         {{- end }}
         - name: data
           mountPath: /var/lib/kudurru
+        {{- range $name := list "querylog" "local" }}
+        {{- if (index $.Values.persistence $name).separate }}
+        - name: {{ $name }}
+          mountPath: /var/lib/kudurru-{{ $name }}
+        {{- end }}
+        {{- end }}
         - name: run
           mountPath: /run/kudurru
         - name: tmp
@@ -309,12 +330,16 @@ spec:
     - name: dnsdist-config
       emptyDir: {}
     {{- end }}
-    {{- if ne $kind "StatefulSet" }}
+    {{- if not (include "kudurru.dataPersistence" .) }}
     - name: data
       emptyDir: {}
-    {{- else if and (include "kudurru.standalone" .) (not .Values.persistence.standalone.enabled) }}
-    - name: data
+    {{- end }}
+    {{- range $name := list "querylog" "local" }}
+    {{- $p := index $.Values.persistence $name }}
+    {{- if and $p.separate (not $p.enabled) }}
+    - name: {{ $name }}
       emptyDir: {}
+    {{- end }}
     {{- end }}
     - name: run
       emptyDir:
@@ -391,6 +416,10 @@ edge Deployment/DaemonSet and, with sidecar=true, inside the kudurru pod.
     {{- end }}
     {{- if $s.doh3.enabled }}
     - --doh3=0.0.0.0:{{ $s.doh3.port }}
+    {{- end }}
+    {{- $devices := include "kudurru.edge.devices" $root }}
+    {{- if ne $devices "off" }}
+    - --devices={{ $devices }}
     {{- end }}
     {{- if $e.authoritativeCache }}
     - --authoritative-cache

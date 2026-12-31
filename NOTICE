@@ -22,6 +22,14 @@ This product includes software developed by third parties under their own
 licenses, which are not changed by the license above.
 Attributions are added to this file as the dependencies land:
 
+- Inter (https://github.com/rsms/inter), Copyright 2016 The Inter Project
+  Authors, and JetBrains Mono (https://github.com/JetBrains/JetBrainsMono),
+  Copyright 2020 The JetBrains Mono Project Authors: SIL Open Font License
+  1.1. The dashboard self-hosts unmodified Latin variable WOFF2 subsets from
+  @fontsource-variable/inter and @fontsource-variable/jetbrains-mono 5.3.0.
+  Provenance and checksums: dashboard/fonts/PROVENANCE.md. Full licenses are
+  embedded in the dashboard's third-party-licenses.txt.
+
 - HashiCorp raft v1.7.3 (https://github.com/hashicorp/raft) and
   raft-boltdb/v2 v2.3.1 (https://github.com/hashicorp/raft-boltdb), MPL-2.0,
   Copyright (c) 2013/2015 HashiCorp, Inc.: DHCP quorum consensus and durable log.
@@ -33,6 +41,10 @@ Attributions are added to this file as the dependencies land:
   Copyright (c) 2018 Andrea Barberio: DHCPv4 packet encoding and decoding.
   kudurru's lease allocation and server behavior are implemented from the
   DHCP specifications; no code from copyleft DHCP servers is used.
+- cloudflare-go/v7 (https://github.com/cloudflare/cloudflare-go), Apache-2.0,
+  Copyright 2026 Cloudflare: the official v7.12.0 SDK used by the enterprise
+  Cloudflare DNS publication adapter. Its JSON helpers gjson, sjson, match
+  and pretty (https://github.com/tidwall) are MIT licensed.
 - blocky (https://github.com/0xERR0R/blocky), Apache-2.0: matcher and list
   pipeline designs (string caches, suffix sets, list fetch/refresh strategy).
   internal/blocking/matcher adapts the design of blocky v0.35.0
@@ -82,7 +94,8 @@ Attributions are added to this file as the dependencies land:
   the Transferer interface of plugin/transfer. No CoreDNS source file is
   copied verbatim.
 - quic-go (https://github.com/quic-go/quic-go), MIT: QUIC and HTTP/3
-  transport for the DoQ and DoH3 listeners.
+  transport for the DoQ and DoH3 listeners. Pinned source and local migration
+  fix in third_party/quic-go; upstream license retained.
 - external-dns (https://github.com/kubernetes-sigs/external-dns), Apache-2.0:
   Endpoint record shape and the webhook provider contract.
   ee/integration/externaldns re-implements the webhook server side
@@ -157,6 +170,37 @@ Attributions are added to this file as the dependencies land:
 - dex (https://github.com/dexidp/dex), Apache-2.0: the OIDC end-to-end test
   runs an unmodified dex release as a separate process; dex is not linked
   into or distributed with kudurru.
+
+Kudurru Agent (ee/agent, two programs of their own: kudurru-agent and
+kudurru-agent-tray). They link the modules below, and the first five are in no
+other program of kudurru. Every archive and package carries the full license
+texts, those of Go itself included, in THIRD_PARTY_LICENSES.txt
+(hack/agent-licenses.sh):
+
+- fyne.io/systray (https://github.com/fyne-io/systray), Apache-2.0, Copyright
+  2014 Brave New Software Project, Inc.: the status icon for Linux.
+- purego (https://github.com/ebitengine/purego), Apache-2.0, Copyright 2022 The
+  Ebitengine Authors: calls AppKit for the status icon and the window on macOS.
+  Some of its files come from Go (BSD-3-Clause, Copyright The Go Authors).
+- go-winio (https://github.com/microsoft/go-winio), MIT, Copyright (c) 2015
+  Microsoft: the named pipes between the service and the programs of a user on
+  Windows.
+- wf (https://github.com/tailscale/wf), BSD-3-Clause, Copyright (c) 2021 The
+  Inet.af AUTHORS: the Windows Filtering Platform, for the strict mode.
+- netipx (https://github.com/go4org/netipx), BSD-3-Clause, Copyright (c) 2020
+  The Inet.af AUTHORS: linked by wf.
+- dbus (https://github.com/godbus/dbus), BSD-2-Clause, Copyright (c) 2013,
+  Georg Reinke, Google: systemd-resolved, NetworkManager and the status icon on
+  Linux. The kudurru CLI links it through its keyring library.
+- miekg/dns (https://github.com/miekg/dns), BSD-3-Clause, Copyright (c) 2009,
+  The Go Authors, extensions copyright (c) 2011, Miek Gieben: DNS messages in
+  the stub. The server links it as well.
+- golang.org/x/sys and golang.org/x/net, BSD-3-Clause, Copyright 2009 The Go
+  Authors: system calls, and packet information through miekg/dns.
+
+The installer for Windows is built with wixl of msitools (GNU LGPL and GPL)
+and signed with jsign (Apache-2.0). Both run at build time only and are not part
+of it.
 
 Dashboard bundle (dashboard/, compiled into the binary when built with
 `make dashboard-build`; dashboard/dist/third-party-licenses.txt, generated at build

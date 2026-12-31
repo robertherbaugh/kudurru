@@ -96,6 +96,18 @@ func fakeKeepalived(args []string) int {
 			if i < len(args) {
 				path = args[i]
 			}
+		case "--dont-fork", "--log-console":
+		default:
+			if name, file, ok := strings.Cut(args[i], "="); ok && (name == "--pid" || name == "--vrrp_pid") {
+				if err := os.WriteFile(file, []byte("1\n"), 0o600); err != nil { //nolint:gosec // test-owned path
+					fmt.Fprintln(os.Stderr, "daemon is already running")
+					return 1
+				}
+				continue
+			}
+			// The real program, built with VRRP only, refuses --vrrp too.
+			fmt.Fprintln(os.Stderr, "Unexpected argument(s):", args[i])
+			return 1
 		}
 	}
 	fc, err := parseFakeConf(path)

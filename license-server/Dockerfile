@@ -23,13 +23,13 @@
 # `bun /app/server.js grant-superadmin --email ...` are the other commands
 # (the ENTRYPOINT takes them as arguments).
 #
-# Both stages are pinned by their multi-arch index digest; bump them
-# together, and with bun-version in the workflows (1.4.3). The build stage
+# Pin all images by their multi-arch index digest. Bump the Bun images
+# together with bun-version in the workflows (1.4.5). The build stage
 # runs on the build platform and produces only architecture-independent
 # JavaScript (no native npm modules), so arm64 needs no QEMU; the runtime
 # stage only copies files.
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.3@sha256:ec06c3b6cea04192ae6770c434f668ca41d343ad19fa6472216c7b48be39c598 AS build
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
 WORKDIR /src/license-server
 # The manifest and the lockfile first, so the dependency layer is reused
 # until they change. Lifecycle scripts of dependencies stay blocked (no
@@ -47,7 +47,7 @@ RUN bun run build
 # single layer: the server and health-check bundles, the UI, the trusted
 # public keys and the image's notices. Root-owned and not writable by the
 # runtime user.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.3@sha256:ec06c3b6cea04192ae6770c434f668ca41d343ad19fa6472216c7b48be39c598 AS out
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS out
 COPY --from=build /src/license-server/dist/server.js /src/license-server/dist/healthcheck.js /out/
 COPY --from=build /src/license-server/dist/ui/ /out/ui/
 COPY --from=build /src/internal/license/keys/ /out/trusted-keys/
@@ -61,7 +61,12 @@ RUN set -eu; \
     chown -R 0:0 /out; \
     chmod -R a+rX,go-w /out
 
-FROM oven/bun:1.4.3-distroless@sha256:1aaa515018b0b37d95dbdebd55d1b7f37ad258a6289ba63e4bc3b9c9e3038697
+# Keep the target-platform Bun binary and refresh Debian independently
+# when the pinned Bun release predates a security update to its base.
+FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime-bun
+
+FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
+COPY --from=runtime-bun /usr/local/bin/bun /usr/local/bin/bun
 # Empty unless the build passes them (make license-server-image and the
 # publish job do); config.ts then reports commit and version "dev".
 ARG VERSION=
@@ -73,14 +78,13 @@ COPY --from=out /out/ /app/
 # buildInfo). LICENSE_TRUSTED_KEYS_DIR names the keys this image was built
 # with; compose and tests point it elsewhere.
 ENV NODE_ENV=production \
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 \
     PORT=8790 \
     LICENSE_TRUSTED_KEYS_DIR=/app/trusted-keys \
     LICENSE_SERVER_VERSION=$VERSION \
     LICENSE_SERVER_COMMIT=$COMMIT \
     LICENSE_SERVER_BUILT_AT=$BUILT_AT
-# Every label oven/bun sets is overridden here (it would otherwise name bun
-# and licenses=NOASSERTION), so local and compose builds carry the same
-# labels as the published image.
+# Keep local and Compose builds labeled like the published image.
 LABEL org.opencontainers.image.title="kudurru license portal" \
       org.opencontainers.image.description="The licensor's service that issues kudurru license keys; not part of kudurru, and no node contacts it" \
       org.opencontainers.image.source="https://github.com/robertherbaugh/kudurru" \
@@ -90,7 +94,7 @@ LABEL org.opencontainers.image.title="kudurru license portal" \
       org.opencontainers.image.version=$VERSION \
       org.opencontainers.image.revision=$COMMIT \
       org.opencontainers.image.created=$BUILT_AT
-# The base image runs as root; nonroot (65532) exists in its /etc/passwd.
+# Use the base image's nonroot account with an explicit numeric group.
 USER 65532:65532
 WORKDIR /app
 EXPOSE 8790

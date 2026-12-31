@@ -1,9 +1,9 @@
 // The least-privilege database roles (design spec §14; README "Database
-// roles"; deploy/postgres-roles.sql; migrations 0002 to 0006): a database
+// roles"; deploy/postgres-roles.sql; migrations 0002 to 0008): a database
 // owned by license_portal_owner, migrated by it, and every route of the
 // portal run through the real handlers connected as license_portal_app,
-// the only role a production container holds (automatic approval and the
-// default, approval required, with its one-click link). A grant the code
+// the only role a production container holds (automatic approval, the
+// default, and switched off, with its one-click link). A grant the code
 // needs and the migrations lack shows up here as a 500 with "permission
 // denied" in the log; the second test proves what the runtime role must
 // never do. The commented grant block of deploy/postgres-roles.sql must
@@ -37,13 +37,14 @@ function grantLines(sql: string): string[] {
 }
 
 describe('the grants', () => {
-  test('deploy/postgres-roles.sql repeats the grants of the migrations (0002 to 0006), grant for grant', () => {
+  test('deploy/postgres-roles.sql repeats the grants of the migrations (0002 to 0008), grant for grant', () => {
     const migrations = MIGRATIONS.map((m) => m.sql).join('\n');
     const setup = readFileSync(join(import.meta.dir, '..', '..', 'deploy', 'postgres-roles.sql'), 'utf8');
     expect(grantLines(migrations).length).toBeGreaterThan(0);
     expect(grantLines(migrations)).toContain('grant select, insert, update, delete on request_approval_links to license_portal_app;');
     expect(grantLines(migrations)).toContain('grant select, insert, update on business_requests to license_portal_app;');
     expect(grantLines(migrations)).toContain('grant usage on sequence order_form_number_seq to license_portal_app;');
+    expect(grantLines(migrations)).toContain('grant select, update on portal_settings to license_portal_app;');
     expect(grantLines(setup)).toEqual(grantLines(migrations));
   });
 });
@@ -82,7 +83,7 @@ beforeAll(async () => {
   }
   appDb = connect({ url: roleUrl(APP, dbName), tls: 'disable', max: 4 });
   signing = await loadSigning(testConfig(), silentLogger);
-  app = makeTestApp({ handlers, db: appDb, signing, log, config: testConfig({ personal: { autoApprove: true } }) });
+  app = makeTestApp({ handlers, db: appDb, signing, log });
 });
 
 afterAll(async () => {
@@ -146,20 +147,17 @@ describeDb('as license_portal_app', () => {
     const token = /\/verify\?token=([A-Za-z0-9_-]{43})/.exec(app.mailer.to(formEmail)[0]!.text)![1]!;
     expect((await callJson(app, 'publicKeyRequestVerify', { body: { token } })).body.outcome).toBe('issued');
 
-    // Approval required (the default): the form, the approvers' link, its preview and decision.
-    const approving = makeTestApp({ handlers, db: appDb, signing, log, config: testConfig() });
-    try {
-      const waitEmail = `wait-${process.pid}@roles.example`;
-      expect((await callJson(approving, 'publicKeyRequest', { body: { name: 'Waiting Person', email: waitEmail, use: 'homelab', noncommercial: true, website: '' } })).status).toBe(202);
-      const confirm = /\/verify\?token=([A-Za-z0-9_-]{43})/.exec(approving.mailer.to(waitEmail)[0]!.text)![1]!;
-      expect((await callJson(approving, 'publicKeyRequestVerify', { body: { token: confirm } })).body.outcome).toBe('pending_review');
-      const link = /\/approve\?token=([A-Za-z0-9_-]{43})/.exec(approving.mailer.to('admin@example.org')[0]!.text)![1]!;
-      expect((await callJson(approving, 'approvalPreview', { body: { token: link } })).status).toBe(200);
-      expect((await callJson(approving, 'approvalDecide', { body: { token: link, decision: 'approve' } })).body.status).toBe('approved');
-      expect((await callJson(approving, 'catalog', { as: cu })).body.approvalRequired).toBe(true);
-    } finally {
-      await approving.close();
-    }
+    // A superadmin switches automatic approval off: the form, the approvers' link, its preview and decision. And on again.
+    expect((await callJson(app, 'settingsUpdate', { as: su, body: { personalAutoApprove: false } })).status).toBe(200);
+    const waitEmail = `wait-${process.pid}@roles.example`;
+    expect((await callJson(app, 'publicKeyRequest', { body: { name: 'Waiting Person', email: waitEmail, use: 'homelab', noncommercial: true, website: '' } })).status).toBe(202);
+    const confirm = /\/verify\?token=([A-Za-z0-9_-]{43})/.exec(app.mailer.to(waitEmail)[0]!.text)![1]!;
+    expect((await callJson(app, 'publicKeyRequestVerify', { body: { token: confirm } })).body.outcome).toBe('pending_review');
+    const link = /\/approve\?token=([A-Za-z0-9_-]{43})/.exec(app.mailer.to('admin@example.org')[0]!.text)![1]!;
+    expect((await callJson(app, 'approvalPreview', { body: { token: link } })).status).toBe(200);
+    expect((await callJson(app, 'approvalDecide', { body: { token: link, decision: 'approve' } })).body.status).toBe('approved');
+    expect((await callJson(app, 'catalog', { as: cu })).body.approvalRequired).toBe(true);
+    expect((await callJson(app, 'settingsUpdate', { as: su, body: { personalAutoApprove: true } })).status).toBe(200);
 
     // Withdraw with blocking, a request that waits for review, approve and reject, the block list.
     expect((await callJson(app, 'licenseWithdraw', { as, params: { id: mine }, body: { reason: 'test', blockPersonal: true } })).status).toBe(200);
@@ -273,5 +271,9 @@ describeDb('as license_portal_app', () => {
     await denied(appDb`insert into schema_migrations (version, name) values (999, 'intruder')`);
     await denied(appDb`truncate sessions`);
     await denied(appDb`drop table blocked_emails`);
+    // The one row of settings changes; it is never deleted, and there is no second one.
+    await denied(appDb`delete from portal_settings`);
+    await denied(appDb`insert into portal_settings default values`);
+    await denied(appDb`truncate portal_settings`);
   });
 });

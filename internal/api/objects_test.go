@@ -13,8 +13,13 @@ func TestVersionIsPublic(t *testing.T) {
 	h := newHarness(t)
 	r := h.do(http.MethodGet, "/api/v1/version", "", nil).want(http.StatusOK)
 	m := r.m()
-	if m["version"] != "v0.1.0-test" || m["node"] != "node-a" || m["api"] != "v1" {
-		t.Fatalf("version body %v", m)
+	// Without a login: the version and the API, nothing about the node or its build.
+	if len(m) != 3 || m["version"] != "v0.1.0-test" || m["api"] != "v1" {
+		t.Fatalf("anonymous version body %v", m)
+	}
+	if all := h.do(http.MethodGet, "/api/v1/version", "viewer", nil).want(http.StatusOK).m(); all["version"] != "v0.1.0-test" || all["api"] != "v1" ||
+		all["node"] != "node-a" || all["commit"] != "abc" || all["date"] != "2026-10-11" || all["go"] != "go1.27" || all["platform"] != "linux/test" {
+		t.Fatalf("version body with a login %v", all)
 	}
 	if _, ok := m["took_ms"]; !ok {
 		t.Fatalf("no took_ms in %v", m)

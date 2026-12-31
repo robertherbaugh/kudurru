@@ -1,121 +1,138 @@
-# Central database (PostgreSQL)
+# Central database
 
-kudurru can keep the runtime data of every node in one PostgreSQL database
-(D158): audit events, the query log and the statistics. Every node then
-shows the same history, and the history outlives the nodes. It is
-optional. Without it each node keeps its own data in SQLite, and in
-Kubernetes the audit log is kept in `AuditLog` objects instead (D157).
+Keep the audit log, the query log and the statistics of all nodes in one PostgreSQL database.
+Then each dashboard shows the data of all nodes, and the data stays when you replace a node.
 
-Configuration (zones, lists, policies, users) never goes to this database.
-It stays in Kubernetes custom resources or in each node's `state.db`.
+The database is optional. It does not hold zones, block lists, policies or users.
+DNS never waits for it. Each node writes to its own files first and then sends the data to the database.
 
-## What happens when the database is away
+## Before you start
 
-DNS never depends on the database, and it is never part of readiness. Each
-node writes its own SQLite files first and sends their new rows to the
-database in the background. While the database is unreachable, nodes keep
-their data and send it when it is back. The cluster-wide views of the
-dashboard are out of date until then. A node that has not reached the
-database for a minute reports `CentralUnreachable` on the Diagnosis page.
-
-## Requirements
-
-- PostgreSQL 16 or newer; 17 is the one to pick for a new database.
-  No extensions; TimescaleDB is not needed.
-- A database and a role that owns its schema: kudurru creates and migrates
-  its tables at start, under an advisory lock, so replicas that start
-  together migrate once.
-- TLS for any connection that leaves the host: `sslmode=verify-full` and
-  `sslrootcert=`. `kudurru doctor` warns about `sslmode=disable` to another
-  host.
+- PostgreSQL 16 or later. Use 17 for a new database. It needs no extensions.
+- A database, and a role that owns it. kudurru creates its own tables.
+- TLS for a database on a different host: use `sslmode=verify-full` in the connection string.
 
 ```sql
-CREATE ROLE kudurru LOGIN PASSWORD '...';
+CREATE ROLE kudurru LOGIN PASSWORD 'change-me';
 CREATE DATABASE kudurru OWNER kudurru;
 ```
 
-## Configure
+## Connect the nodes
 
-Set `database.dsn` on every node. It may hold a password, so it is
-`hostOnly` and `writeOnly`: set it in `kudurru.yaml` or through a file, never
-through the API.
+Do these steps on each node:
 
-```sh
-echo 'postgres://kudurru:...@db.example:5432/kudurru?sslmode=verify-full' > /run/secrets/kudurru-dsn
-KUDURRU_DATABASE__DSN_FILE=/run/secrets/kudurru-dsn kudurru serve
+1. Put the connection string into a file that only kudurru can read:
+
+   ```text
+   postgres://kudurru:change-me@db.example:5432/kudurru?sslmode=verify-full
+   ```
+
+2. Set `KUDURRU_DATABASE__DSN_FILE` to the path of the file.
+3. Restart the node.
+4. Run `kudurru doctor` on the node. It checks the connection, the PostgreSQL version and the tables.
+
+In the Compose HA files, the lines for `database_dsn` are there as comments.
+
+### Helm
+
+Give the name of a Secret in the namespace of the release. The field `uri` of the Secret holds the connection string:
+
+```yaml
+database:
+  existingSecret: kudurru-db-app
+  clusterDNS: true
 ```
 
-`database.maxConns` (default 4) caps each node's connections.
+CloudNativePG creates such a Secret with the name `<cluster>-app`. Use `database.dsnKey` for a different field.
 
-`kudurru doctor` checks that the database answers, runs PostgreSQL 16 or
-newer and has a schema the binary can use.
+By default, the kudurru pods use the DNS of the host and cannot resolve the name of a Service in the cluster.
+`database.clusterDNS=true` changes this.
 
-## Audit log
+CAUTION: Do not set `database.clusterDNS` when kudurru resolves the names of the cluster itself. The pods then need themselves to start.
+Use the ClusterIP or an external name in the connection string.
 
-Reading the audit log (the Audit tab, `GET /api/v1/audit`, `kudurru audit`)
-needs a license key that includes the audit trail. Recording and shipping the
-events do not, so a key that arrives later shows the whole history.
+## Check the result
 
-With a database, `audit.store: auto` keeps the audit log there
-(`audit.store: database`, D159). Each node still records every event in
-its own store first (`state.db` with the sqlite driver, `audit-spool.db` in
-Kubernetes) and sends it within a second or two. Events from all nodes form
-one hash chain: every event's hash covers the one before it, whichever node
-recorded it, so a changed, removed or truncated event is detected. Each
-node's own chain is kept beside it (`origin_hash`).
+1. Open **Overview** > **Query log**, and select **All nodes**. The page shows **(central database)**.
+2. Check that the metric `kudurru_central_up` is 1 on each node.
 
-While the database is away, the Audit tab answers that it is unavailable
-and the events wait on the nodes. The leader deletes events older than
-`audit.retention` (400 days) from the start of the chain.
+## What each view shows
 
-## Query log and statistics
+| Selection | Source |
+|---|---|
+| **All nodes** | The database. Without a database, kudurru asks each node that runs now. |
+| The node that shows the page | Its own query log, in real time |
+| One other node | The rows of that node in the database |
 
-With a database, every node also sends its query log and statistics there
-(`database.querylog.ship`, D160). Each node keeps its own `querylog.db`
-and sends new queries every second and its statistics every 30 seconds.
-A node keeps the queries it has not sent yet, even past
-`querylog.retention.raw`, until it has sent them; only
-`querylog.retention.maxDBBytes` removes them earlier.
+The live view always comes from the nodes that run now.
+The list has only these nodes. For a node that you removed, use the API with `scope=node&node=<name>`.
 
-| Setting | Default | |
+CAUTION: When you purge the query log, kudurru deletes the rows of this node and the rows of all nodes in the database.
+
+To read the audit log, you need a [license key](../guide/dashboard/license.md) that includes the audit trail. kudurru records and sends the events also without a key.
+
+## Retention and size
+
+| Setting | Default | Effect |
 |---|---|---|
-| `database.querylog.ship` | on | send the query log and statistics |
-| `database.querylog.facts` | on | send each query; off sends only the statistics (charts, totals, top lists) |
-| `database.querylog.retention.raw` | 168h | keep queries in the database for 7 days; whole days are dropped |
+| `database.querylog.ship` | `true` | Sends the query log and the statistics |
+| `database.querylog.facts` | `true` | Sends each query. `false` sends only the statistics, and the query log of **All nodes** stays empty. |
+| `database.querylog.retention.raw` | `168h` | How long the database keeps each query. kudurru deletes full days. |
+| `audit.retention` | `9600h` | How long the audit events stay (400 days) |
+| `database.maxConns` | `4` | Connections for each node |
 
-Sizing: a query takes about 250 to 300 bytes in the database with its
-indexes, so about 2.5 GB a day at 100 queries per second and 25 GB a day at
-1000. Statistics are small: per minute for 35 days, per hour for 400 days,
-per day forever, like on the nodes. At high rates set
-`database.querylog.facts: false` or a short `retention.raw`.
+At 1,000 queries per second, plan for 25 GB or more for each day of retention, and measure your own load.
+The statistics are small: 35 days for each minute, 400 days for each hour, and each day without a limit.
 
-The query table is partitioned by day; the leader creates the partitions a
-few days ahead and drops expired ones whole, so retention never deletes
-rows one by one.
+If the database grows too much, set `database.querylog.facts` to `false` or make the retention shorter.
 
-Statistics of a node that stops for good during an hour that it has not
-summarised yet lose that part hour; the individual queries are kept.
+## When the database is not available
 
-## The dashboard's All nodes view
+DNS continues, and the nodes stay ready. Each node keeps its data and sends it later.
 
-With the query log in the database, **All nodes** in the scope selector
-reads it: every node's queries, charts, totals and top lists, the same on
-whichever node serves the page (D161). The scope note reads "All nodes:
-… (central database)" and names a node whose statistics are more than five
-minutes behind. Without the database, **All nodes** asks every replica and
-misses those that are down or replaced. **This node** and a chosen node
-still read that node's own `querylog.db`, which is real time. The live
-tail streams from the replicas, so it is off in the central view; choose a
-node to follow it. Purging the query log deletes this node's rows and every
-node's rows in the database; other nodes keep their own copies.
+- **All nodes** and the audit log show an error until the database is back.
+- **Diagnosis** shows `CentralUnreachable` after one minute.
+- A node keeps queries that it did not send, also after `querylog.retention.raw`. Only `querylog.retention.maxDBBytes` deletes them.
+- A node keeps 50,000 audit events. After that, it deletes the oldest.
 
-## Upgrades and mixed versions
+See [the runbook](runbooks.md#central-database-unavailable) and the [alerts](monitoring.md#alerts-that-need-an-action).
 
-The database records `schema_version` and `compat_version` in
-`kudurru_meta`. A node migrates an older schema to its own. During a rolling
-upgrade a node that is older than the schema keeps using it while the
-schema stays compatible. When a newer kudurru made a change that older
-nodes cannot work with, those nodes stop using the database
-(`CentralIncompatible` on the Diagnosis page) and keep their data locally
-until they are upgraded. A node never refuses to start because of the
-database.
+## Upgrades
+
+The first node with a new version changes the tables. This can need locks, time and disk space in a large database.
+
+CAUTION: Back up the database before an upgrade from 0.1. A node with 0.1 cannot use the database after a node with 0.2 changed it.
+
+- An old node shows `CentralIncompatible`, answers DNS and keeps its data. It sends the data after its upgrade. Upgrade all nodes in one maintenance window.
+- kudurru reads all stored queries again, so a database with millions of queries can need many minutes. DNS continues, and the nodes keep their data.
+- During this time **Diagnosis** shows `CentralMigrating`, and the central views are off. The alert `KudurruCentralDatabaseDown` can start.
+- Do not restart the nodes during the change. It is one transaction: after a restart, it starts again from the beginning.
+- The change also adds load and needs more disk space. If other programs use the same database server, select a quiet time.
+
+You can do the change before you start the new nodes, or measure the time on a copy of the database.
+Run this command with the new version:
+
+```sh
+kudurru database migrate
+```
+
+It uses the connection string from the configuration of the node, for example `KUDURRU_DATABASE__DSN_FILE`. It shows each step and stops when the tables are ready.
+
+### Names that start with `unknown-`
+
+Version 0.1 could store statistics without the name of the node, domain or client. This occurred after a write to the database failed.
+The upgrade keeps the numbers and gives them a name with an ID, for example `unknown-4711.invalid` for a domain and `unknown-12` for a node.
+kudurru cannot find the original name. A node with such a name is usually one of your nodes, not an additional one.
+The log of the node that changes the tables, and `kudurru database migrate`, show the number of these names.
+
+### Statistics with an incomplete source
+
+The status of the query log can show these keys for data from before an upgrade:
+
+| Key | Meaning |
+|---|---|
+| `legacy_provenance_required` | kudurru cannot assign old statistics to one file. It keeps the values as they are. |
+| `source_input_incomplete` | Some minutes are missing for a day. kudurru keeps the earlier value of that day. |
+
+New data is not affected. While a key is there, the database can keep data for longer than the retention.
+Do not delete rows by hand to remove the message.

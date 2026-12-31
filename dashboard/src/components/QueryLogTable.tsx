@@ -23,11 +23,14 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type SVGProps } from 'react';
+import { useDeviceByName } from '../api/devices';
 import type { QueryRow, StatusClass } from '../api/types';
 import { queryIdentity } from '../lib/queryIdentity';
+import { clientAddress, clientLabel, deviceHref, isDeviceName } from '../lib/devices';
 import { edeText } from '../lib/ede';
 import { formatDateTime, formatMS, formatTime } from '../lib/format';
 import { objectHref } from '../lib/policies';
+import { DeviceMark } from './ClientName';
 
 /** Where a blocked row's unblock link goes (see QueryLogPage's unblockLink). */
 export interface UnblockLink {
@@ -46,6 +49,8 @@ export interface QueryLogTableProps {
   onLoadMore: () => void;
   onAction?: (row: QueryRow, action: 'allow' | 'deny') => void;
   canAct: boolean;
+  /** Why the row actions are disabled while canAct is false (default: the missing permission). */
+  actReason?: string | undefined;
   /** The "Requests" / "Request unblock" link of a blocked row's "why" row. */
   unblockLink?: (row: QueryRow) => UnblockLink | null;
   /** Pixel rect used before the scroll container is measured (tests, SSR). */
@@ -116,9 +121,10 @@ const COLUMNS: Column[] = [
     header: 'Client',
     cell: (r) =>
       r.client.name ? (
-        <Tooltip content={r.client.ip} hasHoverIndication={false}>
+        <Tooltip content={clientAddress(r.client) || 'Its address is not recorded'} hasHoverIndication={false}>
           <Text textWrap="nowrap">
-            {r.client.name}
+            {isDeviceName(r.client.name) ? <DeviceMark /> : null}
+            {clientLabel(r.client.name)}
           </Text>
         </Tooltip>
       ) : (
@@ -168,7 +174,7 @@ const wideRegion: TablePlugin<Record<string, unknown>> = {
 };
 const PLUGINS = { wideRegion };
 
-export function QueryLogTable({ rows, fresh, hasMore, loadingMore, onLoadMore, onAction, canAct, unblockLink, initialRect, emptyMessage = 'No queries match these filters.' }: QueryLogTableProps) {
+export function QueryLogTable({ rows, fresh, hasMore, loadingMore, onLoadMore, onAction, canAct, actReason = 'Needs blocklists.write', unblockLink, initialRect, emptyMessage = 'No queries match these filters.' }: QueryLogTableProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
@@ -260,7 +266,7 @@ export function QueryLogTable({ rows, fresh, hasMore, loadingMore, onLoadMore, o
                           size="sm"
                           variant="secondary"
                           isDisabled={!canAct}
-                          tooltip={canAct ? `Add ${r.domain} to the allow list` : 'Needs blocklists.write'}
+                          tooltip={canAct ? `Add ${r.domain} to the allow list` : actReason}
                           onClick={() => onAction(r, 'allow')}
                         />
                       ) : (
@@ -269,7 +275,7 @@ export function QueryLogTable({ rows, fresh, hasMore, loadingMore, onLoadMore, o
                           size="sm"
                           variant="ghost"
                           isDisabled={!canAct}
-                          tooltip={canAct ? `Add ${r.domain} to the deny list` : 'Needs blocklists.write'}
+                          tooltip={canAct ? `Add ${r.domain} to the deny list` : actReason}
                           onClick={() => onAction(r, 'deny')}
                         />
                       )
@@ -368,6 +374,23 @@ function LogRow({ r, index, open, isNew, onToggle, onKeyDown, children }: LogRow
   );
 }
 
+/** A managed device by its name, leading to its page when the viewer may see it. */
+function DeviceLink({ name }: { name: string }) {
+  const device = useDeviceByName(name);
+  return (
+    <>
+      <DeviceMark />
+      {device ? (
+        <Link href={deviceHref(device)} color="inherit" hasUnderline>
+          {clientLabel(name)}
+        </Link>
+      ) : (
+        clientLabel(name)
+      )}
+    </>
+  );
+}
+
 const none = <Text color="secondary">none</Text>;
 
 /** The expandable explanation of one answer: how and why it was produced. */
@@ -403,7 +426,13 @@ export function WhyDetails({ row: r, unblock }: { row: QueryRow; unblock?: Unblo
     ['Extended DNS error', edeText(r.ede)],
     ['Reply', `${r.reply.type}${r.reply.time_ms !== undefined ? `, ${formatMS(r.reply.time_ms)}` : ''}${r.reply.answer ? `: ${r.reply.answer}` : ''}`],
     ['Node', r.node],
-    ['Client', `${r.client.name ? `${r.client.name} ` : ''}${r.client.ip}${r.client.group ? ` (group ${r.client.group})` : ''}`],
+    [
+      'Client',
+      <Text>
+        {r.client.name && isDeviceName(r.client.name) ? <DeviceLink name={r.client.name} /> : (r.client.name ?? '')} {clientAddress(r.client)}
+        {r.client.group ? ` (group ${r.client.group})` : ''}
+      </Text>,
+    ],
     ['Protocol', `${r.proto}${r.ecs ? `, ECS ${r.ecs}` : ''}`],
     ['Time', formatDateTime(r.ts)],
   ];

@@ -4,22 +4,22 @@
 // the kudurru.io form shows it) that must be ticked. The request needs an
 // email address the identity provider verified; without one the dialog
 // says so and points at the public form. The answer is shown in the same
-// dialog: usually the request waits for a license admin's approval and
-// the key follows by mail; a current key that is not due is mailed again;
-// with automatic approval (Catalog.approvalRequired false) a key was
-// issued or renewed.
+// dialog: usually a key was issued or renewed at once; a current key that
+// is not due is mailed again; a request that needs a review (each one with
+// Catalog.approvalRequired) waits for a license admin's approval and the
+// key follows by mail.
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
 import { useState, type ReactNode } from 'react';
 import type { PersonalRequestResult } from '@shared/api';
-import { ATTESTATION_STATEMENT, LICENSE_PAGE_URL, NONCOMMERCIAL_LICENSE_URL, PERSONAL_MAX_NODES, PERSONAL_TERM_DAYS } from '@shared/catalog';
+import { ATTESTATION_STATEMENT, LICENSE_PAGE_URL, NONCOMMERCIAL_LICENSE_URL, PERSONAL_TERM_DAYS } from '@shared/catalog';
 import { ApiError } from '../api/client';
 import { useMe } from '../api/context';
 import { useFieldErrors } from '../api/fieldErrors';
 import { useCatalog, useRouteMutation } from '../api/hooks';
-import { outcomeWords } from '../lib/words';
+import { outcomeWords, PERSONAL_COVERS } from '../lib/words';
 import { DialogForm, FormDialog } from '../ui/components/FormDialog';
 import { CheckboxField, TextAreaField, TextField } from '../ui/fields/TextField';
 
@@ -77,8 +77,9 @@ function PersonalRequestForm({ onClose }: { onClose: () => void }) {
       </>
     }>
       <Text as="p">
-        A free personal key covers up to {PERSONAL_MAX_NODES} nodes and every feature for {PERSONAL_TERM_DAYS} days, for non-commercial use: a home, a homelab, study, a charity or a school.{' '}
-        {catalog.data?.approvalRequired === false ? 'We mail it' : 'A license admin approves each request; then we mail the key'} to {me.user.email ?? 'your verified address'} and show it here.
+        A free personal key covers up to {PERSONAL_COVERS}, with all features available to Personal, for {PERSONAL_TERM_DAYS} days, for non-commercial use: a home, a homelab, study, a charity or a school.{' '}
+        {catalog.data?.approvalRequired ? 'A license admin approves each request; then we mail the key' : 'We mail it'} to {me.user.email ?? 'your verified address'} and show it here.
+        {catalog.data?.approvalRequired ? null : ' A few requests need a review first; we then tell you by email.'}
       </Text>
       {!verified || (m.error instanceof ApiError && m.error.key === 'email_unverified') ? (
         <Banner

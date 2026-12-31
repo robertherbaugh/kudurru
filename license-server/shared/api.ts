@@ -210,8 +210,8 @@ export type OrderFormStatus = 'draft' | 'sent' | 'accepted' | 'executed' | 'decl
 /** Which `ee/` modules an Order Form includes (Schedule A "Included Enterprise modules"). */
 export type OrderFormModules = 'all' | 'named' | 'none';
 
-/** Why a personal request waits for a person instead of getting a key at once. */
-export type ReviewReason = 'auto_approve_off' | 'daily_cap' | 'withdrawn_history' | 'blocked';
+/** Why a personal request waits for a person instead of getting a key at once (services/personal.ts). */
+export type ReviewReason = 'auto_approve_off' | 'daily_cap' | 'withdrawn_history' | 'blocked' | 'rejected_before';
 
 /** Where a personal request came from. */
 export type RequestSource = 'web' | 'portal';
@@ -324,7 +324,7 @@ export interface Catalog {
   };
   /** Today as the server sees it (UTC); date presets count from it. */
   today: ExpiresOn;
-  /** A personal key waits for an admin's approval (PERSONAL_AUTO_APPROVE=false, the default); nothing is signed on its own. */
+  /** Every personal key waits for an admin's approval (PortalSettings.personalAutoApprove is off). False, the default: a key is signed at once, and only the exceptions wait (ReviewReason). */
   approvalRequired: boolean;
 }
 
@@ -337,7 +337,9 @@ export interface MyLicense {
   licensee: string;
   plan: Plan;
   nodes: number;
-  /** null: every feature, including ones added later. Keys imported from licensegen may name features this build does not know. */
+  /** The device number of the key, null for none; deviceLimitOf and devicesInWords (catalog) say what it grants. Always null for a personal key. */
+  devices: number | null;
+  /** null: all features available to the plan, including ones added later. Keys imported from licensegen may name features this build does not know. */
   features: string[] | null;
   expiresOn: ExpiresOn;
   state: LicenseState;
@@ -470,6 +472,8 @@ export interface PublicBusinessRequestBody {
   edition: BusinessEdition;
   /** An integer from 1 to BUSINESS_REQUEST_MAX_NODES. */
   nodes: number;
+  /** Laptops and desktops to manage: an integer from 0 to BUSINESS_REQUEST_MAX_DEVICES; optional. */
+  devices?: number | null;
   /** ≤ 1500 UTF-16 code units; optional. */
   details?: string;
   /** The honeypot: non-empty → 202 and nothing happens. */
@@ -515,7 +519,9 @@ export interface LicenseSummary {
   licensee: string;
   plan: Plan;
   nodes: number;
-  /** null: every feature, including ones added later. */
+  /** The device number of the current key, null for none (MyLicense.devices). */
+  devices: number | null;
+  /** null: all features available to the plan, including ones added later. */
   features: string[] | null;
   /** The current key's expiry. */
   expiresOn: ExpiresOn;
@@ -583,7 +589,9 @@ interface IssueLicenseFields {
   licensee: string;
   plan: Plan;
   nodes: number;
-  /** null: every feature, including ones added later; otherwise a non-empty list of known features. Never []. */
+  /** The device number, 1 to MAX_DEVICES; absent or null for none. A personal key takes none (400): it always covers PERSONAL_DEVICES. */
+  devices?: number | null;
+  /** null: all features available to the plan, including ones added later; otherwise a non-empty list of known features. Never []. */
   features: Feature[] | null;
   /** Tomorrow at the earliest; within the plan's term limits (Policy). */
   expiresOn: ExpiresOn;
@@ -619,6 +627,8 @@ export interface ChangeBody {
   licensee?: string;
   plan?: Plan;
   nodes?: number;
+  /** Absent: unchanged. null: no device number any more. */
+  devices?: number | null;
   features?: Feature[] | null;
   expiresOn?: ExpiresOn;
   /** Moves the license to another customer (audited as license.moved). */
@@ -751,6 +761,8 @@ export interface LicenseRequest {
   personCustomer: CustomerRef | null;
   /** The person's active personal license that approving renews (instead of issuing a new one), or null (open requests only). */
   renews: { licenseId: string; expiresOn: ExpiresOn } | null;
+  /** The newest rejection of a request from this address, whatever the review reason (open requests only); null with rejected_before: another member of the customer was rejected. For admins: no customer-facing answer or mail has it. */
+  earlierRejection: { at: Instant; by: ActorRef | null; note: string } | null;
 }
 
 /** GET /api/v1/requests query. */
@@ -797,6 +809,8 @@ export interface BusinessRequest {
   company: string;
   edition: BusinessEdition;
   nodes: number;
+  /** Managed devices they asked about; null when they left it empty. */
+  devices: number | null;
   details: string;
   status: BusinessRequestStatus;
   decidedBy: ActorRef | null;
@@ -850,6 +864,8 @@ export interface OrderFormTerms {
   namedModules: Feature[];
   /** Licensed Production Nodes: concurrent running nodes, 1 to MAX_NODES. */
   nodes: number;
+  /** Licensed Devices: managed devices enrolled at one time, 0 for none, at most MAX_DEVICES. */
+  devices: number;
   /** The environments the nodes run in. */
   environments: string;
   /** Permitted clusters and entities. */
@@ -869,7 +885,13 @@ export interface OrderFormTerms {
   subscriptionEnd: ExpiresOn;
   platformFeeCents: number;
   perNodeFeeCents: number;
-  /** The annual fee the customer pays (the price list prefills platform + nodes × per node; an admin may agree another). */
+  /**
+   * The agreed fee per Licensed Device and year; null: not entered yet, which
+   * sending refuses while the form has devices. There is no list price, so
+   * nothing ever proposes an amount. 0 is a typed answer (included).
+   */
+  perDeviceFeeCents: number | null;
+  /** The annual fee the customer pays (the price list prefills platform + nodes × per node; an admin may agree another, and adds the devices). */
   annualFeeCents: number;
   /** Invoicing and payment schedule. */
   paymentTerms: string;
@@ -909,6 +931,8 @@ export interface OrderFormSummary {
   customer: CustomerRef;
   edition: BusinessEdition;
   nodes: number;
+  /** Licensed Devices, 0 for none. */
+  devices: number;
   annualFeeCents: number;
   subscriptionStart: ExpiresOn;
   subscriptionEnd: ExpiresOn;
@@ -947,7 +971,8 @@ export interface OrderFormListQuery {
 
 /** POST /api/v1/order-forms: a draft for an existing customer or a new organization, never both. */
 export type CreateOrderFormBody = {
-  terms: OrderFormTerms;
+  /** `devices` and `perDeviceFeeCents` may be left out (none, not entered): a page loaded before they existed keeps working. */
+  terms: Omit<OrderFormTerms, 'devices' | 'perDeviceFeeCents'> & Partial<Pick<OrderFormTerms, 'devices' | 'perDeviceFeeCents'>>;
   /** Drafted from this business request (Requests, Business). */
   businessRequestId?: string;
 } & ({ customerId: string; newCustomer?: undefined } | { newCustomer: NewCustomerBody; customerId?: undefined });
@@ -1108,14 +1133,15 @@ export type AuditAction =
   | 'order_form.voided'
   | 'order_form.licensed'
   | 'blocklist.added'
-  | 'blocklist.removed';
+  | 'blocklist.removed'
+  | 'settings.updated';
 
 /**
  * Every kind of record an event is about: the one list the audit API
  * validates its targetType filter against and the Audit page offers.
  * Member events target their customer (details.email names the member).
  */
-export const AUDIT_TARGET_TYPES = ['user', 'customer', 'license', 'request', 'public_request', 'business_request', 'order_form', 'blocked_email'] as const;
+export const AUDIT_TARGET_TYPES = ['user', 'customer', 'license', 'request', 'public_request', 'business_request', 'order_form', 'blocked_email', 'settings'] as const;
 
 /** The kind of record an event is about. */
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
@@ -1175,7 +1201,7 @@ export interface ApprovalPreview {
   /** The active personal license approving renews, or null for a new key. */
   renews: { licenseId: string; expiresOn: ExpiresOn } | null;
   /** What approving signs. */
-  terms: { plan: 'personal'; nodes: number; features: null; expiresOn: ExpiresOn };
+  terms: { plan: 'personal'; nodes: number; devices: null; features: null; expiresOn: ExpiresOn };
   status: RequestStatus;
   /** Who decided, when the request is no longer open. */
   decidedBy: string | null;
@@ -1199,7 +1225,29 @@ export interface ApprovalResult {
   outcome?: 'issued' | 'renewed';
 }
 
-/** GET /api/v1/system: the read-only System page (no secrets). */
+/**
+ * The settings of the portal itself, stored in the database and changed on
+ * the System page (settings.write); everything else the portal runs with is
+ * the operator's configuration.
+ */
+export interface PortalSettings {
+  /** Personal keys, new and renewed, are signed at once; off: every one waits for an admin. */
+  personalAutoApprove: boolean;
+  /** While personalAutoApprove is on: beyond this many automatic new keys a day (UTC), requests wait for an admin. */
+  personalAutoApproveMaxPerDay: number;
+  /** Null until somebody changes a setting. */
+  updatedAt: Instant | null;
+  updatedBy: ActorRef | null;
+}
+
+/** PATCH /api/v1/settings: only the given settings change (at least one; an unknown field is refused). */
+export interface UpdateSettingsBody {
+  personalAutoApprove?: boolean;
+  /** An integer from 0 to MAX_AUTO_APPROVE_PER_DAY. */
+  personalAutoApproveMaxPerDay?: number;
+}
+
+/** GET /api/v1/system: what the portal runs with (no secrets). */
 export interface SystemInfo {
   devMode: boolean;
   signing: {
@@ -1237,13 +1285,11 @@ export interface SystemInfo {
     origins: string[];
     limitPerIpPerHour: number;
     limitPerEmailPerDay: number;
-    personalAutoApprove: boolean;
-    personalAutoApproveMaxPerDay: number;
   };
   issuing: { maxPerActorPerDay: number };
-  /** Who approves personal keys: required (the default) or automatic; the mail recipients of new requests. */
+  settings: PortalSettings;
+  /** Who approves personal keys: the mail recipients of the requests that wait. */
   approval: {
-    required: boolean;
     /** ADMIN_NOTIFY_EMAIL, or when unset the enabled license admins and superadmins with a verified email. */
     recipients: string[];
     /** True when ADMIN_NOTIFY_EMAIL is unset and the recipients are the admin users. */
@@ -1333,6 +1379,7 @@ export type RouteTypes = {
   userDelete: Wire<None, None, void>;
   auditList: Wire<AuditQuery, None, AuditPage>;
   system: Wire<None, None, SystemInfo>;
+  settingsUpdate: Wire<None, UpdateSettingsBody, PortalSettings>;
 };
 
 /** The query parameters of a route. */

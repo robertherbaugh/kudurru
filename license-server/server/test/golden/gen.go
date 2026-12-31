@@ -50,7 +50,32 @@ func main() {
 			c.Plan = license.PlanTrial
 		})},
 		{Name: "enterprise, every feature listed", Claims: with(base, func(c *license.Claims) {
-			c.Plan, c.Nodes, c.Features = license.PlanEnterprise, 100000, license.Features()
+			// This is the original v0.1 signing vector. Keep its claims fixed as
+			// the catalog grows; branding-policy and node-oracle tests cover new
+			// entitlements without rewriting existing signed compatibility data.
+			c.Plan, c.Nodes = license.PlanEnterprise, 100000
+			c.Features = []license.Feature{license.FeatureOIDC, license.FeatureEdge, license.FeatureIntegrations,
+				license.FeatureRBAC, license.FeatureAudit, license.FeatureLongTerm, license.FeatureRequests}
+		})},
+		// The devices claim (dev-docs/device-agent.md 10.1). The portal signs none
+		// into a personal key; the first vector pins that it reads one as Go does.
+		{Name: "personal with a device number", Claims: with(base, func(c *license.Claims) {
+			c.Devices = 250
+		})},
+		{Name: "business, features and devices", Claims: with(base, func(c *license.Claims) {
+			c.Licensee, c.Plan, c.Nodes = "Example GmbH", license.PlanBusiness, 25
+			c.Devices = 40
+			c.Features = []license.Feature{license.FeatureOIDC, license.FeatureDevices}
+		})},
+		{Name: "enterprise, all features and devices", Claims: with(base, func(c *license.Claims) {
+			c.Licensee, c.Plan, c.Nodes = "Example GmbH", license.PlanEnterprise, 25
+			c.Devices = 500
+		})},
+		{Name: "trial with devices, features and nbf", Claims: with(base, func(c *license.Claims) {
+			// Every optional claim at once pins the place of devices in the order.
+			c.Plan, c.NotBefore = license.PlanTrial, 1791849600
+			c.Devices = 10
+			c.Features = []license.Feature{license.FeatureDevices}
 		})},
 	}
 	for i := range cases {

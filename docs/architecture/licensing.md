@@ -1,205 +1,117 @@
-# Licensing and license keys
+# License keys
 
-kudurru is source-available under the Kudurru Community License.
-Eligible personal and nonprofit use is free; business and government
-production use needs an accepted commercial agreement and Order Form ([LICENSING.md](../../LICENSING.md)
-has the rules for people). This page shows how a **license key** reaches a
-node and what each state of the key changes. One promise holds in every
-state: **licensing never touches the DNS data path**. Queries are answered
-the same with no key, an expired key or a forged one.
+A license key turns on functions and permits more nodes. This page explains how a node checks a key,
+and what changes when a key expires.
 
-Code: `internal/license` (verification, states, metrics), `ee/` (the licensed
-features), `cmd/kudurru/license.go` (the CLI and the supervisor gate),
-`internal/api/license.go` (the API and the node-limit gate),
-`license-server/` (the license portal that issues keys) and
-`hack/licensegen` (the licensor's signing tool); neither is in the binary.
+**Licensing never changes a DNS answer.** A node answers queries in the same way with no key, with an expired key
+and with a key that it cannot verify.
 
-## From a key to a decision
+A key is not the license. [The license terms](../../LICENSING.md) say who can use kudurru, and for what.
+Business and government production use needs an accepted commercial agreement and Order Form.
+
+## How a node checks a key
 
 ```mermaid
 flowchart LR
-    subgraph src["where a key comes from (first match wins)"]
-        direction TB
-        F["--license-key"] --> E["KUDURRU_LICENSE_KEY"] --> EF["file in KUDURRU_LICENSE_KEY_FILE"] --> DD["node.dataDir/license.key"]
-    end
-    src --> V["verify: EdDSA signature against<br/>the keys embedded in the binary,<br/>claims, time window"]
-    V --> S{"state"}
-    S -->|"valid, in term"| A["active"]
-    S -->|"expired < 30 days ago"| G["grace<br/>(works, warns)"]
-    S -->|"no key / expired / invalid"| C["community<br/>1 node, 1 policy,<br/>no ee/ features"]
-    A --> D["Status: nodes, features"]
-    G --> D
-    C --> D
-    D --> RB["roles beyond admin<br/>(ee/rbac)"]
-    D --> OIDC["OIDC sign-in<br/>(ee/oidc)"]
-    D --> AU["audit trail<br/>(ee/auditstore)"]
-    D --> LT["statistics > 24 h<br/>(ee/longterm)"]
-    D --> RQ["unblock requests"]
-    D --> PL["policy limit:<br/>API writes"]
-    D --> EDGE["edge and VIP supervisors<br/>(ee/edge)"]
-    D --> INT["external-dns webhook<br/>(ee/integration)"]
-    D --> LIM["node limit:<br/>API writes"]
+    SRC["Key from the flag,<br/>the environment or a file"] --> V{"Signature<br/>and dates correct?"}
+    V -- "yes" --> ON["active"]
+    V -- "expired less than<br/>30 days ago" --> G["grace:<br/>all functions stay on"]
+    V -- "expired more than<br/>30 days ago" --> E["expired:<br/>community limits"]
+    V -- "no" --> I["invalid:<br/>community limits"]
+    SRC -- "no key" --> C["community limits"]
 ```
 
-The manager rereads the sources every minute, so a renewed Secret or a key
-written into the data directory takes effect without a restart, and it logs
-every change of state. An invalid key never leaves the previous key in
-force: a typo is visible at once.
+The node checks the signature of the key with public keys that are part of the program.
+It does not use the network, and it does not contact a license server.
+A node without internet access can thus use a key.
 
-## The key
+A key contains the name of the licensee, the plan, the number of nodes and managed devices, the functions and the expiry date.
+If the key has no list of functions, it permits all functions of its plan.
 
-A key is a compact JWS signed with Ed25519 by the licensor. The header names
-the signing key (`kid`); the binary embeds the matching public keys in
-`internal/license/keys/<kid>.pub`, so verification needs no network and no
-license server. The payload carries:
+The node looks for the key in this order and uses the first one that it finds:
 
-| Claim | Meaning |
-|---|---|
-| `jti` | license id |
-| `iss` | always `kudurru` |
-| `sub` | licensee, a person or a company |
-| `plan` | `personal` (free, eligible community use), `business`, `enterprise` or `trial` |
-| `nodes` | node limit |
-| `features` | licensed features; empty means every feature this build knows |
-| `iat`, `nbf`, `exp` | issued, not before, expires (Unix seconds); `exp` is required |
+1. The `--license-key` flag.
+2. The `KUDURRU_LICENSE_KEY` environment variable.
+3. The file that `KUDURRU_LICENSE_KEY_FILE` names.
+4. The file `license.key` in the data directory.
 
-The signature does not make a key a license: the license is the agreement,
-and a free personal/nonprofit key does not widen the community grant.
-Commercial Core rights and enterprise module entitlements are separate;
-enterprise features must be authorized in the Order Form. The website and
-license-server source have separate source-viewing licenses. Technical grace
-periods never extend the contractual subscription.
+The **License** page of the dashboard can write this file. The node checks the key first and refuses an incorrect one.
+The page cannot replace a key from sources 1 to 3. It also cannot store a key with the Kubernetes store or on a static node.
+In a SQLite cluster, each node has its own key.
 
-## What each state changes
+The node reads the sources again each minute. A new key in a file is active without a restart.
+An environment variable or a flag changes only with a restart.
+An invalid key does not leave the old key active. An error in the key is thus visible after one minute at most.
 
-| | community (no key, expired, invalid) | active or grace |
+## The states of a key
+
+| State | Meaning | Result |
 |---|---|---|
-| DNS, blocking, zones, the block page, the dashboard, short-term statistics, local users, API tokens | unchanged | unchanged |
-| Nodes | 1 | `nodes` of the key |
-| Policies | 1, the seeded `Policy default` (existing ones are never removed) | unlimited |
-| Roles beyond the built-in administrator (`ee/rbac`) | none: the engine allows the built-in administrator and peer nodes only; bindings stay configured and grant nothing, `GET /info/messages` says why | role bindings, scoped roles, Kubernetes RBAC |
-| OIDC sign-in and bearer ID tokens (`ee/oidc`) | off; the providers stay configured, `GET /info/messages` says why | on |
-| Audit trail (`ee/auditstore`) | the log lines are written; nothing is stored through the recorder, `GET /audit` answers 402 | stored, readable, exportable |
-| Statistics older than 24 hours (`ee/longterm`) | `402 license_required`; rollups are still collected | readable |
-| Unblock requests | the block page has no form and refuses the post; `/unblockrequests` answers 402 | on |
-| `kudurru edge run` and `kudurru vip run` (`ee/edge`) | refuse a first start with no key; a key that has expired since (past the grace period) still starts them, with a warning | start |
-| external-dns webhook (`ee/integration`) | not started, a warning is logged | started |
+| `community` | There is no key | Community limits |
+| `active` | The key is valid | The nodes and functions of the key |
+| `grace` | The key expired less than 30 days ago | The same as `active`, with a warning |
+| `expired` | The key expired more than 30 days ago | Community limits |
+| `invalid` | The signature, the content or the start date is not correct | Community limits |
 
-Two details matter for an operator:
+The 30 days are a technical period. They do not extend a commercial subscription.
 
-- **The node and policy limits narrow only configuration writes.** The policy
-  limit refuses to create a second `Policy` through the API (`402`) and never
-  touches an existing one. `checkPolicyLimit` counts every `Policy` in the
-  store, so on a node without a key the bootstrap's `Policy default` fills the
-  limit, and without a key the only `Policy` the API creates is `default` in
-  the server's default namespace (`default` in Docker, the release namespace in
-  Kubernetes, where the bootstrap seeds its defaults since #40; `GET /license`
-  reports it as `defaultNamespace`): deleting it lets it be made again, and
-  nothing else.
-  When the cluster has more nodes than the key allows (`Membership.Peers`,
-  cached for 10 seconds), `POST`, `PUT`, `PATCH` and `DELETE` on `/api/v1`
-  answer `402 license_required`, except sign-in (`/auth/*`), `/dns/query`,
-  `/dns/blocking`, `/cache/flush` and `/queries/*`. Reads always work. If membership cannot be read, the
-  gate lets the request through: an outage never blocks an operator. Changes
-  made outside the API (file-managed objects, `kubectl`) are not gated; the
-  limit is a management-plane check, backed by the license terms.
-- **The audit trail keeps being written and shipped.** The sqlite driver
-  records one hash-chained row per store mutation in `state.db` whatever the
-  license says, the spool and the shipper of the cluster-wide audit log
-  (`AuditLog` objects, or the central database; D155 to D161) keep running, and
-  every event goes to the log. What the license gates is the API recorder's
-  extra rows (denials, runtime actions) and reading the trail back at the API
-  (`GET /audit`, the export, the dashboard page), whichever store answers. A key
-  that arrives later shows the history that was kept meanwhile.
-- **The supervisors check once, at start, and never turn a lapse into an
-  outage.** They are separate processes (the `kudurru-dnsdist` and
-  `kudurru-keepalived` images), often PID 1 of a container, and dnsdist is in
-  the data path. A key that expires later never stops a running one. At a
-  start, `license.Manager.RequireStart` refuses only a deployment with no
-  verifiable key that ever covered the edge (a first start has nothing to
-  lose); a key in its grace period, and a key that has expired since, start
-  with a loud warning, because a restart or a rollout after a lapse must never
-  become a crash loop. The promise that licensing never touches DNS is about
-  exactly this: a node that answers keeps answering.
-- **The policy limit is best effort.** `writeObject` serializes the check with
-  the create, so two concurrent creates through one API cannot both pass, but
-  policies made by `kubectl` or GitOps (kube driver), object files, the
-  bootstrap or another replica's API at the same moment are not stopped (they
-  are counted once they exist). It guards the management plane and nothing
-  else.
+## What a key changes
 
-## Operating it
+| Function | Community limits | With a key |
+|---|---|---|
+| DNS, blocking, zones, block page, dashboard, API tokens | Yes | Yes |
+| Nodes | 1 | The number in the key |
+| Policies | 1, with the name `default` | No limit |
+| Roles other than the built-in administrator | Off. The role bindings stay, but they grant nothing | On |
+| OIDC sign-in | Off. The providers stay configured | On |
+| Audit trail | The log lines continue. You cannot read the trail in kudurru | You can read, verify and export it |
+| Statistics older than 24 hours | Not available. kudurru continues to collect them | Available |
+| Access requests from the block page | Off | On |
+| Edge and virtual IP address (dnsdist, keepalived) | The first start is refused | On |
+| Integrations, the external-dns webhook and the `DNSEndpoint` source | Off | On |
+| Custom branding | Off. The saved values stay | Only with an Enterprise key that includes branding |
+| [Managed devices](devices.md) | You cannot add a device. Your devices continue to work | The number in the key |
 
-| Task | How |
-|---|---|
-| Give a node its key | `KUDURRU_LICENSE_KEY`, or `KUDURRU_LICENSE_KEY_FILE`, or `license.key` in the data dir, or `--license-key`; Helm: `license.key` or `license.existingSecret`; Compose: `KUDURRU_LICENSE_KEY` in the environment |
-| See what a node would run with | `kudurru license status [--json]`, `kudurru license verify KEY` (offline) |
-| See what a running node runs with | `GET /api/v1/license` (needs `settings.read`), the `kudurru_license_*` metrics |
-| Alert before expiry | `kudurru_license_expires_timestamp_seconds - time()` |
+A free personal key is valid for up to 3 nodes and 100 managed devices.
+A key of a different plan permits managed devices only if it contains a number for them.
 
-The edge supervisors read the key from their own environment, so Helm and
-Compose pass `KUDURRU_LICENSE_KEY` to every kudurru container. Without it a
-first start of an edge deployment is refused; a lapsed key never stops a restart.
+## What happens at a limit
 
-## The dashboard
+- **Too many nodes.** The API refuses changes of the configuration with `402 license_required`.
+  You can still read, sign in, turn blocking off and flush the cache.
+  You can also install a new key, and disable or revoke a managed device.
+  If kudurru cannot count the nodes, it permits the change.
+- **Too many managed devices.** You cannot add a device. The devices that you have continue to work, and you can change them.
+  Active and disabled devices count. Devices that wait for approval do not count.
+- **A second policy.** The API refuses to create it.
+  Policies that exist continue to work, and you can edit them.
+- **A locked function.** The API answers `402 license_required`, and the dashboard page shows an explanation.
 
-`GET /api/v1/license` feeds the License page and the banner
-(`dashboard/src/pages/LicensePage.tsx`, `components/LicenseBanner.tsx`; see
-dev-docs/milestones/m3/ui.md, "Licensed features"). A page whose feature is locked shows a
-short explanation instead of its content and makes none of the requests the
-server would refuse with 402. The license text is published from the one `LICENSE` file on kudurru.io
-(`/license/text/`, rendered by `website/src/markdown.ts`, with a plain text
-download) and in the docs (`docs-site/hugo.yaml` mounts `LICENSE` and `LICENSING.md`
-as `/project/license/` and `/project/licensing/`); the dashboard, the README and
-the key form link to them. The public page is [kudurru.io/license](https://kudurru.io/license)
-(`website/src/pages/license.ts`, content in `website/src/content.ts`); its "Request a
-key" form sends a personal request and a business request (with the selected
-Commercial Core or Enterprise edition) to the license server, and opens a mail
-to hello@kudurru.io for a business request the server cannot take
-(`website/README.md`, "The Request a key form"; D181), and the
-administrator guide has a chapter on it (`docs/guide/admin/13-license.md`).
+These limits apply to the API. kudurru does not stop a policy that comes from `kubectl` or from an object file.
+The license terms apply to such a policy too.
 
-## Test builds
+## What happens when a key expires
 
-The dashboard's Playwright suite needs a node with a license, and it cannot
-have the licensor's signing key. A binary built with `-tags licensetest`
-(`make dashboard-e2e` does it) also trusts a throwaway key, `e2e-test`, whose
-private half was discarded after it signed `internal/license/testdata/e2e-license.key`
-(all features, 10 nodes, expires in 2126). A default build trusts only the
-keys in `internal/license/keys/`, and `TestDefaultBuildTrustsNoTestKey` fails
-if that ever changes. Never build a release with the tag.
+1. On the expiry date, the state changes to `grace`. The node writes a warning to its log. All functions stay on.
+2. After 30 days, the state changes to `expired`, and the community limits apply.
+3. DNS, zones, block lists, policies and managed devices continue without a change.
+4. kudurru does not delete data because of a license. Role bindings, statistics, branding and audit records stay.
+5. After you install a new key, the functions and their data are available again.
+   The external-dns webhook looks at the key only at the start of the node, so restart the node for it.
 
-## For the licensor
+On Kubernetes, `externalDNS.crd.enabled` also needs a key that covers integrations. Without one, the node starts and answers DNS,
+and it writes a warning to its log. The records from `DNSEndpoint` objects stay, but kudurru does not read changes of these objects.
+After the node reads a valid key, it reads the objects again.
 
-Keys are issued by the license portal, `license-server/` (D165): license
-admins issue, renew, change and withdraw licenses there after an OIDC
-sign-in, customers download their keys, and the kudurru.io form requests
-free personal keys and sends business requests, which license admins answer
-on its Requests page (D181). Commercial licenses follow an Order Form that
-license admins draft and send there, an authorized contact of the customer
-accepts signed in and a license admin countersigns before the license is
-issued from it (D183). It signs with the same key and in the same format as
-`hack/licensegen`, and no node ever contacts it (D163). How it works:
-`license-server/docs/architecture.md`; how to run it:
-`license-server/README.md`.
+The edge is different, because it is in the path of the queries. A key that expires never stops an edge that runs.
+An edge with an expired key also starts again, with a warning.
+kudurru refuses the start of the edge in 3 cases:
 
-`hack/licensegen` stays the tool for signing keys and for checking one by
-hand:
+- There is no key.
+- The key is invalid.
+- The key does not cover the edge.
 
-```sh
-go run ./hack/licensegen keygen -kid kudurru-2027-1 -dir .   # once per signing key
-go run ./hack/licensegen sign -key kudurru-2027-1.key -kid kudurru-2027-1 \
-    -licensee "Homelab Hank" -plan personal -nodes 3 -days 1095 > hank.key
-# without the private key touching disk: -key - reads it from stdin
-# (or set KUDURRU_LICENSE_SIGNING_KEY), e.g. piped from Infisical
-go run ./hack/licensegen inspect "$(cat hank.key)"            # inspect takes the key, not a file name
-```
+To install a key and to look at its state, read [License](../guide/dashboard/license.md).
+[Monitoring](../deploy/monitoring.md) explains how to get an alert before a key expires.
 
-A key signed by hand can be recorded in the portal with "Import key".
-Commit only `<kid>.pub`, into `internal/license/keys/`. The `.key` file is the
-private signing key and lives in Infisical. To rotate, add the new
-public key, ship a release, start signing with the new key (in the portal:
-`LICENSE_SIGNING_KID` and `LICENSE_SIGNING_TRUSTED_SINCE`), and remove the
-old public key only when no key signed with it is in the field. A leaked
-private key means shipping a release that drops its public key; keys it
-signed stop verifying with it.
+Engineering detail: [Licensing and license keys](../../dev-docs/architecture/licensing.md).

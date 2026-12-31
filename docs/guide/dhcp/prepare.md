@@ -26,7 +26,7 @@ match the screenshots. Replace them with your own network values.
 | Domain name | `lan.home.arpa` | A dedicated domain for lease names |
 
 Keep static addresses outside the pool. Account for leases that the old
-server already issued. Use a nonoverlapping pool if you cannot import those leases.
+server already issued. Use a pool without those addresses if you cannot import the leases.
 
 ## 2. Prepare the host
 
@@ -34,12 +34,12 @@ Choose the instructions for your deployment:
 
 | Deployment | Required preparation |
 |---|---|
-| Docker on Linux | [Build the DHCP image and use host networking](../../deploy/dhcp-host.md#network-and-privileges) |
-| Linux package with systemd | [Add the capability drop-in](../../deploy/dhcp-host.md#network-and-privileges) |
+| Docker on Linux | [Build the DHCP image and use host networking](../../deploy/dhcp.md#network-and-privileges) |
+| Linux package with systemd | [Add the capability drop-in](../../deploy/dhcp.md#network-and-privileges) |
 | Kubernetes | Use the separate [relay and LoadBalancer guide](../../deploy/dhcp-kubernetes.md) |
 
 The published Docker image lacks the file capabilities that DHCP needs.
-Build from a source checkout with `make docker-dhcp`, then follow the host guide's run command.
+Build from a source checkout with `make docker-dhcp`, then use the run command on the page above.
 Keep the existing data volume and secret files when you replace a container.
 
 The dashboard cannot assign a host address or grant capabilities.

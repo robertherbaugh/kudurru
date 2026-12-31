@@ -35,16 +35,28 @@ func Builder(opts Options, logger *slog.Logger) zonecache.Builder {
 	return zonecache.NewBuilder(ViewName, func(objects zonecache.ObjectSet) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		grantsChanged := opts.MACGrantsInput != "" && objects.InputChanged(opts.MACGrantsInput)
+		devicesChanged := opts.DevicesInput != "" && objects.InputChanged(opts.DevicesInput)
 		if prev != nil && !objects.ListsChanged() && !objects.Changed(zonecache.KindClientGroup) &&
-			!objects.Changed(zonecache.KindPolicy) && !objects.Changed(zonecache.KindBlockList) {
+			!objects.Changed(zonecache.KindPolicy) && !objects.Changed(zonecache.KindBlockList) && !grantsChanged && !devicesChanged {
 			return prev, nil // only zones or record sets changed
+		}
+		var grants []MACGrant
+		if opts.MACGrantsInput != "" {
+			grants, _ = objects.Input(opts.MACGrantsInput).([]MACGrant)
+		}
+		var devices DeviceSet
+		if opts.DevicesInput != "" {
+			devices, _ = objects.Input(opts.DevicesInput).(DeviceSet)
 		}
 		generation++
 		ix := Build(Input{
 			ClientGroups: objects.ClientGroups(),
+			MACGrants:    grants,
 			Policies:     objects.Policies(),
 			BlockLists:   objects.BlockLists(),
 			Lists:        objects.Lists(),
+			Devices:      devices,
 			Generation:   generation,
 		}, opts)
 		if diags := ix.Diagnoses(); !slices.Equal(diags, last) {
@@ -82,6 +94,21 @@ func (s Source) Index() *Index {
 	}
 	ix, _ := zonecache.View[*Index](snap, ViewName)
 	return ix
+}
+
+// SyncedIndex returns the Index of the current snapshot, and whether that
+// snapshot has the objects of the store or of local.db. The snapshot before
+// the first sync has an empty object set, so its Index references no list.
+func (s Source) SyncedIndex() (*Index, bool) {
+	if s.Cache == nil {
+		return nil, false
+	}
+	snap := s.Cache.Snapshot()
+	if snap == nil {
+		return nil, false
+	}
+	ix, _ := zonecache.View[*Index](snap, ViewName)
+	return ix, snap.State != zonecache.Unsynced
 }
 
 // Static is a Source that always returns the same Index (tests, tools).

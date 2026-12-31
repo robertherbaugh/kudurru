@@ -86,12 +86,49 @@ describe.each(PAGE_PATHS)("%s", (name) => {
     }
   });
 
+  test("the theme initializes before CSS and includes both OS fallbacks", () => {
+    const head = pages[name]!.split("</head>")[0]!;
+    expect(head).toContain('<meta name="color-scheme" content="light dark">');
+    expect(head).toContain('<meta name="theme-color" content="#F7F3EA" media="(prefers-color-scheme: light)" data-scheme="light">');
+    expect(head).toContain('<meta name="theme-color" content="#182522" media="(prefers-color-scheme: dark)" data-scheme="dark">');
+    const init = head.search(/<script src="\/assets\/theme-init-[\w-]+\.js"><\/script>/);
+    expect(init).toBeGreaterThan(-1);
+    expect(init).toBeLessThan(head.indexOf('<link rel="stylesheet"'));
+    expect(pages[name]).toContain('<div class="theme-switch" role="group" aria-label="Color theme" hidden>');
+  });
+
+  test("header and footer carry both complete logo variants", () => {
+    const variants = [
+      ["light", "mixed", 192, 64], ["dark", "mixed-paper", 192, 64],
+      ["light", "mixed-tagline", 360, 150], ["dark", "mixed-paper-tagline", 360, 150],
+    ];
+    for (const [theme, variant, width, height] of variants) {
+      expect(pages[name]).toMatch(new RegExp(`<img class="logo-${theme}" src="/assets/kudurru-logo-${variant}-[a-f0-9]{10}\\.png" width="${width}" height="${height}" alt="kudurru[^"]*"`));
+    }
+  });
+
   test("external links are https and open safely", () => {
     for (const a of pages[name]!.matchAll(/<a\b[^>]*href="(https?:[^"]*)"[^>]*>/g)) {
       expect(a[1]!.startsWith("https://")).toBe(true);
       expect(a[0]).toContain('rel="noopener"');
     }
   });
+});
+
+test("the bundled bootstrap is a classic script that ignores denied and invalid storage", async () => {
+  const path = /<script src="(\/assets\/theme-init-[\w-]+\.js)"><\/script>/.exec(pages["index.html"]!)?.[1];
+  expect(path).toBeTruthy();
+  const script = await readFile(join(out, path!), "utf8");
+  const run = new Function("localStorage", "document", script);
+  for (const saved of ["light", "dark", "auto", "system", null, new Error("storage denied")]) {
+    const dataset: Record<string, string> = {};
+    run({ getItem: (key: string) => {
+      if (saved instanceof Error) throw saved;
+      expect(key).toBe("kudurru-theme");
+      return saved;
+    } }, { documentElement: { dataset } });
+    expect(dataset.theme).toBe(saved === "dark" || saved === "light" ? saved : undefined);
+  }
 });
 
 test("the home page links to the docs and the repository and carries the version", () => {
@@ -343,7 +380,8 @@ describe("the license page", () => {
     expect(page).toContain("mailto:hello@kudurru.io?subject=kudurru%20commercial%20license");
     expect(page).not.toContain("Apache-2.0");
     // One row per row of the table in content.ts, each with its three cells.
-    expect(page.match(/<tr><th scope="row">/g)?.length).toBe(11);
+    expect(page.match(/<tr><th scope="row">/g)?.length).toBe(13);
+    expect(page).toContain('<td>No</td><td>Up to 100</td><td>Licensed number*</td>');
   });
 
   test("without a key a node has one policy, the default one", () => {
@@ -385,7 +423,7 @@ describe("the key request form", () => {
 
   test("has the fields the personal and the business request need", () => {
     const page = pages["license/index.html"]!;
-    for (const name of ["kind", "name", "email", "personal-use", "noncommercial", "edition", "company", "business-nodes", "business-use", "website"]) {
+    for (const name of ["kind", "name", "email", "personal-use", "noncommercial", "edition", "company", "business-nodes", "business-devices", "business-use", "website"]) {
       expect(page).toContain(`name="${name}"`);
     }
     const editions = [...page.matchAll(/<input\b[^>]*\bname="edition"[^>]*>/g)].map((match) => match[0]);
@@ -396,6 +434,8 @@ describe("the key request form", () => {
     // The server's limits are on the inputs too.
     expect(page).toMatch(/name="personal-use"[^>]*maxlength="1000"/);
     expect(page).toMatch(/name="name"[^>]*maxlength="200"/);
+    expect(page).toMatch(/<input type="number" name="business-devices" min="0" max="100000"[^>]*>/);
+    expect(page).not.toMatch(/name="business-devices"[^>]*required/);
     // The honeypot is out of the accessibility tree and the tab order.
     expect(page).toMatch(/aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1"/);
   });
@@ -406,8 +446,8 @@ describe("the key request form", () => {
     expect(page).toContain('<a href="/license/text/" target="_blank" rel="noopener">Kudurru Community License</a>).');
   });
 
-  test("says that a personal key is approved before it is mailed", () => {
-    expect(pages["license/index.html"]).toContain("After you confirm, we review the request and email your key once it is approved.");
+  test("says that a personal key follows the confirmation, and that a few requests are reviewed first", () => {
+    expect(pages["license/index.html"]).toContain("After you confirm, we email your key. A few requests need a review first; we then tell you by email.");
   });
 
   test("says where a business request goes, and the email it falls back to", () => {

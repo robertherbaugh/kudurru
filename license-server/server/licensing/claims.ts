@@ -1,14 +1,19 @@
 // The portal's issue policy (design spec §0.3-0.4, §6 "Admin license
 // actions"): what it agrees to sign, shared by issue, renew, change, request
 // approval and the personal flow so the rules cannot drift apart. The nodes
-// know none of these rules (a key is checked for shape and dates only), so
-// this is the one place they are enforced:
+// also enforce their own plan-specific feature rules. This is the portal's
+// shared policy for terms before signing:
 //
 // - licensee: the public form's name rules (1-200 UTF-16 code units after
 //   Go's TrimSpace, not blank, no control characters, no lone surrogates);
 // - nodes 1 to MAX_NODES; personal at most PERSONAL_MAX_NODES;
-// - features null (every feature, including later ones) or a non-empty list
-//   of known, distinct features; personal always null;
+// - devices null (no device number in the key) or 1 to MAX_DEVICES;
+//   personal always null, because the node grants PERSONAL_DEVICES for every
+//   personal key (dev-docs/device-agent.md 10.1); a list of features and a
+//   number go together: neither names devices without the other;
+// - features null (all available to the plan, including later ones) or a
+//   non-empty list of known, distinct features; personal always null;
+//   explicit branding requires enterprise;
 // - expiresOn tomorrow at the earliest and at most MAX_TERM_DAYS ahead;
 //   personal at most PERSONAL_TERM_DAYS + RENEW_WINDOW_DAYS ahead; trial at
 //   most TRIAL_MAX_DAYS ahead;
@@ -18,8 +23,10 @@ import type { Feature, Plan } from '../../shared/catalog';
 import {
   isFeature,
   ISSUER,
+  MAX_DEVICES,
   MAX_NODES,
   MAX_TERM_DAYS,
+  PERSONAL_DEVICES,
   PERSONAL_MAX_NODES,
   PERSONAL_TERM_DAYS,
   RENEW_WINDOW_DAYS,
@@ -35,7 +42,9 @@ export interface KeyTerms {
   licensee: string;
   plan: Plan;
   nodes: number;
-  /** null: every feature, including ones added later. */
+  /** The device number; null: the key names none (deviceLimitOf says what that grants). Always null for a personal key. */
+  devices: number | null;
+  /** null: all features available to the plan, including ones added later. */
   features: readonly string[] | null;
   expiresOn: ExpiresOn;
 }
@@ -46,6 +55,18 @@ export const MAX_LICENSEE_LENGTH = 200;
 /** The licensee validator of request bodies: Go-trimmed, then the public form's name rules. */
 export const licenseeField: Validator<string> = v.string({ min: 1, max: MAX_LICENSEE_LENGTH, trim: true });
 
+/**
+ * The device number in a body that cannot set one: renewing signs the terms
+ * a license already has (Change edits them), importing keeps what the token
+ * says, and a personal key takes no number (asking for one, approving,
+ * renewing). Any value but null is refused instead of silently dropped, so
+ * nobody believes the key carries it.
+ */
+export const noDevicesField = v.optional(v.nullable(v.refine(v.int(), () => false)));
+
+/** Why a personal key takes no device number. */
+export const PERSONAL_DEVICES_FIXED = `A personal key always covers ${PERSONAL_DEVICES} managed devices and carries no device number.`;
+
 /** Whether `s` (already trimmed) is a licensee the portal signs. */
 export function isValidLicensee(s: string): boolean {
   return s === goTrimSpace(s) && s.length >= 1 && s.length <= MAX_LICENSEE_LENGTH && !goBlank(s) && !hasControlChars(s) && !hasLoneSurrogate(s);
@@ -53,7 +74,7 @@ export function isValidLicensee(s: string): boolean {
 
 /** One failed rule: the body field and a sentence for people. */
 export interface PolicyIssue {
-  field: 'licensee' | 'plan' | 'nodes' | 'features' | 'expiresOn';
+  field: 'licensee' | 'plan' | 'nodes' | 'devices' | 'features' | 'expiresOn';
   message: string;
 }
 
@@ -75,9 +96,21 @@ export function policyIssues(terms: KeyTerms, now: Date): PolicyIssue[] {
     issues.push({ field: 'nodes', message: `A personal key covers at most ${PERSONAL_MAX_NODES} nodes.` });
   }
 
+  if (terms.devices !== null) {
+    if (terms.plan === 'personal') issues.push({ field: 'devices', message: PERSONAL_DEVICES_FIXED });
+    else if (!Number.isSafeInteger(terms.devices) || terms.devices < 1 || terms.devices > MAX_DEVICES) {
+      issues.push({ field: 'devices', message: `The device number must be a whole number from 1 to ${MAX_DEVICES}, or empty.` });
+    } else if (terms.features !== null && !terms.features.includes('devices')) {
+      issues.push({ field: 'features', message: 'A key with a device number must include Managed devices.' });
+    }
+  } else if (terms.plan !== 'personal' && terms.features?.includes('devices')) {
+    issues.push({ field: 'devices', message: 'Managed devices need a device number.' });
+  }
+
   if (terms.features !== null) {
-    if (terms.plan === 'personal') issues.push({ field: 'features', message: 'A personal key always grants every feature.' });
-    else if (terms.features.length === 0) issues.push({ field: 'features', message: 'Choose at least one feature, or grant every feature.' });
+    if (terms.plan !== 'enterprise' && terms.features.includes('branding')) issues.push({ field: 'features', message: 'Custom branding requires the Enterprise plan.' });
+    else if (terms.plan === 'personal') issues.push({ field: 'features', message: 'A personal key always grants all features available to Personal.' });
+    else if (terms.features.length === 0) issues.push({ field: 'features', message: 'Choose at least one feature, or grant all features available to the plan.' });
     else if (!terms.features.every(isFeature)) {
       const unknown = terms.features.filter((f) => !isFeature(f));
       issues.push({ field: 'features', message: `This portal does not know the feature ${unknown.join(', ')}: choose from the known features.` });
@@ -115,8 +148,8 @@ export function assertPolicy(terms: KeyTerms, now: Date, fieldOf: (field: Policy
 
 /**
  * The claims of a key for `terms`, signed at `now` (spec §0.4: iat = now in
- * whole seconds, no nbf, exp = expFor(expiresOn), features omitted when
- * null). The current key of a license always equals this except iat and
+ * whole seconds, no nbf, exp = expFor(expiresOn), devices and features
+ * omitted when null). The current key of a license always equals this except iat and
  * kid (spec §4).
  */
 export function claimsFor(licenseId: string, terms: KeyTerms, now: Date): Claims {
@@ -129,6 +162,7 @@ export function claimsFor(licenseId: string, terms: KeyTerms, now: Date): Claims
     iat: unixSeconds(now),
     exp: expFor(terms.expiresOn),
   };
+  if (terms.devices !== null) claims.devices = terms.devices;
   // Unknown names (imported keys) never reach here: policyIssues refuses
   // them and the signer refuses them again.
   if (terms.features !== null) claims.features = [...terms.features] as Feature[];

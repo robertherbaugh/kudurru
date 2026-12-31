@@ -3,8 +3,9 @@
 // answer, BodyOf for a mutation's body), so pages never spell a URL or a
 // wire type. Query keys are [routeId, params, query]; a successful
 // mutation refetches what is on screen (everything but the session, the
-// catalog and the sign-in config), which keeps lists, detail pages, counts
-// and the audit trail in step without a hand-kept invalidation map.
+// catalog and the sign-in config, unless it says that it changes them),
+// which keeps lists, detail pages, counts and the audit trail in step
+// without a hand-kept invalidation map.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query';
 import type { AuditQuery, BusinessRequestListQuery, CustomerListQuery, LicenseListQuery, OrderFormListQuery, RequestListQuery, ResponseOf, UserListQuery } from '@shared/api';
 import type { RouteId } from '@shared/routes';
@@ -35,23 +36,26 @@ export function useRouteQuery<Id extends RouteId>(id: Id, args: CallArgs<Id>, op
   });
 }
 
-/** Queries that a mutation never makes stale. */
+/** Queries that a mutation does not make stale, unless it says so (RouteMutationOptions). */
 const STABLE: ReadonlySet<unknown> = new Set<unknown>([SESSION_KEY[0], 'catalog', 'authConfig', 'myInvitePreview']);
 
 export interface RouteMutationOptions {
   /** Also refetch the session (a change to the signed-in person's own roles). */
   refreshSession?: boolean;
+  /** Also refetch the catalog (a change to the portal's settings: Catalog.approvalRequired). */
+  refreshCatalog?: boolean;
 }
 
 /** A mutating route call; on success everything on screen refetches. */
 export function useRouteMutation<Id extends RouteId>(id: Id, opts: RouteMutationOptions = {}) {
   const client = useApi();
   const qc = useQueryClient();
+  const stable = (key: unknown) => STABLE.has(key) && !(opts.refreshSession && key === SESSION_KEY[0]) && !(opts.refreshCatalog && key === 'catalog');
   return useMutation({
     mutationFn: (args: CallArgs<Id>) => callRoute(client, id, args),
     onSuccess: () => {
       // Not awaited: the caller's onSuccess (close, navigate, show the invite link) runs at once.
-      void qc.invalidateQueries({ predicate: (q) => !STABLE.has(q.queryKey[0]) || (opts.refreshSession === true && q.queryKey[0] === SESSION_KEY[0]) });
+      void qc.invalidateQueries({ predicate: (q) => !stable(q.queryKey[0]) });
     },
   });
 }

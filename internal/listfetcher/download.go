@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/robertherbaugh/kudurru/internal/blocking/parser"
+	"github.com/robertherbaugh/kudurru/internal/downloadpolicy"
 	"github.com/robertherbaugh/kudurru/internal/version"
 )
 
@@ -48,6 +49,9 @@ type DownloadOptions struct {
 	// DefaultHTTPTimeout, the proxy from the environment and, unless
 	// AllowLocalAddresses is set, a dialer that refuses local addresses.
 	Client *http.Client
+	// HTTPSOnly rejects HTTP initial requests and redirects before transport.
+	// Cached bodies and ConfigMap sources keep their existing behavior.
+	HTTPSOnly bool
 	// AllowLocalAddresses lets list URLs reach loopback, link-local
 	// (169.254.0.0/16 and fe80::/10: cloud metadata services), unspecified,
 	// multicast and the known cloud metadata addresses
@@ -95,6 +99,9 @@ func NewDownloader(cache *DiskCache, opts DownloadOptions) *Downloader {
 		} else {
 			opts.Client = guardedClient()
 		}
+	}
+	if opts.HTTPSOnly {
+		opts.Client = downloadpolicy.HTTPSOnly(opts.Client)
 	}
 	if opts.MaxHTTPSize <= 0 {
 		opts.MaxHTTPSize = DefaultMaxHTTPSize
@@ -158,7 +165,7 @@ func (d *Downloader) Fetch(ctx context.Context, src Source, origin string) (Resu
 	}
 	u, err := url.Parse(src.Key)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return Result{}, fmt.Errorf("%w: %q", ErrUnsupportedURL, src.Key)
+		return Result{}, fmt.Errorf("%w: %q", ErrUnsupportedURL, redact(src.Key))
 	}
 	if !d.opts.AllowLocalAddresses {
 		if err := checkURLHost(u); err != nil {
@@ -205,6 +212,13 @@ func (d *Downloader) fetchOnce(ctx context.Context, src Source, origin string) (
 	}
 	resp, err := d.opts.Client.Do(req)
 	if err != nil {
+		// net/http wraps errors with the URL, which can contain tokens.
+		if wrapped, ok := errors.AsType[*url.Error](err); ok {
+			err = wrapped.Err
+		}
+		if errors.Is(err, downloadpolicy.ErrHTTPSRequired) {
+			return Result{}, false, downloadpolicy.ErrHTTPSRequired
+		}
 		if errors.Is(err, ErrLocalAddress) {
 			return Result{}, false, fmt.Errorf("listfetcher: GET %s: %w", redact(src.Key), err)
 		}

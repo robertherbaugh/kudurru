@@ -27,7 +27,7 @@ test('opening the link previews the request and the terms, and decides nothing',
   expect(screen.getByText('grace@example.org')).toBeInTheDocument();
   expect(screen.getByText('DNS for my homelab')).toBeInTheDocument();
   expect(screen.getByText('kudurru.io form')).toBeInTheDocument();
-  expect(screen.getByText('Approval required')).toBeInTheDocument();
+  expect(screen.getByText('Daily automatic approvals used up')).toBeInTheDocument();
   expect(screen.getByText('A new license')).toBeInTheDocument();
   expect(screen.getByText('2027-10-12 (UTC)')).toBeInTheDocument();
   expect(screen.getByText('2027-11-11 (UTC)')).toBeInTheDocument();
@@ -163,7 +163,7 @@ test('a 409 on a request still open says why approving failed and keeps Reject',
   expect(screen.getByRole('link', { name: 'Open the requests in the portal' })).toHaveAttribute('href', '/requests');
   expect(screen.getByText('Approving renews')).toBeInTheDocument();
   // Approving with the default terms cannot work; rejecting, as the server suggests, still can.
-  expect(screen.getByRole('button', { name: 'Approve and send the key' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Approve and send the key' })).toHaveAttribute('aria-disabled', 'true');
   const reject = screen.getByRole('button', { name: 'Reject' });
   expect(reject).toBeEnabled();
   fireEvent.click(reject);

@@ -130,6 +130,23 @@ Takes (dict "root" $ "sidecar" bool).
 {{- if or (eq $m "deployment") (eq $m "daemonset") }}true{{ end -}}
 {{- end -}}
 
+{{/* edge.devices; an unquoted off is the boolean false in YAML 1.1. */}}
+{{- define "kudurru.edge.devices" -}}
+{{- $d := toString .Values.edge.devices -}}
+{{- if has $d (list "" "false") }}off{{ else }}{{ $d }}{{ end -}}
+{{- end -}}
+
+{{/* Legacy data claim selection is independent of separate component mounts. */}}
+{{- define "kudurru.dataPersistence" -}}
+{{- if include "kudurru.standalone" . -}}
+{{- if .Values.persistence.standalone.enabled }}{{ toYaml .Values.persistence.standalone }}{{ end -}}
+{{- else if .Values.persistence.querylog.enabled -}}
+{{ toYaml .Values.persistence.querylog }}
+{{- else if .Values.persistence.local.enabled -}}
+{{ toYaml .Values.persistence.local }}
+{{- end -}}
+{{- end -}}
+
 {{/* Workload kind of the kudurru pods. */}}
 {{- define "kudurru.workloadKind" -}}
 {{- if include "kudurru.standalone" . -}}
@@ -234,6 +251,11 @@ D106) and hot-reloads it, so settings changes do not roll the pods.
 {{- if $s.doh.enabled }}{{ $_ := set $listeners "doh" (list (dict "address" (printf "0.0.0.0:%d" (int $s.doh.port)) "path" "/dns-query" "tls" $tls)) }}{{ end -}}
 {{- if $s.doh3.enabled }}{{ $_ := set $listeners "doh3" (list (dict "address" (printf "0.0.0.0:%d" (int $s.doh3.port)) "path" "/dns-query" "tls" $tls)) }}{{ end -}}
 {{- end -}}
+{{- with .Values.dns.devices -}}
+{{- if .enabled -}}
+{{- $_ := set $listeners "devices" (dict "address" (printf "0.0.0.0:%d" (int .port)) "http3" .http3) -}}
+{{- end -}}
+{{- end -}}
 {{- if .Values.blockPage.enabled -}}
 {{- $bp := dict "http" (printf ":%d" (int .Values.blockPage.httpPort)) -}}
 {{- if .Values.blockPage.https.enabled }}{{ $_ := set $bp "https" (printf ":%d" (int .Values.blockPage.https.port)) }}{{ end -}}
@@ -245,8 +267,11 @@ D106) and hot-reloads it, so settings changes do not roll the pods.
 {{- $_ := set $listeners "proxyProtocolFrom" .Values.edge.proxyProtocolFrom -}}
 {{- $_ := set $listeners "proxyProtocolSecretFile" "/etc/kudurru/secrets/proxy/proxy-protocol-secret" -}}
 {{- end -}}
+{{- $node := dict "dataDir" "/var/lib/kudurru" -}}
+{{- if .Values.persistence.querylog.separate }}{{ $_ := set $node "querylogDir" "/var/lib/kudurru-querylog" }}{{ end -}}
+{{- if .Values.persistence.local.separate }}{{ $_ := set $node "localDir" "/var/lib/kudurru-local" }}{{ end -}}
 {{- $base := dict
-    "node" (dict "dataDir" "/var/lib/kudurru")
+    "node" $node
     "listeners" $listeners
     "store" (dict "driver" (ternary "sqlite" "kube" (eq $standalone "true"))) -}}
 {{- if $standalone -}}
@@ -256,13 +281,23 @@ D106) and hot-reloads it, so settings changes do not roll the pods.
 {{- $_ := set $base "objectsDir" "" -}}
 {{- end -}}
 {{- if .Values.externalDNS.webhook.enabled -}}
-{{- $_ := set $base "externalDNS" (dict "webhook" (dict "listen" (printf ":%d" (int .Values.externalDNS.webhook.port)))) -}}
+{{- $_ := set $base "externalDNS" (dict "webhook" (dict "enabled" true "listen" (printf ":%d" (int .Values.externalDNS.webhook.port)))) -}}
 {{- end -}}
+{{- $auth := dict -}}
 {{- with .Values.auth.oidc.providers -}}
-{{- $_ := set $base "auth" (dict "identityProviders" .) -}}
+{{- $_ := set $auth "identityProviders" . -}}
+{{- end -}}
+{{- if eq (include "kudurru.impersonate" .) "true" -}}
+{{- $_ := set $auth "kubernetes" (dict "mode" "impersonate") -}}
+{{- end -}}
+{{- if $auth -}}
+{{- $_ := set $base "auth" $auth -}}
 {{- end -}}
 {{- if .Values.dhcp.enabled -}}
 {{- $_ := set $base "dhcp" (dict "enabled" true "serverIP" .Values.dhcp.serverAddress "interface" .Values.dhcp.interface) -}}
+{{- end -}}
+{{- if .Values.externalZones.enabled -}}
+{{- $_ := set $base "externalZones" (dict "enabled" true) -}}
 {{- end -}}
 {{- $cfg := mergeOverwrite $base (deepCopy (.Values.config.node | default dict)) -}}
 {{- toYaml $cfg -}}
@@ -288,6 +323,29 @@ D106) and hot-reloads it, so settings changes do not roll the pods.
 {{- fail "dhcp.enabled reaches clients through a relay and its LoadBalancer Service; it does not support hostNetwork.enabled" -}}
 {{- end -}}
 {{- end -}}
+{{- $kubeAuth := ($v.auth.kubernetes | default dict) -}}
+{{- $kubeMode := $kubeAuth.mode | default "sar" -}}
+{{- if not (has $kubeMode (list "sar" "impersonate")) -}}
+{{- fail (printf "auth.kubernetes.mode must be sar or impersonate, not %q" $kubeMode) -}}
+{{- end -}}
+{{- if and (eq $kubeMode "impersonate") (eq $v.mode "standalone") -}}
+{{- fail "auth.kubernetes.mode=impersonate needs mode kubernetes: it impersonates principals at the Kubernetes apiserver" -}}
+{{- end -}}
+{{- range $src, $tree := dict "config.node" ($v.config.node | default dict) "config.settings" ($v.config.settings | default dict) -}}
+{{- $set := (($tree.auth | default dict).kubernetes | default dict).mode -}}
+{{- if and $set (ne (toString $set) $kubeMode) -}}
+{{- fail (printf "set auth.kubernetes.mode, not %s.auth.kubernetes.mode: the chart grants the impersonate permission only from auth.kubernetes.mode" $src) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $v.externalZones.enabled (eq $v.mode "standalone") -}}
+{{- fail "externalZones.enabled reads Kubernetes Ingresses, routes and Services and needs mode kubernetes" -}}
+{{- end -}}
+{{- range $src, $tree := dict "config.node" ($v.config.node | default dict) "config.settings" ($v.config.settings | default dict) -}}
+{{- $set := ($tree.externalZones | default dict).enabled -}}
+{{- if and (not (kindIs "invalid" $set)) (ne (toString $set) (toString $v.externalZones.enabled)) -}}
+{{- fail (printf "set externalZones.enabled, not %s.externalZones.enabled: the chart grants the RBAC to read the source kinds only from externalZones.enabled" $src) -}}
+{{- end -}}
+{{- end -}}
 {{- if not (has $v.service.api.sessionAffinity (list "None" "ClientIP")) -}}
 {{- fail "service.api.sessionAffinity must be None or ClientIP" -}}
 {{- end -}}
@@ -303,7 +361,13 @@ D106) and hot-reloads it, so settings changes do not roll the pods.
 {{- if not (has $v.edge.mode (list "deployment" "sidecar" "daemonset")) -}}
 {{- fail (printf "edge.mode must be deployment, sidecar or daemonset, not %q" $v.edge.mode) -}}
 {{- end -}}
+{{- $hmacRefs := $v.vip.keepalived.hmacKeySecrets -}}
+{{- if not (kindIs "slice" $hmacRefs) }}{{ fail "vip.keepalived.hmacKeySecrets must be a list of Secret references" }}{{ end -}}
+{{- if gt (len $hmacRefs) 255 }}{{ fail "vip.keepalived.hmacKeySecrets allows at most 255 references" }}{{ end -}}
+{{- if and $hmacRefs (ne $v.vip.provider "keepalived") }}{{ fail "vip.keepalived.hmacKeySecrets requires vip.provider=keepalived" }}{{ end -}}
+{{- if and $hmacRefs (or $v.vip.keepalived.existingSecret $v.vip.keepalived.hmacSecret) }}{{ fail "per-VRID HMAC references cannot be combined with shared existingSecret or hmacSecret" }}{{ end -}}
 {{- if eq $v.vip.provider "keepalived" -}}
+{{- if gt (len $v.vip.keepalived.vips) 255 }}{{ fail "keepalived allows at most 255 VIP VRIDs" }}{{ end -}}
 {{- if not $v.edge.enabled }}{{ fail "vip.provider=keepalived needs edge.enabled=true (the VIP owner must run dnsdist on :53, §5.4)" }}{{ end -}}
 {{- if eq $v.edge.mode "sidecar" }}{{ fail "vip.provider=keepalived cannot be combined with edge.mode=sidecar" }}{{ end -}}
 {{- $names := dict -}}
@@ -315,22 +379,45 @@ D106) and hot-reloads it, so settings changes do not roll the pods.
 {{- if not (contains "/" .address) }}{{ fail "keepalived VIP address must be in CIDR form (10.0.0.53/24)" }}{{ end -}}
 {{- if not .interface }}{{ fail "vip.keepalived.interface or a VIP interface is required with vip.provider=keepalived" }}{{ end -}}
 {{- if not (regexMatch "^[A-Za-z0-9_.:-]+$" .interface) }}{{ fail "keepalived VIP interface is invalid" }}{{ end -}}
-{{- if or (not (regexMatch "^[0-9]+$" (toString .vrid))) (lt (int .vrid) 1) (gt (int .vrid) 255) }}{{ fail "keepalived VIP vrid must be an integer in 1-255" }}{{ end -}}
+{{- if or (not (regexMatch "^[0-9]+$" (toString .vrid))) (lt (atoi (toString .vrid)) 1) (gt (atoi (toString .vrid)) 255) }}{{ fail "keepalived VIP vrid must be an integer in 1-255" }}{{ end -}}
 {{- if or (not (regexMatch "^[0-9]+$" (toString .preemptDelay))) (gt (int .preemptDelay) 1000) }}{{ fail "keepalived VIP preemptDelay must be an integer in 0-1000" }}{{ end -}}
 {{- if hasKey $names .name }}{{ fail "keepalived VIP names must be unique" }}{{ end -}}
-{{- if hasKey $vrids (toString .vrid) }}{{ fail "keepalived VIP VRIDs must be unique" }}{{ end -}}
+{{- if hasKey $vrids (toString (atoi (toString .vrid))) }}{{ fail "keepalived VIP VRIDs must be unique" }}{{ end -}}
 {{/* Compare host text without the prefix length. Alternate IPv6 spellings
 are checked by the supervisor's parsed-address validation. */}}
 {{- $address := first (splitList "/" .address) -}}
 {{- if hasKey $addresses $address }}{{ fail "keepalived VIP addresses must be unique" }}{{ end -}}
 {{- $_ := set $names .name true -}}
-{{- $_ := set $vrids (toString .vrid) true -}}
+{{- $_ := set $vrids (toString (atoi (toString .vrid))) true -}}
 {{- $_ := set $addresses $address true -}}
 {{- end -}}
+{{- $mapped := dict -}}
+{{- range $hmacRefs -}}
+{{- if not (kindIs "map" .) }}{{ fail "hmacKeySecrets entries must be Secret references" }}{{ end -}}
+{{- range $field := keys . -}}
+{{- if not (has $field (list "vrid" "secretName" "key")) }}{{ fail "hmacKeySecrets entries accept only vrid, secretName and key; no key values" }}{{ end -}}
+{{- end -}}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,2}$" (toString .vrid))) (gt (atoi (toString .vrid)) 255) }}{{ fail "HMAC reference vrid must be an integer in 1-255" }}{{ end -}}
+{{- $id := toString (atoi (toString .vrid)) -}}
+{{- if hasKey $mapped $id }}{{ fail "HMAC reference VRIDs must be unique" }}{{ end -}}
+{{- if not (hasKey $vrids $id) }}{{ fail "HMAC reference VRID has no configured VIP" }}{{ end -}}
+{{- if not (kindIs "string" .secretName) }}{{ fail "HMAC reference secretName is required" }}{{ end -}}
+{{- if or (gt (len .secretName) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" .secretName)) }}{{ fail "HMAC reference secretName must be a valid Kubernetes Secret name" }}{{ end -}}
+{{- range (splitList "." .secretName) -}}
+{{- if gt (len .) 63 }}{{ fail "HMAC reference Secret name labels must be at most 63 characters" }}{{ end -}}
+{{- end -}}
+{{- if not (kindIs "string" .key) }}{{ fail "HMAC reference key is required" }}{{ end -}}
+{{- if or (gt (len .key) 253) (not (regexMatch "^[A-Za-z0-9._-]+$" .key)) }}{{ fail "HMAC reference key must be a valid Kubernetes Secret key" }}{{ end -}}
+{{- $_ := set $mapped $id true -}}
+{{- end -}}
+{{- if and $hmacRefs (ne (len $mapped) (len $vrids)) }}{{ fail "HMAC references must cover every configured VIP VRID" }}{{ end -}}
 {{- if and $v.vip.keepalived.vrrpInterface (not (regexMatch "^[A-Za-z0-9_.:-]+$" $v.vip.keepalived.vrrpInterface)) }}{{ fail "vip.keepalived.vrrpInterface is invalid" }}{{ end -}}
 {{- end -}}
 {{- if and (has $v.vip.provider (list "kube-vip" "metallb")) (not $v.vip.address) -}}
 {{- fail (printf "vip.address is required with vip.provider=%s" $v.vip.provider) -}}
+{{- end -}}
+{{- if and (has $v.vip.provider (list "kube-vip" "metallb")) (ne $v.service.dns.type "LoadBalancer") -}}
+{{- fail "Service-based vip.provider requires service.dns.type=LoadBalancer" -}}
 {{- end -}}
 {{- if include "kudurru.anyTLS" . -}}
 {{- if and $v.edge.enabled (not $v.edge.tlsSecretName) }}{{ fail "service.dot/doh/doq/doh3 with edge.enabled need edge.tlsSecretName (dnsdist terminates TLS)" }}{{ end -}}
@@ -341,6 +428,22 @@ are checked by the supervisor's parsed-address validation. */}}
 {{- end -}}
 {{- if and (eq $v.mode "kubernetes") $v.hostNetwork.enabled (or $v.persistence.querylog.enabled $v.persistence.local.enabled) -}}
 {{- fail "persistence.querylog/local need per-pod claims, which a hostNetwork DaemonSet cannot have; use extraVolumes (hostPath) instead" -}}
+{{- end -}}
+{{- range $name := list "querylog" "local" -}}
+{{- $p := index $v.persistence $name -}}
+{{- if $p.separate -}}
+{{- $path := printf "/var/lib/kudurru-%s" $name -}}
+{{- $key := printf "%sDir" $name -}}
+{{- $node := ($v.config.node.node | default dict) -}}
+{{- if and (hasKey $node $key) (ne (index $node $key) $path) -}}
+{{- fail (printf "persistence.%s.separate requires config.node.node.%s=%s" $name $key $path) -}}
+{{- end -}}
+{{- if $p.enabled -}}
+{{- if or (ne (len $p.accessModes) 1) (not (has (first $p.accessModes) (list "ReadWriteOnce" "ReadWriteOncePod"))) -}}
+{{- fail (printf "persistence.%s.separate requires ReadWriteOnce or ReadWriteOncePod; SQLite needs node-local compatible storage, never RWX/NFS" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- if and $v.ingress.enabled (not $v.ingress.host) -}}
 {{- fail "ingress.host is required when ingress.enabled" -}}
@@ -356,6 +459,68 @@ are checked by the supervisor's parsed-address validation. */}}
 {{- if and $v.ingress.enabled $v.ingress.traefik.sticky.enabled (or (eq $v.ingress.kind "IngressRoute") (eq $v.ingress.className "traefik")) -}}
 {{- if not (has $v.ingress.traefik.sticky.cookie.sameSite (list "none" "lax" "strict" "None" "Lax" "Strict")) }}{{ fail "ingress.traefik.sticky.cookie.sameSite must be none, lax or strict" }}{{ end -}}
 {{- end -}}
+{{- if not $v.agentIngress -}}
+{{- fail "the values are those of an older chart: run helm upgrade with --reset-then-reuse-values instead of --reuse-values" -}}
+{{- end -}}
+{{- if not (has $v.agentIngress.kind (list "Ingress" "IngressRoute")) -}}
+{{- fail "agentIngress.kind must be Ingress or IngressRoute" -}}
+{{- end -}}
+{{- with $v.agentIngress -}}
+{{- if .enabled -}}
+{{- if not .host }}{{ fail "agentIngress.host is required when agentIngress.enabled" }}{{ end -}}
+{{- if eq .kind "IngressRoute" -}}
+{{- if .tls }}{{ fail "IngressRoute uses agentIngress.traefik.tls, not agentIngress.tls" }}{{ end -}}
+{{- if not .traefik.entryPoints }}{{ fail "agentIngress.traefik.entryPoints must list at least one entry point" }}{{ end -}}
+{{- if regexMatch "[`[:space:]]" .host }}{{ fail "agentIngress.host must be a hostname without spaces or backticks" }}{{ end -}}
+{{- end -}}
+{{- $same := and $v.ingress.enabled (eq .host $v.ingress.host) (eq .className $v.ingress.className) (eq .kind $v.ingress.kind) -}}
+{{- if and $same (or (eq .kind "Ingress") (eq (toJson .traefik.entryPoints) (toJson $v.ingress.traefik.entryPoints))) -}}
+{{- fail "agentIngress.host is the host of ingress on the same controller, which publishes the whole dashboard there; use another host or className" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $edgeDevices := include "kudurru.edge.devices" . -}}
+{{- if not (has $edgeDevices (list "off" "allow" "only")) -}}
+{{- fail (printf "edge.devices must be off, allow or only, not %q" $edgeDevices) -}}
+{{- end -}}
+{{- if and $v.edge.enabled (ne $edgeDevices "off") -}}
+{{- if eq (include "kudurru.edge.mode" .) "sidecar" -}}
+{{- fail "edge.devices needs edge.mode deployment or daemonset: the sidecar has no PROXYv2 secret to carry a device credential; use dns.devices.enabled" -}}
+{{- end -}}
+{{- if not (or $v.service.doh.enabled $v.service.doh3.enabled) -}}
+{{- fail "edge.devices needs service.doh or service.doh3: device credentials arrive over DNS over HTTPS only" -}}
+{{- end -}}
+{{- end -}}
+{{- if $v.dns.devices.enabled -}}
+{{- $port := $v.dns.devices.port -}}
+{{- if or (not (regexMatch "^[0-9]+$" (toString $port))) (lt (int $port) 1) (gt (int $port) 65535) -}}
+{{- fail "dns.devices.port must be a port number in 1-65535" -}}
+{{- end -}}
+{{- $used := dict "8080" "the API" "8081" "the ops listener" "8082" "the internal listener" "9153" "the metrics" -}}
+{{- $_ := set $used (include "kudurru.dnsPort" .) "plain DNS" -}}
+{{- if eq (include "kudurru.edge.mode" .) "sidecar" }}{{ $_ := set $used "8084" "the edge supervisor" }}{{ end -}}
+{{- if or (not $v.edge.enabled) (eq (include "kudurru.edge.mode" .) "sidecar") -}}
+{{- $_ := set $used "53" "plain DNS" -}}
+{{- range $key := list "dot" "doh" -}}
+{{- $l := index $v.service $key -}}
+{{- if $l.enabled }}{{ $_ := set $used (toString $l.port) (printf "service.%s" $key) }}{{ end -}}
+{{- end -}}
+{{- if $v.dns.devices.http3 -}}
+{{- range $key := list "doq" "doh3" -}}
+{{- $l := index $v.service $key -}}
+{{- if $l.enabled }}{{ $_ := set $used (toString $l.port) (printf "service.%s" $key) }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $v.externalDNS.webhook.enabled }}{{ $_ := set $used (toString $v.externalDNS.webhook.port) "externalDNS.webhook" }}{{ end -}}
+{{- if $v.blockPage.enabled -}}
+{{- $_ := set $used (toString $v.blockPage.httpPort) "blockPage.httpPort" -}}
+{{- if $v.blockPage.https.enabled }}{{ $_ := set $used (toString $v.blockPage.https.port) "blockPage.https" }}{{ end -}}
+{{- end -}}
+{{- if hasKey $used (toString (int $port)) -}}
+{{- fail (printf "dns.devices.port %v is already used by %s" $port (index $used (toString (int $port)))) -}}
+{{- end -}}
+{{- end -}}
 {{- range $i, $p := $v.auth.oidc.providers -}}
 {{- if not $p.id }}{{ fail (printf "auth.oidc.providers[%d].id is required" $i) }}{{ end -}}
 {{- if and $p.clientSecretRef (include "kudurru.standalone" $) }}{{ fail (printf "auth.oidc.providers[%d]: clientSecretRef needs mode=kubernetes; use clientSecretFile with extraVolumes" $i) }}{{ end -}}
@@ -370,7 +535,7 @@ are checked by the supervisor's parsed-address validation. */}}
 
 {{/*
 The settings file (/etc/kudurru/settings/settings.yaml): config.settings,
-over the blockPage keys the blockPage values imply.
+over the keys that the blockPage and dns.devices values imply.
 */}}
 {{- define "kudurru.settings" -}}
 {{- $base := dict -}}
@@ -379,6 +544,9 @@ over the blockPage keys the blockPage values imply.
 {{- with .Values.blockPage.ipv4 }}{{ $_ := set $bp "ipv4" . }}{{ end -}}
 {{- with .Values.blockPage.ipv6 }}{{ $_ := set $bp "ipv6" . }}{{ end -}}
 {{- $_ := set $base "blockPage" $bp -}}
+{{- end -}}
+{{- if .Values.dns.devices.enabled -}}
+{{- $_ := set $base "devices" (dict "enabled" true) -}}
 {{- end -}}
 {{- toYaml (mergeOverwrite $base (deepCopy (.Values.config.settings | default dict))) -}}
 {{- end -}}
@@ -432,8 +600,45 @@ hostNetwork pods cannot set namespaced sysctls (docs/deploy/helm.md).
 {{- if not .Values.hostNetwork.enabled -}}
 {{- $edgeMode := include "kudurru.edge.mode" . -}}
 {{- $s := .Values.service -}}
-{{- if or (lt (int (include "kudurru.dnsPort" .)) 1024) (eq $edgeMode "sidecar") (and (not .Values.edge.enabled) (include "kudurru.anyTLS" .)) .Values.dhcp.enabled -}}
+{{- if or (lt (int (include "kudurru.dnsPort" .)) 1024) (eq $edgeMode "sidecar") (and (not .Values.edge.enabled) (include "kudurru.anyTLS" .)) (and .Values.dns.devices.enabled (lt (int .Values.dns.devices.port) 1024)) .Values.dhcp.enabled -}}
 true
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/* Fixed filenames only; no Secret metadata enters shell commands. */}}
+{{- define "kudurru.keepalived.hmacFiles" -}}
+{{- $files := list "vrrp-hmac" -}}
+{{- if .Values.vip.keepalived.hmacKeySecrets -}}
+{{- $files = list -}}
+{{- range .Values.vip.keepalived.hmacKeySecrets -}}
+{{- $files = append $files (printf "vrrp_hmac_%d" (atoi (toString .vrid))) -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $files -}}
+{{- end -}}
+
+{{/* DNS Service provider contract: ee/edge/vip.ServiceProvider, with render
+     parity tests in deploy. Explicit provider values override matching user
+     annotations; unrelated annotations are preserved. Preserve the historical
+     split-Service sharing key for provider=none (externally managed MetalLB). */}}
+{{- define "kudurru.dns.annotations" -}}
+{{- $svc := .Values.service.dns -}}
+{{- $ann := deepCopy ($svc.annotations | default dict) -}}
+{{- if eq .Values.vip.provider "kube-vip" -}}
+{{- $_ := set $ann "kube-vip.io/loadbalancerIPs" .Values.vip.address -}}
+{{- else if eq .Values.vip.provider "metallb" -}}
+{{- $_ := set $ann "metallb.io/loadBalancerIPs" .Values.vip.address -}}
+{{- if .Values.vip.metallbPool }}{{ $_ := set $ann "metallb.io/address-pool" .Values.vip.metallbPool }}{{ end -}}
+{{- end -}}
+{{- if and $svc.splitProtocols (has .Values.vip.provider (list "none" "metallb")) -}}
+{{- $_ := set $ann "metallb.io/allow-shared-ip" (include "kudurru.fullname" .) -}}
+{{- end -}}
+{{- toYaml $ann -}}
+{{- end -}}
+
+{{/* "true" when auth.kubernetes.mode=impersonate (D386): API writes run as
+the signed-in principal and the ClusterRole gains the impersonate verb. */}}
+{{- define "kudurru.impersonate" -}}
+{{- if eq ((.Values.auth.kubernetes | default dict).mode | default "sar") "impersonate" }}true{{ end -}}
 {{- end -}}

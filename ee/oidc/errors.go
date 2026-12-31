@@ -27,6 +27,8 @@ const (
 	CodeDistributedClaim = "distributed_groups"
 	CodeNotProvisioned   = "not_provisioned"
 	CodeNoBindings       = "no_bindings"
+	CodeAccountDisabled  = "account_disabled"
+	CodeUnavailable      = "unavailable"
 	CodeSessionTooLarge  = "session_too_large"
 	CodeInternal         = "internal"
 )

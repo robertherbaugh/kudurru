@@ -226,21 +226,65 @@ func TestWatchSettingsReloads(t *testing.T) {
 	}
 }
 
+// TestWatchSettingsIgnoresHalfWrittenFile: a poll that reads the file while
+// an editor writes it (first empty, then with its content) must not apply the
+// defaults of an empty file.
+func TestWatchSettingsIgnoresHalfWrittenFile(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "settings.yaml")
+	writeFile(t, settings, "cache: { maxEntries: 10 }\n")
+	env := []string{EnvSettingsFile + "=" + settings}
+	cfg, err := Load("", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewReloadable(cfg)
+	applied := make(chan int, 100)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- WatchSettings(ctx, r, WatchOptions{Environ: env, Poll: 10 * time.Millisecond, OnReload: func([]string, error) {
+			applied <- r.Current().Cache.MaxEntries
+		}})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	writeFile(t, settings, "")
+	time.Sleep(100 * time.Millisecond)
+	writeFile(t, settings, "cache: { maxEntries: 20 }\n")
+	select {
+	case got := <-applied:
+		if got != 20 {
+			t.Errorf("the first reload applied maxEntries %d, want 20", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the complete file was not applied")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestRestartRequired pins the keys applied without a restart; adding one
 // here means wiring a config.Reloadable subscriber in serve (reload.go).
 func TestRestartRequired(t *testing.T) {
-	hot := map[string]bool{"log.level": true}
+	hot := map[string]bool{"log.level": true, "objects": true} // objects has its own file watcher
 	for _, p := range []string{
+		"response.dns64.prefix", "response.dns64.excludeDomains", "response.dns64.excludeIPv4", "response.filterAAAA", "response.bogusNXDOMAIN", "response.nxdomainIPv4", "response.nxdomainIPv6", "response.ttl", "response.rebinding.enabled", "response.rebinding.privateDomains", "response.rebinding.bypassNetworks",
+		"control.allowedNetworks", "control.blockedQTypes", "control.answerIdentity", "control.nonRecursiveQueries", "dnssec.enabled", "dnssec.useBuiltinAnchors", "dnssec.trustAnchors", "dnssec.negativeTrustAnchors",
 		"upstreams.groups", "upstreams.bootstrap", "upstreams.conditional", "upstreams.ecs.mode", "upstreams.ecs.ipv4Prefix", "upstreams.ecs.ipv6Prefix",
-		"upstreams.recursion.dnssec", "upstreams.recursion.qnameMinimization", "upstreams.recursion.ipv6", "upstreams.recursion.trustAnchors", "upstreams.recursion.rootHints",
+		"upstreams.recursion.dnssec", "upstreams.recursion.anchorMode", "upstreams.recursion.qnameMinimization", "upstreams.recursion.ipv6", "upstreams.recursion.trustAnchors", "upstreams.recursion.rootHints", "upstreams.recursion.negativeTrustAnchors",
 		"cache.maxEntries", "cache.minTTL", "cache.maxTTL", "cache.negativeTTL", "cache.prefetch.threshold", "cache.prefetch.window",
 		"cache.serveStale.ttl", "cache.serveStale.answerTTL", "cache.serveStale.maxWait",
-		"blocking.enabled", "blocking.defaultResponse", "blocking.blockTTL", "blocking.customIP.v4", "blocking.customIP.v6",
+		"blocking.refreshInterval", "blocking.allowDegraded", "blocking.enabled", "blocking.defaultResponse", "blocking.blockTTL", "blocking.customIP.v4", "blocking.customIP.v6",
 		"blockPage.ipv4", "blockPage.ipv6", "blockPage.title", "blockPage.message", "blockPage.contact", "blockPage.showDetails",
 		"blockPage.dashboardURL", "blockPage.rateLimit",
+		"branding.name", "branding.logoLight", "branding.logoDark", "branding.favicon", "branding.accentColor",
 		"unblockRequests.enabled", "unblockRequests.rateLimit", "unblockRequests.maxPending", "unblockRequests.pendingExpiry", "unblockRequests.retention",
-		"querylog.privacy", "querylog.anonymize", "querylog.retention.raw", "querylog.retention.maxDBBytes",
-		"querylog.exclude.domains", "querylog.exclude.clients", "querylog.exclude.sudn",
+		"devices.enabled", "devices.instance", "devices.endpoints", "devices.defaultGroup", "devices.credentialMaxAge", "devices.recordAddress",
+		"devices.rateLimit.qps", "devices.rateLimit.burst",
+		"devices.enrollment.browser", "devices.enrollment.dashboardURL", "devices.enrollment.group", "devices.enrollment.requireApproval",
+		"querylog.enabled", "querylog.sink", "querylog.privacy", "querylog.anonymize", "querylog.retention.raw", "querylog.retention.maxDBBytes",
+		"querylog.exclude.domains", "querylog.exclude.clients", "querylog.exclude.sudn", "querylog.sinks",
 		"ratelimit.enabled", "ratelimit.ipv4", "ratelimit.ipv6", "ratelimit.slip", "ratelimit.maxBuckets", "ratelimit.exempt",
 	} {
 		hot[p] = true
@@ -249,7 +293,7 @@ func TestRestartRequired(t *testing.T) {
 		if k.RestartRequired == hot[k.Path] {
 			t.Errorf("%s: restartRequired %v, but the key is hot=%v", k.Path, k.RestartRequired, hot[k.Path])
 		}
-		if k.HostOnly && !k.RestartRequired {
+		if k.HostOnly && !k.RestartRequired && k.Path != "objects" {
 			t.Errorf("%s: hostOnly keys are read at start only", k.Path)
 		}
 	}

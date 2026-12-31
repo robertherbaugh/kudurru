@@ -59,6 +59,20 @@ func writeJSON(root *os.Root, value any) error {
 	return root.Rename("leases.json.tmp", "leases.json")
 }
 
+// The fixture polls List in a transaction. If SIGTERM cancels BeginTx's
+// context during a poll, database/sql can roll it back before Commit and
+// return sql.ErrTxDone instead of context.Canceled. Stop admitting new polls
+// on shutdown, but give an admitted poll its own finite lifetime. The service
+// itself still receives the signal immediately.
+func pollLeases(ctx context.Context, snapshot func(context.Context) error) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	pollCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return snapshot(pollCtx)
+}
+
 func serve(ctx context.Context, dir string) error {
 	if err := checkCapabilities(); err != nil {
 		return err
@@ -89,7 +103,7 @@ func serve(ctx context.Context, dir string) error {
 	if err = service.Listen(); err != nil {
 		return err
 	}
-	snapshot := func() error {
+	snapshot := func(ctx context.Context) error {
 		state := map[string][]dhcp.Lease{}
 		for name, store := range stores {
 			leases, err := store.List(ctx)
@@ -100,7 +114,7 @@ func serve(ctx context.Context, dir string) error {
 		}
 		return writeJSON(root, state)
 	}
-	if err = snapshot(); err != nil {
+	if err = snapshot(ctx); err != nil {
 		return err
 	}
 	if err = root.WriteFile("ready", []byte("ready\n"), 0600); err != nil {
@@ -115,10 +129,8 @@ func serve(ctx context.Context, dir string) error {
 		case err := <-result:
 			return err
 		case <-ticker.C:
-			if ctx.Err() == nil {
-				if err = snapshot(); err != nil {
-					return err
-				}
+			if err = pollLeases(ctx, snapshot); err != nil {
+				return err
 			}
 		case <-ctx.Done():
 			return <-result

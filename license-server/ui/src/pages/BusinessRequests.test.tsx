@@ -1,7 +1,7 @@
 // Business requests on the Requests page (?tab=business): the list says who
-// asked for which edition and how many nodes; Issue license opens the issue
+// asked for which edition and how many nodes and devices; Issue license opens the issue
 // wizard with the request filled in (a new organization customer named
-// after the company, its contact email, the edition's plan, the nodes) and
+// after the company, its contact email, the edition's plan, the nodes, the devices) and
 // posts businessRequestId; Close needs a note and posts it. Also Delete user
 // on a user's page: confirmed, never for yourself, back to the list.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -23,6 +23,8 @@ test('the business tab lists who asked for what, with the license an issued one 
   expect(await screen.findByText('Example GmbH')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Business' })).toHaveAttribute('aria-current');
   expect(screen.getByText('12 nodes')).toBeInTheDocument();
+  // One left the question about devices open: nothing is said about them.
+  expect(screen.getAllByText(/managed device/).map((e) => e.textContent)).toEqual(['40 managed devices']);
   expect(screen.getByText('Enterprise')).toBeInTheDocument();
   expect(screen.getByText('Commercial Core')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'ada@example.org' })).toHaveAttribute('href', 'mailto:ada@example.org');
@@ -50,17 +52,19 @@ test('issue license starts from the request and posts businessRequestId', async 
   expect(within(form).getByRole('radio', { name: /^Enterprise/ })).toBeChecked();
   expect(within(form).getByRole('textbox', { name: /Licensee/ })).toHaveValue('Example GmbH');
   expect(within(form).getByRole('spinbutton', { name: /Nodes/ })).toHaveValue('12');
+  expect(within(form).getByRole('spinbutton', { name: /Managed devices/ })).toHaveValue('40');
   fireEvent.click(within(form).getByRole('button', { name: 'Next' }));
   await within(form).findByRole('heading', { level: 3, name: 'Term' });
   fireEvent.click(within(form).getByRole('button', { name: 'Next' }));
   await within(form).findByRole('heading', { level: 3, name: 'Review' });
-  expect(within(form).getByText('Example GmbH (ada@example.org): Enterprise, 12 nodes. Issuing marks it issued.')).toBeInTheDocument();
+  expect(within(form).getByText('Example GmbH (ada@example.org): Enterprise, 12 nodes, 40 managed devices. Issuing marks it issued.')).toBeInTheDocument();
   fireEvent.click(within(form).getByRole('button', { name: 'Sign and issue' }));
   await waitFor(() => expect(api.callsTo('licenseIssue')).toHaveLength(1));
   expect(api.callsTo('licenseIssue')[0]?.body as IssueLicenseBody).toMatchObject({
     licensee: 'Example GmbH',
     plan: 'enterprise',
     nodes: 12,
+    devices: 40,
     features: null,
     newCustomer: { name: 'Example GmbH', kind: 'organization', contactEmail: 'ada@example.org' },
     businessRequestId: 'brq_one',

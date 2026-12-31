@@ -19,12 +19,14 @@ fs.mkdirSync(OUT, { recursive: true });
 export const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
 let page;
 
-/** A new context: the mock database lives in the page, so every group of shots starts clean. */
-export async function fresh(user = 'admin', { dismissBanner = true, height = H } = {}) {
+/** A new context: the mock database lives in the page, so every group of shots starts clean.
+ * `devices` is one of DEVICE_STATES of src/mocks/devices.ts. */
+export async function fresh(user = 'admin', { dismissBanner = true, height = H, devices } = {}) {
   const ctx = await browser.newContext({ viewport: { width: W, height }, serviceWorkers: 'allow' });
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('  pageerror:', e.message));
-  await page.goto(`${BASE}/${user ? `?mockUser=${user}` : ''}`);
+  const query = new URLSearchParams({ ...(user ? { mockUser: user } : {}), ...(devices ? { mockDevices: devices } : {}) });
+  await page.goto(`${BASE}/${query.size ? `?${query}` : ''}`);
   await settle();
   if (user && dismissBanner) await dismiss();
 }

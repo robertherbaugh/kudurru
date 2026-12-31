@@ -17,7 +17,7 @@
 *Figure 1. Active leases can publish local DNS names.*
 
 A more specific configured zone takes precedence over automatic lease names.
-See [Lease DNS](../../../deploy/dhcp-dns.md) for the rules.
+See [Lease DNS](../../../deploy/dhcp-configuration.md#automatic-lease-dns) for the rules.
 A reservation alone does not publish a name before the client has a lease.
 
 ## Check the result

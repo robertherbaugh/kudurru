@@ -57,7 +57,8 @@ func newLicenseCmd(configPath *string) *cobra.Command {
 			"eligible personal or nonprofit use is free; business and government production needs an agreement.\n" +
 			"Enterprise materials have their own notice; commercial features depend on the Order Form. A key unlocks more\n" +
 			"than one node, more than one policy and the features under ee/ (OIDC single sign-on, the dnsdist and\n" +
-			"keepalived edge, the integrations). A free personal key covers 3 nodes. See https://kudurru.io/license.\n\n" +
+			"keepalived edge, the integrations, enrolling managed devices). A free personal key covers 3 nodes and\n" +
+			"100 managed devices. See https://kudurru.io/license.\n\n" +
 			"The key is read from --license-key, KUDURRU_LICENSE_KEY, the file KUDURRU_LICENSE_KEY_FILE names, or\n" +
 			"<node.dataDir>/license.key, in that order. Licensing never affects DNS answering: without a key the\n" +
 			"node serves DNS as usual and only the node limit, the policy limit and the licensed features apply.",
@@ -69,7 +70,7 @@ func newLicenseCmd(configPath *string) *cobra.Command {
 	)
 	status := &cobra.Command{
 		Use:   "status",
-		Short: "Show the license this node would run with",
+		Short: "Show the license that a node on this computer would run with",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			dataDir := supervisorDataDir
@@ -88,6 +89,7 @@ func newLicenseCmd(configPath *string) *cobra.Command {
 				return enc.Encode(s)
 			}
 			printStatus(c.OutOrStdout(), s)
+			_, _ = fmt.Fprintln(c.OutOrStdout(), "\nThis is the key of this computer or container. The License page of the dashboard shows the one of a server that runs.")
 			return loadErr
 		},
 	}
@@ -134,6 +136,11 @@ func printStatus(w io.Writer, s license.Status) {
 		p("source", s.Source)
 	}
 	p("nodes", s.Nodes)
+	if s.Devices > 0 {
+		p("devices", s.Devices)
+	} else {
+		p("devices", "none")
+	}
 	feats := "none"
 	if len(s.Features) > 0 {
 		parts := make([]string, len(s.Features))

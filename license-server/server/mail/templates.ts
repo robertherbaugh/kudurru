@@ -10,9 +10,10 @@
 // link to the portal. A personal request that waits for an admin mails the
 // requester ("waiting for approval") and each approver: the details, the
 // terms approval signs and, unless the request needs a signed-in admin
-// (blocked, withdrawn history), a one-click approve link of their own. A
-// business request from the form mails the requester ("we have your
-// request") and each approver (the details and a link to the Requests page).
+// (blocked, withdrawn history, rejected before), a one-click approve link
+// of their own. A business request from the form mails the requester ("we
+// have your request") and each approver (the details and a link to the
+// Requests page).
 // An Order Form mails its authorized contacts when it is sent (with an
 // invite link for a contact without portal access), executed (the signed
 // copy attached) or withdrawn, and the approvers when a contact accepts or
@@ -25,6 +26,8 @@ import {
   BUSINESS_CONTACT,
   BUSINESS_EDITIONS,
   CONFIRM_TTL_HOURS,
+  DASHBOARD_KEY_HINT,
+  devicesInWords,
   featureLabel,
   INVITE_TTL_DAYS,
   KEY_IS_NOT_A_LICENSE,
@@ -32,6 +35,7 @@ import {
   NONCOMMERCIAL_LICENSE_URL,
   OFFLINE_NOTE,
   planLabel,
+  type Plan,
 } from '../../shared/catalog';
 import { editionLabel, feesInWords, modulesInWords, orderFormFileName } from '../../shared/orderForms';
 import type { MailAttachment, MailMessage } from './types';
@@ -81,7 +85,7 @@ export interface ConfirmationMail {
   /** ${PUBLIC_URL}/verify?token=<token> */
   url: string;
   publicUrl: string;
-  /** Personal keys wait for an admin's approval (PERSONAL_AUTO_APPROVE=false). */
+  /** Every personal key waits for an admin's approval (automatic approval is off); else the key follows the confirmation, exceptions aside. */
   approvalRequired: boolean;
 }
 
@@ -96,7 +100,7 @@ export function confirmationMail(m: ConfirmationMail): MailMessage {
       'Hello,',
       m.approvalRequired
         ? 'Someone, hopefully you, asked on kudurru.io for a free personal kudurru license key for this address. Confirm the request with this link; once an administrator approves it, the key is sent to this address:'
-        : 'Someone, hopefully you, asked on kudurru.io for a free personal kudurru license key for this address. Confirm the request and the key is sent to this address:',
+        : 'Someone, hopefully you, asked on kudurru.io for a free personal kudurru license key for this address. Confirm the request with this link, and the key is sent to this address (a few requests need a review first; we then tell you by email):',
       m.url,
       `The link works for ${CONFIRM_TTL_HOURS} hours and only once. If you did not ask for a key, ignore this message: nothing happens without the confirmation.`,
       'A free personal/nonprofit key is for eligible community use only.',
@@ -121,8 +125,10 @@ export interface KeyMail {
   license: {
     id: string;
     licensee: string;
-    plan: string;
+    plan: Plan;
     nodes: number;
+    /** The device number; null for none (always for a personal key). */
+    devices: number | null;
     /** null: every feature, including ones added later. */
     features: readonly string[] | null;
     /** The current key's expiry ('YYYY-MM-DD', UTC). */
@@ -163,7 +169,7 @@ export function installHints(): string {
     '',
     ...KEY_SOURCES.map((s) => `  ${s}`),
     '',
-    'A key file (KUDURRU_LICENSE_KEY_FILE or license.key in the data directory) is read again within a minute. The --license-key flag and the KUDURRU_LICENSE_KEY variable are read only when the node starts: restart it after changing them (for example kubectl rollout restart or docker compose up -d). Then check that `kudurru license status` shows the new expiry date.',
+    `A key file (KUDURRU_LICENSE_KEY_FILE or license.key in the data directory) is read again within a minute. The --license-key flag and the KUDURRU_LICENSE_KEY variable are read only when the node starts: restart it after changing them (for example kubectl rollout restart or docker compose up -d). ${DASHBOARD_KEY_HINT} Then check that \`kudurru license status\` shows the new expiry date.`,
   ].join('\n');
 }
 
@@ -171,11 +177,13 @@ export function installHints(): string {
 export function keyMail(m: KeyMail): MailMessage {
   const l = m.license;
   const features = l.features === null ? ALL_FEATURES_LABEL : l.features.map(featureLabel).join(', ');
+  const devices = devicesInWords({ plan: l.plan, devices: l.devices, features: l.features });
   const facts = [
     `License ID:  ${l.id}`,
     `Licensee:    ${l.licensee}`,
     `Plan:        ${planLabel(l.plan)}`,
     `Nodes:       ${l.nodes}`,
+    `Devices:     ${devices}`,
     `Features:    ${features}`,
     `Expires:     ${l.expiresOn} (UTC)`,
   ].join('\n');
@@ -207,7 +215,7 @@ export function keyMail(m: KeyMail): MailMessage {
     details: [{
       text: facts,
       heading: 'Your license',
-      rows: [['License ID', l.id], ['Licensee', l.licensee], ['Plan', planLabel(l.plan)], ['Nodes', String(l.nodes)], ['Features', features], ['Expires', `${l.expiresOn} (UTC)`]],
+      rows: [['License ID', l.id], ['Licensee', l.licensee], ['Plan', planLabel(l.plan)], ['Nodes', String(l.nodes)], ['Devices', devices], ['Features', features], ['Expires', `${l.expiresOn} (UTC)`]],
     }],
     action: { label: m.inviteUrl ? 'Access your licenses' : 'View your licenses', url: m.inviteUrl || `${m.publicUrl}/my/licenses` },
   });
@@ -220,7 +228,7 @@ export interface ReviewWaitingMail {
   name: string;
   /** The request asks to renew a key (the portal's Renew), not for a new one. */
   renewal?: boolean;
-  /** Every personal key waits for an admin (PERSONAL_AUTO_APPROVE off); else only this request does (blocked, withdrawn history, daily cap). */
+  /** Every personal key waits for an admin (automatic approval is off); else only this request does, and the mail does not say why. */
   approvalRequired: boolean;
   publicUrl: string;
 }
@@ -246,10 +254,11 @@ export function reviewWaitingMail(m: ReviewWaitingMail): MailMessage {
 }
 
 const REVIEW_REASONS: Record<ReviewReason, string> = {
-  auto_approve_off: "Every personal key needs an admin's approval (PERSONAL_AUTO_APPROVE is off).",
-  daily_cap: "Today's number of automatic personal keys is reached (PERSONAL_AUTO_APPROVE_MAX_PER_DAY).",
+  auto_approve_off: 'Every personal key needs an admin\'s approval ("Approve automatically" is off on the System page).',
+  daily_cap: 'Today\'s number of automatic personal keys is reached ("New keys a day" on the System page).',
   withdrawn_history: 'A license of this person was withdrawn before.',
   blocked: 'The address is on the blocklist.',
+  rejected_before: 'An earlier request from this address, or from another member of the same customer, was rejected.',
 };
 
 /** The sentence an admin reads for a review reason. */
@@ -273,15 +282,18 @@ export interface ReviewNeededMail {
   /** The person's active personal license that approving renews, or null for a new key. */
   renews: { licenseId: string; expiresOn: string } | null;
   /**
-   * What approving signs: a personal key for this many nodes, every
-   * feature, until this day (UTC) when approved by holdsUntil (null: when
+   * What approving signs: a personal key for this many nodes, with the
+   * devices every personal key covers, every feature, until this day (UTC) when approved by holdsUntil (null: when
    * approved today; approval later moves the expiry).
    */
   terms: { nodes: number; expiresOn: string; holdsUntil: string | null };
-  /** ${PUBLIC_URL}/approve?token=<token> (this recipient's own link); null: a signed-in admin decides (blocked, withdrawn history). */
+  /** ${PUBLIC_URL}/approve?token=<token> (this recipient's own link); null: a signed-in admin decides (blocked, withdrawn history, rejected before). */
   approveUrl: string | null;
   publicUrl: string;
 }
+
+/** The devices of every personal key, which carries no number for them. */
+const PERSONAL_DEVICES_IN_WORDS = devicesInWords({ plan: 'personal', devices: null, features: null });
 
 /** To one approver: a personal request waits for approval, with the details and (when allowed) a one-click approve link. */
 export function reviewNeededMail(m: ReviewNeededMail): MailMessage {
@@ -306,6 +318,7 @@ export function reviewNeededMail(m: ReviewNeededMail): MailMessage {
     m.renews ? 'Approving renews the key with these terms:' : 'Approving signs this key:',
     `Plan:       ${planLabel('personal')}`,
     `Nodes:      ${m.terms.nodes}`,
+    `Devices:    ${PERSONAL_DEVICES_IN_WORDS}`,
     `Features:   ${ALL_FEATURES_LABEL}`,
     `Expires:    ${m.terms.expiresOn} (UTC) if approved ${m.terms.holdsUntil ? `by ${m.terms.holdsUntil}` : 'today'}`,
   ].join('\n');
@@ -345,7 +358,7 @@ export function reviewNeededMail(m: ReviewNeededMail): MailMessage {
     }, {
       text: terms,
       heading: m.renews ? 'Approving renews the key with these terms' : 'Approving signs this key',
-      rows: [['Plan', planLabel('personal')], ['Nodes', String(m.terms.nodes)], ['Features', ALL_FEATURES_LABEL], ['Expires', `${m.terms.expiresOn} (UTC) if approved ${m.terms.holdsUntil ? `by ${m.terms.holdsUntil}` : 'today'}`]],
+      rows: [['Plan', planLabel('personal')], ['Nodes', String(m.terms.nodes)], ['Devices', PERSONAL_DEVICES_IN_WORDS], ['Features', ALL_FEATURES_LABEL], ['Expires', `${m.terms.expiresOn} (UTC) if approved ${m.terms.holdsUntil ? `by ${m.terms.holdsUntil}` : 'today'}`]],
     }],
     action: { label: m.approveUrl ? 'Review this request' : 'Open requests in the portal', url: m.approveUrl || `${m.publicUrl}/requests` },
   });
@@ -388,6 +401,8 @@ export interface BusinessRequestFacts {
   company: string;
   edition: BusinessEdition;
   nodes: number;
+  /** Managed devices they asked about; null when the form left it empty. */
+  devices: number | null;
   /** '' when the form left it empty. */
   details: string;
 }
@@ -395,8 +410,8 @@ export interface BusinessRequestFacts {
 /**
  * The facts paragraph of a business request mail and its HTML rows. The
  * approver copy has every field and the request ID. The requester copy has
- * only the edition (a closed set) and the node count (a number): the address
- * is not confirmed, so mail to it never repeats text the submitter wrote,
+ * only the edition (a closed set), the node count and the device count
+ * (numbers the server checked): the address is not confirmed, so mail to it never repeats text the submitter wrote,
  * which would let anyone send a third party their own words from the portal.
  */
 function businessFacts(r: BusinessRequestFacts, audience: 'requester' | 'approver'): { text: string; rows: [string, string][] } {
@@ -406,6 +421,7 @@ function businessFacts(r: BusinessRequestFacts, audience: 'requester' | 'approve
       : []),
     ['Edition', BUSINESS_EDITIONS[r.edition].label],
     ['Nodes', String(r.nodes)],
+    ...(r.devices === null ? [] : [['Devices', String(r.devices)]] as [string, string][]),
   ];
   return { text: rows.map(([k, v]) => `${`${k}:`.padEnd(12)}${v}`).join('\n'), rows };
 }
@@ -419,7 +435,7 @@ export interface BusinessReceivedMail {
 /**
  * To the requester: we have the business request and reply by email. The
  * address is not confirmed (no link to follow), so the mail is fixed text
- * plus the edition and node count, and invites a reply, nothing more.
+ * plus the edition and the counts, and invites a reply, nothing more.
  */
 export function businessReceivedMail(m: BusinessReceivedMail): MailMessage {
   const facts = businessFacts(m.request, 'requester');
@@ -495,6 +511,8 @@ function orderFacts(f: OrderFormFacts): { text: string; rows: [string, string][]
     ['Plan', editionLabel(t.edition)],
     ['Modules', modulesInWords(t).replace(/`/g, '')],
     ['Nodes', String(t.nodes)],
+    // modulesInWords of all modules points to the number, so it is there then even when it is none.
+    ...(t.devices > 0 || t.modules === 'all' ? [['Devices', t.devices === 0 ? 'None' : String(t.devices)]] as [string, string][] : []),
     ['Term', `${t.subscriptionStart} to ${t.subscriptionEnd} (UTC)`],
     ['Fees', feesInWords(t)],
   ];

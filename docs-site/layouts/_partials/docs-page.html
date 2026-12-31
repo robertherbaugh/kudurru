@@ -1,13 +1,22 @@
 {{- /*
-  The documentation layout: section tree, the page, its table of contents.
-  Pages mounted from docs/ carry their own level-1 heading; pages of
-  docs-site/content get one from their title.
+  The documentation layout: the groups of the tab, the page, its table of
+  contents. Pages mounted from docs/ carry their own level-1 heading; pages
+  of docs-site/content get one from their title. A paragraph that starts with
+  NOTE: or CAUTION: (dev-docs/docs-style.md) becomes a callout. The site
+  leaves out text between <!-- github --> and <!-- /github -->, for example a
+  list of links that the group cards of a tab repeat.
 */ -}}
 {{- $toc := .TableOfContents -}}
-<div class="docs">
+{{- $entry := partial "nav-entry.html" . -}}
+{{- $isTab := and $entry (eq (index hugo.Data.nav $entry.tab).page .Path) -}}
+{{- $content := .Content
+  | replaceRE `(?s)<!-- github -->.*?<!-- /github -->` ""
+  | replaceRE `<p>CAUTION:\s*` `<p class="callout callout--caution"><strong>Caution</strong> `
+  | replaceRE `<p>NOTE:\s*` `<p class="callout"><strong>Note</strong> ` -}}
+<div class="docs{{ if $isTab }} docs--tab{{ end }}">
   <nav class="sidebar" aria-label="Section">
     <details class="sidebar__tree" open>
-      <summary>Browse this section</summary>
+      <summary>{{ with $entry }}{{ (index hugo.Data.nav .tab).tab }}{{ else }}Pages{{ end }}: all pages</summary>
       {{ partial "sidebar.html" . }}
     </details>
   </nav>
@@ -19,15 +28,16 @@
         <h1>{{ . }}</h1>
         {{- with $.Description }}<p class="lead">{{ . | markdownify }}</p>{{ end }}
       {{- end }}
-      {{ .Content }}
-      {{- if and .IsSection .Params.title (not .Params.hideChildren) }}
+      {{ $content | safeHTML }}
+      {{- if and .IsSection .Params.title (not .Params.hideChildren) (not $isTab) }}
         {{ partial "children.html" . }}
       {{- end }}
     </article>
+    {{- if $isTab }}{{ partial "groups.html" (index hugo.Data.nav $entry.tab) }}{{ end }}
     {{ partial "walkthrough.html" (dict "page" . "position" "bottom") }}
     {{ partial "page-meta.html" . }}
   </main>
-  {{- if and (findRE "<li>" $toc 1) (ne .Params.toc false) }}
+  {{- if and (findRE "<li>" $toc 2) (gt (len (findRE "<li>" $toc)) 1) (ne .Params.toc false) (not $isTab) }}
   <aside class="toc" aria-label="On this page">
     <p class="toc__title">On this page</p>
     {{ $toc }}

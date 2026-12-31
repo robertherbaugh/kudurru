@@ -8,11 +8,26 @@
 // answer to the old text is refused), countersigning (executed, the signed
 // copy mailed), issuing one license from an executed form (its customer
 // only; the business request becomes issued) and voiding, each audited.
+// Managed devices: their number and fee (no list price: empty until typed),
+// what keeps such a form a draft, forms stored before they existed, and the
+// device number of the license an executed form covers. No amount is written
+// beside the word here: SAMPLE_CENTS and usd() make it.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import type { OrderForm, OrderFormTerms } from '../../shared/api';
 import { addDays, todayUtc } from '../../shared/dates';
-import { defaultOrderFormTerms, orderFormDocument } from '../../shared/orderForms';
+import {
+  composedAnnualCents,
+  defaultOrderFormTerms,
+  DEVICE_TERMS_GAP,
+  feesInWords,
+  modulesInWords,
+  orderFormDocument,
+  orderFormGaps,
+  orderFormRules,
+  withTermDefaults,
+} from '../../shared/orderForms';
+import { usd } from '../../shared/pricing';
 import { handlers } from '../api';
 import { loadSigning } from '../licensing/keyring';
 import type { SigningState } from '../licensing/types';
@@ -45,6 +60,10 @@ afterAll(async () => {
 let n = 0;
 const addr = (tag: string): string => `${tag}-${++n}-${process.pid}@order.example`;
 const today = todayUtc();
+/** Any amount: what a license admin might type. It stands for no price. */
+const SAMPLE_CENTS = 123;
+/** Terms that cover 40 devices, with the fee typed. */
+const FORTY = { devices: 40, perDeviceFeeCents: SAMPLE_CENTS } as const;
 
 /** Terms with no gaps: everything sending needs. */
 function complete(contact: string, extra: Partial<OrderFormTerms> = {}): OrderFormTerms {
@@ -116,6 +135,13 @@ describeDb('drafting', () => {
     ['a negative fee', { annualFeeCents: -1 }, ['terms.annualFeeCents']],
     ['a bad contact', { authorizedContacts: ['nope'] }, ['terms.authorizedContacts']],
     ['an unknown module', { modules: 'named', namedModules: ['gold'] }, ['terms.namedModules']],
+    ['devices without a module', { edition: 'core', modules: 'none', ...FORTY }, ['terms.devices']],
+    ['devices that are not among the named modules', { modules: 'named', namedModules: ['oidc'], ...FORTY }, ['terms.namedModules']],
+    ['the module without a number', { modules: 'named', namedModules: ['devices'] }, ['terms.devices']],
+    ['a device fee without devices', { perDeviceFeeCents: 0 }, ['terms.perDeviceFeeCents']],
+    ['too many devices', { devices: 100_001 }, ['terms.devices']],
+    ['part of a device', { devices: 1.5 }, ['terms.devices']],
+    ['a negative device fee', { devices: 40, perDeviceFeeCents: -1 }, ['terms.perDeviceFeeCents']],
   ] as const)('400 invalid for %s', async (_label, extra, fields) => {
     const c = await createCustomer(t.db, {});
     const res = await callJson(app, 'orderFormCreate', { as: admin, body: { customerId: c.id, terms: { ...complete(addr('bad')), ...extra } as OrderFormTerms } });
@@ -149,6 +175,37 @@ describeDb('drafting', () => {
     expect((await callJson(app, 'orderFormUpdate', { as: admin, params: { id: form.id }, body: { terms: { nodes: 2 } } })).status).toBe(409);
   });
 
+  test('managed devices: drafted without a fee, kept as typed, listed and audited; both fields are optional', async () => {
+    const { form } = await setup({ devices: 40 });
+    expect(form).toMatchObject({ devices: 40, terms: { devices: 40, perDeviceFeeCents: null } });
+    expect(form.gaps).toEqual(['terms.perDeviceFeeCents', 'terms.devices']);
+    expect((await auditOf(form.id))[0]!.details).toMatchObject({ devices: 40, perDeviceFeeCents: null });
+    const listed = (await callJson(app, 'orderFormsList', { as: admin })).body.items.find((f) => f.id === form.id)!;
+    expect(listed.devices).toBe(40);
+
+    const priced = await callJson(app, 'orderFormUpdate', { as: admin, params: { id: form.id }, body: { terms: { perDeviceFeeCents: SAMPLE_CENTS } } });
+    expect(priced.body.terms).toMatchObject(FORTY);
+    // The annual fee stays what the license admin typed.
+    expect(priced.body.terms.annualFeeCents).toBe(form.terms.annualFeeCents);
+    // 0 is an answer (included), and never assumed.
+    const included = await callJson(app, 'orderFormUpdate', { as: admin, params: { id: form.id }, body: { terms: { perDeviceFeeCents: 0 } } });
+    expect(included.body.terms.perDeviceFeeCents).toBe(0);
+    expect(included.body.gaps).toEqual(['terms.devices']);
+    // No devices any more: the fee has to go with them.
+    const alone = await callJson(app, 'orderFormUpdate', { as: admin, params: { id: form.id }, body: { terms: { devices: 0 } } });
+    expect(alone.status).toBe(400);
+    expect(alone.error?.fields).toEqual(['terms.perDeviceFeeCents']);
+    const none = await callJson(app, 'orderFormUpdate', { as: admin, params: { id: form.id }, body: { terms: { devices: 0, perDeviceFeeCents: null } } });
+    expect(none.body).toMatchObject({ devices: 0, gaps: [] });
+
+    // A page loaded before the two fields existed sends neither.
+    const { devices: _devices, perDeviceFeeCents: _fee, ...before } = complete(addr('older'));
+    const c = await createCustomer(t.db, {});
+    const older = await callJson(app, 'orderFormCreate', { as: admin, body: { customerId: c.id, terms: before } });
+    expect(older.status).toBe(200);
+    expect(older.body.terms).toMatchObject({ devices: 0, perDeviceFeeCents: null });
+  });
+
   test('parallel PATCHes of different terms all apply: each reads the terms under the row lock', async () => {
     const { form } = await setup();
     const edits: Partial<OrderFormTerms>[] = [
@@ -174,6 +231,38 @@ describeDb('sending', () => {
     expect(res.status).toBe(400);
     expect(res.error?.fields).toEqual(form.gaps);
     expect(app.mailer.sent).toHaveLength(0);
+  });
+
+  test('a form with managed devices stays a draft: first without its fee, then without published device terms', async () => {
+    const { form } = await setup({ devices: 40 });
+    const noFee = await callJson(app, 'orderFormSend', { as: admin, params: { id: form.id } });
+    expect(noFee.status).toBe(400);
+    expect(noFee.error).toMatchObject({ message: 'Fill in every term before sending the Order Form.', fields: ['terms.perDeviceFeeCents', 'terms.devices'] });
+    await callJson(app, 'orderFormUpdate', { as: admin, params: { id: form.id }, body: { terms: { perDeviceFeeCents: SAMPLE_CENTS } } });
+    const noTerms = await callJson(app, 'orderFormSend', { as: admin, params: { id: form.id } });
+    expect(noTerms.status).toBe(400);
+    expect(noTerms.error).toMatchObject({ message: DEVICE_TERMS_GAP, fields: ['terms.devices'] });
+    expect(app.mailer.sent).toHaveLength(0);
+    expect((await callJson(app, 'orderFormGet', { as: admin, params: { id: form.id } })).body).toMatchObject({ status: 'draft', documentText: null });
+  });
+
+  test('a form stored before managed devices existed covers none: read, listed, sent and changed as it is', async () => {
+    const { form, contact } = await setup();
+    await t.db`update order_forms set terms = terms - 'devices' - 'perDeviceFeeCents' where id = ${form.id}`;
+    const read = (await callJson(app, 'orderFormGet', { as: admin, params: { id: form.id } })).body;
+    expect(read).toMatchObject({ devices: 0, gaps: [], terms: { devices: 0, perDeviceFeeCents: null } });
+    expect((await callJson(app, 'orderFormsList', { as: admin })).body.items.find((f) => f.id === form.id)!.devices).toBe(0);
+    expect((await callJson(app, 'orderFormUpdate', { as: admin, params: { id: form.id }, body: { terms: { nodes: 6 } } })).body.terms).toMatchObject({ nodes: 6, devices: 0 });
+    await t.db`update order_forms set terms = terms - 'devices' - 'perDeviceFeeCents' where id = ${form.id}`;
+    const res = await callJson(app, 'orderFormSend', { as: admin, params: { id: form.id } });
+    expect(res.status).toBe(200);
+    // Sent by the older portal: the customer reads and accepts the kept text, whose hash nothing touches.
+    const text = 'The text as it was sent.\n';
+    const hash = createHash('sha256').update(text, 'utf8').digest('hex');
+    await t.db`update order_forms set terms = terms - 'devices' - 'perDeviceFeeCents', document_text = ${text}, document_sha256 = ${hash} where id = ${form.id}`;
+    const mine = (await callJson(app, 'myOrderForm', { as: contact, params: { id: form.id } })).body;
+    expect(mine).toMatchObject({ documentText: text, documentSha256: hash, terms: { devices: 0 } });
+    expect((await accept(contact, { id: form.id, documentSha256: hash })).status).toBe(200);
   });
 
   test('freezes and hashes the text, makes the contacts members, mails each (an invite link for a new one)', async () => {
@@ -389,6 +478,42 @@ describeDb('countersigning, issuing and voiding', () => {
     expect(twice.error?.message).toContain(issued.body.id);
   });
 
+  // While DEVICE_TERMS_URL is null no such form can be sent, so its row is brought to 'executed' by hand, within the checks of 0006.
+  test('the license of an executed form with managed devices names their number, at most as many as agreed', async () => {
+    const executed = async (extra: Partial<OrderFormTerms>) => {
+      const { form, customerId } = await setup(extra);
+      const by = { name: 'Carla Contact', title: 'CTO', email: 'c@order.example', at: new Date().toISOString(), documentSha256: 'c'.repeat(64) };
+      await t.db`update order_forms set status = 'executed', sent_at = now(), document_text = 'text', document_sha256 = ${'c'.repeat(64)},
+        customer_acceptance = ${by}::jsonb, licensor_acceptance = ${by}::jsonb where id = ${form.id}`;
+      const body = { customerId, licensee: 'Example GmbH', plan: 'enterprise' as const, nodes: 5, features: null, expiresOn: form.terms.subscriptionEnd, agreementRef: form.number, orderFormId: form.id };
+      return (over: Record<string, unknown>) => callJson(app, 'licenseIssue', { as: admin, body: { ...body, ...over } });
+    };
+    const issue = await executed(FORTY);
+    for (const [over, message] of [
+      [{}, 'The Order Form covers 40 managed devices: enter the device number.'],
+      [{ devices: null }, 'The Order Form covers 40 managed devices: enter the device number.'],
+      [{ devices: 41 }, 'The Order Form covers at most 40 managed devices.'],
+    ] as const) {
+      const refused = await issue(over);
+      expect(refused.status).toBe(400);
+      expect(refused.error).toMatchObject({ message, fields: ['devices'] });
+    }
+    const ok = await issue({ devices: 40 });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ devices: 40, features: null });
+
+    // Fewer than agreed is the license admin's decision, as with nodes.
+    const fewer = await (await executed(FORTY))({ devices: 10 });
+    expect(fewer.body.devices).toBe(10);
+
+    // A form without devices takes no number, whatever its modules are.
+    const without = await executed({});
+    const refused = await without({ devices: 1 });
+    expect(refused.status).toBe(400);
+    expect(refused.error).toMatchObject({ message: 'The Order Form covers no managed devices: leave the device number empty.', fields: ['devices'] });
+    expect((await without({})).body.devices).toBeNull();
+  });
+
   test('void: a draft quietly; a sent form tells its contacts, never the reason; the customer sees it withdrawn', async () => {
     const draft = (await setup()).form;
     const voidedDraft = await callJson(app, 'orderFormVoid', { as: admin, params: { id: draft.id }, body: { reason: 'Duplicate.' } });
@@ -444,10 +569,11 @@ describe('the document', () => {
     expect(text).toContain('Order Form No.: OF-2026-0007 (version 3)');
     expect(text).toContain('Licensor: Robert Herbaugh\n  Robert Herbaugh\n  1 Main Street, Springfield');
     expect(text).toContain('| License plan | Enterprise |');
-    expect(text).toContain('| Included Enterprise modules | All current `ee/` modules |');
+    expect(text).toContain('| Included Enterprise modules | All current `ee/` modules; managed devices only in the number stated below |');
     expect(text).toContain('| Licensed Production Nodes | 5 concurrent running Nodes across all covered environments and clusters |');
     expect(text).toContain('| Service Provider Use | Authorized: Pooled: 3 clients |');
-    expect(text).toContain('| Annual fees / Node fees | $1,994.00 per year (platform fee $499.00; Node fee $299.00 per Node).');
+    expect(text).toContain('| Licensed Devices | None |');
+    expect(text).toContain(`| Annual fees / Node fees / Device fees | ${usd(199_400)} per year (platform fee ${usd(49_900)}; Node fee ${usd(29_900)} per Node).`);
     expect(text).toContain('| Special terms | Pipe \\| escaped; and joined |');
     expect(text).not.toContain('Acceptance');
     expect(text).not.toMatch(/\n{3}/);
@@ -460,5 +586,63 @@ describe('the document', () => {
     expect(signed.startsWith(text)).toBe(true);
     expect(signed).toContain('Customer acceptance: C, CTO (a@b.example), accepted electronically on 2026-10-18 09:41 UTC');
     expect(signed).toContain('Licensor acceptance: not yet accepted');
+  });
+});
+
+describe('managed devices in the terms', () => {
+  const url = 'https://kudurru.io/legal/device-terms.html';
+  const terms = complete('a@b.example', FORTY);
+  const seed = { nodes: 5, customerLegalName: 'Example GmbH', contact: 'a@b.example', today };
+
+  test('the defaults: none, or those asked for, and never a fee', () => {
+    for (const edition of ['core', 'enterprise'] as const) {
+      expect(defaultOrderFormTerms({ ...seed, edition })).toMatchObject({ devices: 0, perDeviceFeeCents: null });
+      const asked = defaultOrderFormTerms({ ...seed, edition, devices: 40 });
+      expect(asked).toMatchObject({ devices: 40, perDeviceFeeCents: null });
+      // The annual fee is the price list's, which has no devices.
+      expect(asked.annualFeeCents).toBe(defaultOrderFormTerms({ ...seed, edition }).annualFeeCents);
+      expect(orderFormRules(asked)).toEqual([]);
+    }
+    expect(defaultOrderFormTerms({ ...seed, edition: 'core', devices: 40 })).toMatchObject({ modules: 'named', namedModules: ['devices'] });
+    for (const devices of [0, null, undefined]) expect(defaultOrderFormTerms({ ...seed, edition: 'core', devices })).toMatchObject({ devices: 0, modules: 'none', namedModules: [] });
+  });
+
+  test('the gaps: the fee, and the device terms until they are published', () => {
+    expect(orderFormGaps(terms, null)).toEqual(['devices']);
+    expect(orderFormGaps(terms, url)).toEqual([]);
+    expect(orderFormGaps({ ...terms, perDeviceFeeCents: null }, url)).toEqual(['perDeviceFeeCents']);
+    expect(orderFormGaps({ ...terms, perDeviceFeeCents: 0 }, url)).toEqual([]);
+    expect(orderFormGaps({ ...terms, devices: 0, perDeviceFeeCents: null }, null)).toEqual([]);
+  });
+
+  test('older terms get none, whole terms stay as they are', () => {
+    const { devices: _devices, perDeviceFeeCents: _fee, ...older } = terms;
+    expect(withTermDefaults(older)).toEqual({ ...terms, devices: 0, perDeviceFeeCents: null });
+    expect(withTermDefaults(terms)).toEqual(terms);
+  });
+
+  test('Schedule A names the number and where a Device is defined', () => {
+    const doc = (over: Partial<OrderFormTerms>, deviceTermsUrl: string | null) => orderFormDocument({ number: 'OF-2026-0007', version: 1, terms: { ...terms, ...over }, deviceTermsUrl });
+    expect(doc({}, url)).toContain(`| Licensed Devices | 40 enrolled Devices at one time, as defined in the Kudurru Device Terms (${url}), which this Order Form incorporates |`);
+    expect(doc({ devices: 1 }, url)).toContain('| Licensed Devices | 1 enrolled Device at one time,');
+    // A preview of a draft that cannot be sent yet says why.
+    expect(doc({}, null)).toContain('the Kudurru Device Terms (not published yet)');
+    expect(doc({ devices: 0, perDeviceFeeCents: null }, url)).toContain('| Licensed Devices | None |');
+  });
+
+  test('the fees in words, and the sum to check the annual fee against', () => {
+    const fees = { annualFeeCents: 500_000, platformFeeCents: 49_900, perNodeFeeCents: 29_900, nodes: 5 };
+    expect(feesInWords({ ...fees, devices: 0, perDeviceFeeCents: null })).toBe('$5,000.00 per year (platform fee $499.00; Node fee $299.00 per Node)');
+    expect(feesInWords({ ...fees, ...FORTY })).toEndWith(`Node fee ${usd(29_900)} per Node; Device fee ${usd(SAMPLE_CENTS)} per Licensed Device)`);
+    expect(feesInWords({ ...fees, devices: 40, perDeviceFeeCents: 0 })).toEndWith(`; Device fee ${usd(0)} per Licensed Device)`);
+    expect(feesInWords({ ...fees, devices: 40, perDeviceFeeCents: null })).toEndWith('; Device fee not entered yet)');
+    expect(composedAnnualCents({ ...fees, devices: 0, perDeviceFeeCents: null })).toBe(49_900 + 5 * 29_900);
+    expect(composedAnnualCents({ ...fees, ...FORTY })).toBe(49_900 + 5 * 29_900 + 40 * SAMPLE_CENTS);
+    expect(composedAnnualCents({ ...fees, devices: 40, perDeviceFeeCents: null })).toBeNull();
+  });
+
+  test('the modules in words: all of them never include devices without a number', () => {
+    expect(modulesInWords({ modules: 'all', namedModules: [] })).toBe('All current `ee/` modules; managed devices only in the number stated below');
+    expect(modulesInWords({ modules: 'named', namedModules: ['devices'] })).toContain('devices');
   });
 });

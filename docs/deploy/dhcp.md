@@ -1,44 +1,140 @@
-# DHCPv4 server
+# DHCP server
 
-Use kudurru to assign IPv4 addresses and publish local names for your devices.
-DHCP is included in v0.1.0, disabled by default, and runs on Linux.
-Keep IPv6 router and DNS advertisements on your router; DHCPv6 is not supported.
+kudurru can assign IPv4 addresses and make DNS names for your devices.
+This page has the requirements, the host permissions, and the help for a server that does not start.
 
-## Set up DHCP step by step
+To set up DHCP for the first time, follow a walkthrough:
+[Set up DHCP on Linux](../guide/dhcp/README.md#linux-with-sqlite) or <a id="kubernetes"></a>[on Kubernetes](../guide/dhcp/kubernetes/README.md).
 
-Choose [Kubernetes DHCP](../guide/dhcp/kubernetes/README.md) for the LoadBalancer,
-router relay and required trusted relay setup.
-Choose [Linux with SQLite](../guide/dhcp/README.md#linux-with-sqlite) for the following direct-LAN steps.
-Both paths include screenshots and end with a verified client lease.
+## Requirements and limits
 
-| Step | Result |
+| Item | Linux with SQLite | Kubernetes |
+|---|---|---|
+| Clients | On the local network, or through a relay | Only through a relay |
+| Changes to scopes | After a restart of the node | Immediately |
+| High availability | [Three nodes](dhcp-failover.md) | [One serving replica, with automatic change](dhcp-kubernetes.md) |
+| Where the leases are | In the data directory of the node | In `DHCPLease` objects |
+
+- DHCP is off by default and runs only on Linux.
+- DHCPv6 is not supported. Keep the IPv6 router and DNS advertisements on your router.
+- kudurru does not supply boot files.
+- The setup belongs to one node. Other nodes, also in a SQLite cluster, do not get it.
+
+CAUTION: Two independent DHCP servers must never use the same address pool. They can give one address to two devices.
+
+## Network and privileges
+
+This section is for Linux with SQLite. The server uses UDP port 67 on the interface that you select, and sends to UDP port 68.
+Clients without an address need broadcast on that network. A published Docker port does not supply it.
+
+The host must have the network interface and its fixed IPv4 address. The dashboard cannot make them.
+
+### Docker
+
+The published images do not have the permissions for DHCP. Build an image from a source checkout:
+
+```sh
+make docker-dhcp
+```
+
+This makes the local image `kudurru:dhcp-development`. Create the secret files as in [one container](docker.md), then start it from the directory that contains `secrets/`:
+
+```sh
+docker run -d --name kudurru --restart unless-stopped \
+  --network host --user 65532:65532 --read-only \
+  --security-opt no-new-privileges \
+  --cap-drop ALL --cap-add NET_BIND_SERVICE --cap-add NET_RAW \
+  --tmpfs /run/kudurru:uid=65532,gid=65532 --tmpfs /tmp \
+  -v kudurru-data:/var/lib/kudurru \
+  -v "$PWD/secrets:/run/secrets:ro" \
+  -e KUDURRU_ENCRYPTION_KEY_FILE=/run/secrets/encryption_key \
+  -e KUDURRU_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
+  kudurru:dhcp-development serve
+```
+
+To use a configuration file, also mount it and add `--config /etc/kudurru/kudurru.yaml`. The user 65532 must be able to read it.
+With host networking, all listeners use the addresses of the host. Check that no other program uses their ports.
+
+### Linux package
+
+1. Run `sudo systemctl edit kudurru`.
+2. Add this text:
+
+   ```ini
+   [Service]
+   AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+   CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
+   RestrictAddressFamilies=
+   RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_PACKET
+   ```
+
+3. Run `sudo systemctl restart kudurru`.
+
+<a id="dashboard-and-api-ownership"></a>
+
+## Who controls the setup
+
+A new SQLite node starts with an empty setup that you change in the dashboard.
+If the configuration file has DHCP scopes, the file controls the setup and the dashboard shows **Managed by the configuration file**.
+
+To move the control to the dashboard:
+
+1. Remove all `KUDURRU_DHCP__*` environment variables, then restart the node.
+2. Open **DHCP** > **Scopes** and click **Manage in dashboard**.
+3. Click **Adopt setup**, then restart the node.
+
+If the setup in the file is not complete, the button is **Complete and adopt setup**. The wizard then asks for the missing values.
+After that, the saved setup has priority over the file. The node does not start if it has a saved setup and DHCP environment variables.
+
+| Role | Permissions |
 |---|---|
-| [1. Prepare your network](../guide/dhcp/prepare.md) | A fixed server address, a pool and a host with the required privileges |
-| [2. Describe the subnet](../guide/dhcp/create-scope.md) | An interface, server address and subnet |
-| [3. Set the address pool](../guide/dhcp/address-pool.md) | Pool boundaries, a router and a DNS server |
-| [4. Set lease DNS](../guide/dhcp/lease-dns.md) | A domain for client names |
-| [5. Review and save](../guide/dhcp/review-scope.md) | A complete scope saved in the dashboard |
-| [6. Activate and check](../guide/dhcp/activate.md) | One test client with an address and working DNS |
-| [7. Reserve an address](../guide/dhcp/reservations.md) | A device that keeps the same address |
+| `viewer` | Read scopes and reservations |
+| `auditor`, `operator` | Also read and export leases |
+| `admin` | Change scopes and reservations, import leases |
 
-For Kubernetes, use [DHCP on Kubernetes](dhcp-kubernetes.md).
-Clients reach the elected serving replica through a trusted relay and a LoadBalancer address.
-Independent DHCP allocators must never share an address pool.
+The [API reference](../../docs-site/content/reference/api/endpoints.md) lists the routes below `/api/v1/node/dhcp/v4`.
+To change data, send the `etag` of your last read as `If-Match`. The status 412 means that the data changed. Read it again first.
 
-## Deployment and reference
+## Troubleshooting
 
-| Topic | Detailed guide |
+<a id="repair-a-setup-that-could-not-start"></a>
+
+### DHCP does not start
+
+If the dashboard controls the setup, DNS continues and the page shows **DHCP could not start** with the cause.
+
+1. Correct the cause from the list below.
+2. Save the scope again if you changed it, or if the message tells you that the revision is old.
+3. Restart the node. kudurru does not try again without a restart.
+
+Usual causes:
+
+- The interface does not exist, or it does not have the server address.
+- The process does not have the [permissions](#network-and-privileges).
+- A different program uses UDP port 67.
+- An active lease does not agree with the new setup. Wait until it expires, or correct the setup.
+
+If the configuration file controls the setup, an error stops the full node, DNS included. Correct the file on the host.
+
+<a id="diagnose-packet-failures-after-startup"></a>
+
+### A client gets no address
+
+- Check the log. If kudurru cannot store a lease, it writes an error and does not answer the client. DNS continues.
+- Check the free disk space and the write permission of the data directory. Clients try again when the storage works.
+- Check that the firewall permits UDP ports 67 and 68, and that the old server is off.
+- For a relay, check the [trusted addresses](dhcp-configuration.md#multiple-subnets-and-relays).
+
+## More about DHCP
+
+| Topic | Page |
 |---|---|
-| <a id="kubernetes"></a>Kubernetes | [Relays, the LoadBalancer and serving replicas](dhcp-kubernetes.md) |
-| <a id="start-in-the-dashboard-sqlite"></a><a id="optional-file-configuration"></a>SQLite setup | [Dashboard setup and optional YAML](dhcp-configuration.md#start-in-the-dashboard-sqlite) |
-| <a id="multiple-subnets-and-relays"></a>VLANs and relays | [Multiple subnets and trusted relays](dhcp-configuration.md#multiple-subnets-and-relays) |
-| <a id="conflict-detection"></a>Address conflicts | [Probes and quarantine](dhcp-configuration.md#conflict-detection) |
-| <a id="ntp-search-domains-routes-and-boot-settings"></a>Network options | [NTP, search domains, routes and boot settings](dhcp-configuration.md#ntp-search-domains-routes-and-boot-settings) |
-| <a id="dashboard-and-api-ownership"></a>Ownership and API | [Adoption, permissions and API routes](dhcp-management.md#dashboard-and-api-ownership) |
-| <a id="repair-a-setup-that-could-not-start"></a><a id="diagnose-packet-failures-after-startup"></a>Troubleshooting | [Startup repair and packet diagnosis](dhcp-management.md#repair-a-setup-that-could-not-start) |
-| <a id="automatic-lease-dns"></a>Local names | [Automatic A and PTR records](dhcp-dns.md) |
-| <a id="network-and-privileges"></a>Host preparation | [Container networking and systemd capabilities](dhcp-host.md) |
-| <a id="three-node-automatic-failover"></a>High availability | [Three-node quorum failover](dhcp-failover.md) |
-| <a id="lease-durability-and-backups"></a>Persistent state | [Lease durability and backups](dhcp-leases.md#lease-durability-and-backups) |
-| <a id="lease-import-and-export"></a>Migration | [Lease import and export](dhcp-leases.md#lease-import-and-export) |
-| <a id="first-cutover-and-acceptance"></a>Cutover | [Acceptance checks and rollback](dhcp-cutover.md) |
+| <a id="start-in-the-dashboard-sqlite"></a><a id="optional-file-configuration"></a>Scopes in the dashboard or in a file | [Scopes and options](dhcp-configuration.md) |
+| <a id="multiple-subnets-and-relays"></a>VLANs and relays | [Multiple subnets and relays](dhcp-configuration.md#multiple-subnets-and-relays) |
+| <a id="conflict-detection"></a>Addresses that are in use | [Conflict detection](dhcp-configuration.md#conflict-detection) |
+| <a id="ntp-search-domains-routes-and-boot-settings"></a>NTP, routes and network boot | [More network options](dhcp-configuration.md#ntp-search-domains-routes-and-boot-settings) |
+| <a id="automatic-lease-dns"></a>Names of devices | [Lease names in DNS](dhcp-configuration.md#automatic-lease-dns) |
+| <a id="lease-durability-and-backups"></a>Backup | [Lease storage and backup](dhcp-leases.md#lease-durability-and-backups) |
+| <a id="lease-import-and-export"></a>Migration | [Import and export](dhcp-leases.md#lease-import-and-export) |
+| <a id="first-cutover-and-acceptance"></a>Change from an old server | [Cutover](dhcp-leases.md#first-cutover-and-acceptance) |
+| <a id="three-node-automatic-failover"></a>Three nodes | [Failover](dhcp-failover.md) |

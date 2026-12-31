@@ -2,7 +2,7 @@
 
 These reports record the M3/M4 implementation and measurements before
 v0.1.0. For the release's behavior and limitations, read the
-[architecture tour](../../../docs/architecture/README.md) and [changelog](../../../CHANGELOG.md).
+[architecture tour](../../architecture/README.md) and [changelog](../../../CHANGELOG.md).
 
 Six work packages, wired in `cmd/kudurru/serve.go` (commit "feat(serve): wire milestones M3 and M4"). Decisions D98 to D105 in [design-record.md](../../design-record.md) record what changed; three integration fixes landed on top (authorization used only name and groups; tokens of local users did not reload their principal; the CLI sent `name` where the server takes `description`).
 

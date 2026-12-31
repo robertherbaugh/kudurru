@@ -89,12 +89,28 @@ describe('DHCP dashboard', () => {
     expect(dialog.getByText(/1 imported, 0 unchanged/)).toBeInTheDocument();
   });
 
+  it('reserves a lease’s client, at its address or another one', async () => {
+    renderWithApp(<DHCPLeasesPage />, { route: '/leases?scope=default' });
+    const table = within(await screen.findByRole('table', { name: 'DHCP leases' }));
+    // The printer is already reserved at the address it holds.
+    expect(await table.findByRole('button', { name: 'Edit 02:00:00:00:00:10' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(table.getByRole('button', { name: 'Reserve 192.0.2.100' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add reservation' }));
+    expect(dialog.getByRole('textbox', { name: 'MAC address' })).toHaveValue('02:00:00:00:00:20');
+    expect(dialog.getByRole('textbox', { name: 'MAC address' })).toBeInteractionDisabled();
+    expect(dialog.getByRole('textbox', { name: 'Hostname' })).toHaveValue('laptop');
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Reserved address' }), { target: { value: '192.0.2.40' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save reservation' }));
+    await waitFor(() => expect(mockDHCP().config.reservations).toContainEqual({ mac: '02:00:00:00:00:20', ip: '192.0.2.40', hostname: 'laptop' }));
+    expect(await table.findByRole('button', { name: 'Edit 02:00:00:00:00:20' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('keeps file-owned and environment-owned options read-only', async () => {
     mockDHCP().config.management = 'file';
     mockDHCP().config.envLocked = ['dnsServers'];
     renderWithApp(scopePage());
     expect((await screen.findAllByText('Managed by the configuration file')).length).toBeGreaterThan(0);
-    expect(screen.getByRole('textbox', { name: 'Router' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Router' })).toBeInteractionDisabled();
     expect(screen.getByRole('button', { name: 'Add reservation' })).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -102,7 +118,7 @@ describe('DHCP dashboard', () => {
     mockDHCP().config.management = 'file';
     renderWithApp(<DHCPLeasesPage />, { route: '/leases' });
     await screen.findByRole('table', { name: 'DHCP leases' });
-    expect(screen.getByRole('button', { name: 'Import leases' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Import leases' })).not.toBeInteractionDisabled();
   });
 
   it('explains a requested scope that is not running', async () => {

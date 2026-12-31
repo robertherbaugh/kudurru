@@ -25,6 +25,10 @@ export const AUTH_PORTAL_URL = "https://auth.kudurru.io";
 // in the visitor's mail program with every field filled in.
 export const BUSINESS_SUBJECT = "Business License";
 export const LICENSE_FREE_NODES = 3;
+// Managed devices of every personal key: internal/license PersonalDevices
+// (test/pricing.test.ts compares the two). Other keys state a number, which
+// is quoted: there is no list price, so no amount belongs on this site.
+export const LICENSE_FREE_DEVICES = 100;
 // The license text: our own copy, rendered from the repository's LICENSE
 // (/license/text/), the docs' copy, and the repository source.
 export const LICENSE_TEXT_PATH = "/license/text/";
@@ -52,6 +56,7 @@ export const COMMERCIAL_COMPARISON = [
   { what: "Authoritative DNS, forwarding and validating recursive resolver", community: "Yes", core: "Yes", enterprise: "Yes" },
   { what: "Blocking and encrypted DNS", community: "Yes", core: "Yes", enterprise: "Yes" },
   { what: "Multiple nodes", community: `Up to ${LICENSE_FREE_NODES} with a free key`, core: "Licensed count", enterprise: "Licensed count" },
+  { what: "Managed devices (Linux laptops on any network; Windows and macOS in preview)", community: `Up to ${LICENSE_FREE_DEVICES} with a free key`, core: "No", enterprise: "Licensed number, quoted" },
   { what: "OIDC and advanced RBAC", community: "With a free key", core: "No", enterprise: "Included" },
   { what: "Audit exports and long-term analytics", community: "With a free key", core: "No", enterprise: "Included" },
   { what: "Advanced policies and unblock requests", community: "With a free key", core: "No", enterprise: "Included" },
@@ -62,7 +67,7 @@ export const ENTERPRISE_FEATURES = [
   {
     title: "Identity and access",
     body: "OIDC single sign-on, role bindings, zone-scoped roles and Kubernetes RBAC. Give each person and service the permissions they need.",
-    href: "/guide/admin/09-people-and-tokens/",
+    href: "/guide/dashboard/identity/",
   },
   {
     title: "An audit trail you can export",
@@ -72,12 +77,12 @@ export const ENTERPRISE_FEATURES = [
   {
     title: "Statistics beyond 24 hours",
     body: "Use long-term rollups to review DNS activity over weeks and months without retaining every individual query.",
-    href: "/guide/admin/03-watch-the-network/",
+    href: "/guide/dashboard/history/",
   },
   {
     title: "Policies for different teams",
     body: "Create policies beyond the default for client groups and schedules. Let users request access from the block page and review those requests in the dashboard.",
-    href: "/guide/admin/05-groups-clients-policies/",
+    href: "/guide/dashboard/policies/",
   },
   {
     title: "An edge with a floating IP",
@@ -85,8 +90,13 @@ export const ENTERPRISE_FEATURES = [
     href: "/deploy/compose-ha/",
   },
   {
+    title: "The same DNS away from the office",
+    body: "Enroll laptops with the kudurru agent, and their DNS stays on your servers on any network. The agent for Linux is available today; the agents for Windows and macOS are previews that have not been tried on laptops yet. Licensed by number.",
+    href: "/deploy/devices/",
+  },
+  {
     title: "DNS records from Kubernetes",
-    body: "Connect external-dns through the webhook provider to manage DNSRecordSet objects. Cloudflare and UniFi integrations remain on the roadmap.",
+    body: "Connect external-dns through the webhook provider to manage DNSRecordSet objects. Cloudflare and UniFi integrations come in v0.2.0 as a preview.",
     href: "/architecture/configuration-and-store/",
   },
 ] as const;
@@ -115,6 +125,7 @@ export interface LicenseRow {
 export const LICENSE_ROWS: LicenseRow[] = [
   { what: "DNS answering, blocking, zones, the block page, the dashboard, short-term statistics", community: "Yes", personal: "Yes", business: "Yes" },
   { what: "Nodes in one cluster", community: "1", personal: `Up to ${LICENSE_FREE_NODES}`, business: "As agreed" },
+  { what: "Managed devices: laptops and desktops that keep using this server on any network (Linux; Windows and macOS in preview)", community: "No", personal: `Up to ${LICENSE_FREE_DEVICES}`, business: "Licensed number*" },
   { what: "Policies", community: `${LICENSE_FREE_POLICIES}, the default policy`, personal: "Unlimited", business: "Unlimited" },
   { what: "Roles beyond the built-in administrator, zone-scoped roles, Kubernetes RBAC", community: "No", personal: "Yes", business: "Yes*" },
   { what: "OIDC single sign-on", community: "No", personal: "Yes", business: "Yes*" },
@@ -123,6 +134,7 @@ export const LICENSE_ROWS: LicenseRow[] = [
   { what: "Unblock requests from the block page", community: "No", personal: "Yes", business: "Yes*" },
   { what: "The dnsdist and keepalived edge", community: "No", personal: "Yes", business: "Yes*" },
   { what: "Integrations, such as the external-dns webhook", community: "No", personal: "Yes", business: "Yes*" },
+  { what: "Your own name, logo and colors in the dashboard and on the block page (Enterprise plan)", community: "No", personal: "No", business: "Yes*" },
   { what: "Business or government production use", community: "No", personal: "No", business: "As granted by the agreement" },
 ];
 
@@ -205,7 +217,7 @@ export const TOGETHER: { title: string; body: string; release?: string }[] = [
   },
   {
     title: "An integration framework",
-    body: "The external-dns webhook provider writes records in v0.1.0. The Cloudflare split-horizon sink and UniFi inventory source are planned for v0.2. Integrations need a license key (free for eligible personal use).",
+    body: "The external-dns webhook provider writes records in v0.1.0. The Cloudflare split-horizon sink and UniFi inventory source come in v0.2.0 as a preview, not yet tested with the real services. Integrations need a license key (free for eligible personal use).",
   },
 ];
 
@@ -452,7 +464,7 @@ export const REGISTERS: Register[] = [
     ],
     figure: { value: "50–80", unit: "ms", caption: "AXFR of a 100,000-record zone" },
     later: "Secondary and stub zones, RFC 2136 updates: v0.2. DNSSEC signing: v1.0.",
-    link: { label: "Zones and upstreams", href: docs("/guide/admin/07-zones-and-upstreams/") },
+    link: { label: "Zones and records", href: docs("/guide/dashboard/zones/") },
   },
   {
     id: "resolver",
@@ -481,7 +493,7 @@ export const REGISTERS: Register[] = [
       "Answers with zeroIP, NXDOMAIN, a custom IP or REFUSED, tagged with EDE 15 or 17",
     ],
     figure: { value: "1.14", unit: "µs", caption: "p99 lookup against 1,000,000 suffix rules, 0 allocations" },
-    link: { label: "Lists, groups and policies", href: docs("/guide/admin/05-groups-clients-policies/") },
+    link: { label: "Lists, groups and policies", href: docs("/guide/dashboard/policies/") },
   },
   {
     id: "dhcp",
@@ -508,10 +520,10 @@ export const REGISTERS: Register[] = [
       "Roles viewer, auditor, operator, zone-admin and admin, scoped per zone",
       "API tokens, service accounts, and Kubernetes ServiceAccount tokens checked with SubjectAccessReview",
       "The chart's aggregated ClusterRoles are generated from the same permission file",
-      "Roles, OIDC and the audit trail need a license key; a free personal key covers up to 3 nodes",
+      "Roles, OIDC and the audit trail need a license key; a free personal key covers up to 3 nodes and 100 managed devices",
     ],
     figure: { value: "0", caption: "OIDC logins that become admin without a role binding" },
-    link: { label: "People, roles and tokens", href: docs("/guide/admin/09-people-and-tokens/") },
+    link: { label: "People, roles and tokens", href: docs("/guide/dashboard/identity/") },
   },
   {
     id: "kubernetes",
@@ -592,7 +604,7 @@ export function installs(version: string): Install[] {
         '  -v "$PWD/secrets:/run/secrets:ro" \\',
         "  -e KUDURRU_ENCRYPTION_KEY_FILE=/run/secrets/encryption_key \\",
         "  -e KUDURRU_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \\",
-        `  ${IMAGE}:${version}`,
+        `  ${IMAGE}:${version} serve`,
         "dig @127.0.0.1 example.com",
       ],
       note: "Open https://<host>:8080/ and sign in as admin with the password in secrets/admin_password. The first start creates a self-signed certificate; keep a safe copy of the encryption key.",
@@ -667,7 +679,7 @@ export const ROADMAP: Release[] = [
       "Secondary and stub zones, RFC 2136",
       "Active Directory DNS replacement for a single-domain forest",
       "DNSSEC validation of forwarded answers, RPZ feed import",
-      "Cloudflare split-horizon sink, UniFi inventory",
+      "Cloudflare split-horizon sink and UniFi inventory (preview)",
       "Follower-mode HA",
       "dnstap and tracing",
     ],
@@ -732,19 +744,19 @@ export const HOMELAB_FEATURES = [
   {
     title: "Local names for your services",
     body: "Give your NAS, VMs and self-hosted apps names in your own DNS zones. Manage records in the dashboard or as YAML alongside your other configuration.",
-    href: "/guide/admin/07-zones-and-upstreams/",
+    href: "/guide/local-dns/create-name/",
     link: "Set up local DNS",
   },
   {
     title: "Rules for your household",
     body: "Block ad and tracker domains for devices using your resolver. With a free key, give your kids' devices, IoT subnet and personal devices their own policies and schedules.",
-    href: "/guide/admin/05-groups-clients-policies/",
+    href: "/guide/dashboard/policies/",
     link: "Explore groups and policies",
   },
   {
     title: "See why a request was blocked",
     body: "The query log shows the client, matching list and rule behind an answer. Allow a domain from the log or pause blocking while you troubleshoot a device.",
-    href: "/guide/admin/03-watch-the-network/",
+    href: "/guide/dashboard/query-log/",
     link: "Explore the query log",
   },
 ] as const;

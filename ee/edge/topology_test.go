@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robertherbaugh/kudurru/internal/dnsserver/proxyproto"
 )
 
 var testCreds = Credentials{ConsoleKey: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", APIKey: "api", Password: "pw"}
@@ -23,8 +25,8 @@ func TestBuildDefaults(t *testing.T) {
 	}
 	r, _ := top.Pool(PoolResolver)
 	a, _ := top.Pool(PoolAuthoritative)
-	if r.Policy != "chashed" || r.Cache == nil || a.Policy != "leastOutstanding" || a.Cache != nil {
-		t.Errorf("pools %+v %+v (the authoritative pool is uncached by default)", r, a)
+	if r.Policy != "chashed" || r.Cache != nil || a.Policy != "leastOutstanding" || a.Cache != nil {
+		t.Errorf("pools %+v %+v (static builds have no original shared-cache proof)", r, a)
 	}
 	b := top.Backends[0]
 	if b.ID != BackendID("n1") || !b.ProxyProtocol || b.Weight != 100 || !slices.Equal(b.Pools, []string{PoolResolver, PoolAuthoritative}) {
@@ -64,8 +66,8 @@ func TestBuildTLSAndCache(t *testing.T) {
 	if !slices.Equal(doh, []string{"0.0.0.0:8443", "[::]:8443"}) {
 		t.Errorf("doh binds %v", doh)
 	}
-	if a, _ := top.Pool(PoolAuthoritative); a.Cache == nil || a.Cache.MaxTTL != 30 || a.Cache.Name != "authoritative-cache" {
-		t.Errorf("authoritative cache %+v", a.Cache)
+	if a, _ := top.Pool(PoolAuthoritative); a.Cache != nil {
+		t.Errorf("static build authorized an authoritative cache without original proof: %+v", a.Cache)
 	}
 	if _, err := Build(Options{Protocols: []Protocol{DoT}}, nil, testCreds); err == nil {
 		t.Error("DoT without a certificate")
@@ -193,5 +195,84 @@ func TestChildAndCheck(t *testing.T) {
 	_ = c.Signal(os.Interrupt) // no-op after exit
 	if err := (&Child{Path: "/nonexistent/dnsdist"}).Start(); err == nil {
 		t.Error("missing binary started")
+	}
+}
+
+// TestBuildClientIDs: client IDs normalize the suffix and need the PROXYv2
+// secret, a suffix with room for an ID label and DoH paths an ID can follow
+// (D389).
+func TestBuildClientIDs(t *testing.T) {
+	secret := strings.Repeat("ab", 32)
+	be := []Backend{{Name: "n1", Address: "10.0.0.1:5353"}}
+	top, err := Build(Options{ServerID: "e", CertFile: "/c", KeyFile: "/k", ProxyProtocolSecret: secret, ClientIDs: ClientIDs{Domain: "Dot.Example.COM.", Paths: true}}, be, testCreds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if top.ClientIDs.Domain != "dot.example.com" || !top.ClientIDs.Paths || !top.ClientIDs.Enabled() {
+		t.Fatalf("client IDs %+v", top.ClientIDs)
+	}
+	if (ClientIDs{}).Enabled() {
+		t.Fatal("zero client IDs enabled")
+	}
+	for name, o := range map[string]Options{
+		"domain without secret":     {ClientIDs: ClientIDs{Domain: "dot.example.com"}},
+		"paths without secret":      {ClientIDs: ClientIDs{Paths: true}},
+		"domain with an underscore": {ProxyProtocolSecret: secret, ClientIDs: ClientIDs{Domain: "dot_x.example.com"}},
+		"domain too long":           {ProxyProtocolSecret: secret, ClientIDs: ClientIDs{Domain: strings.Repeat("a.", 95) + "com"}},
+	} {
+		o.ServerID = "e"
+		if _, err := Build(o, be, testCreds); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	top.Binds[2].DoHPaths = []string{"/dns-query/"}
+	if err := top.Validate(); err == nil || !strings.Contains(err.Error(), "client ID paths") {
+		t.Fatalf("DoH path ending in '/': %v", err)
+	}
+}
+
+// TestBuildDevices: device credentials need the PROXYv2 secret and a DNS over HTTPS
+// frontend (dev-docs/device-agent.md 5.13).
+func TestBuildDevices(t *testing.T) {
+	secret := strings.Repeat("ab", 32)
+	be := []Backend{{Name: "n1", Address: "10.0.0.1:5353"}}
+	full := Options{ServerID: "e", CertFile: "/c", KeyFile: "/k", ProxyProtocolSecret: secret}
+	for mode, enabled := range map[DeviceMode]bool{"": false, DevicesOff: false, DevicesAllow: true, DevicesOnly: true} {
+		o := full
+		o.Devices = mode
+		top, err := Build(o, be, testCreds)
+		if err != nil {
+			t.Fatalf("mode %q: %v", mode, err)
+		}
+		if top.Devices != mode || top.Devices.Enabled() != enabled {
+			t.Errorf("mode %q: topology has %q, enabled %v", mode, top.Devices, top.Devices.Enabled())
+		}
+	}
+	for _, protocol := range []Protocol{DoH, DoH3} {
+		o := full
+		o.Devices, o.Protocols = DevicesOnly, []Protocol{protocol}
+		if _, err := Build(o, be, testCreds); err != nil {
+			t.Errorf("%s alone: %v", protocol, err)
+		}
+	}
+	for want, change := range map[string]func(*Options){
+		"proxy protocol secret": func(o *Options) { o.ProxyProtocolSecret = "" },
+		"DoH or DoH3":           func(o *Options) { o.Protocols = []Protocol{Do53, DoT, DoQ} },
+		"unknown mode":          func(o *Options) { o.Devices = "yes" },
+	} {
+		o := full
+		o.Devices = DevicesAllow
+		change(&o)
+		if _, err := Build(o, be, testCreds); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want an error about %s, got %v", want, err)
+		}
+	}
+}
+
+// The TLV types are a protocol between edge and backend, written down on both sides.
+func TestProxyTLVTypes(t *testing.T) {
+	if ProxyTLVSecret != proxyproto.TLVTypeSecret || ProxyTLVClientID != proxyproto.TLVTypeClientID || ProxyTLVDevice != proxyproto.TLVTypeDevice {
+		t.Errorf("edge %#x %#x %#x, backend %#x %#x %#x", ProxyTLVSecret, ProxyTLVClientID, ProxyTLVDevice,
+			proxyproto.TLVTypeSecret, proxyproto.TLVTypeClientID, proxyproto.TLVTypeDevice)
 	}
 }

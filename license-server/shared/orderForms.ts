@@ -12,6 +12,7 @@ import {
   BUSINESS_DEFAULT_TERM_DAYS,
   BUSINESS_EDITIONS,
   COMMERCIAL_AGREEMENT_URL,
+  DEVICE_TERMS_URL,
   featureLabel,
   LICENSOR_NAME,
   ORDER_FORM_MAX_TERM_DAYS,
@@ -36,6 +37,8 @@ export const ORDER_FORM_DEFAULTS = Object.freeze({
 export interface OrderFormSeed {
   edition: BusinessEdition;
   nodes: number;
+  /** Managed devices the business request asked about. */
+  devices?: number | null;
   customerLegalName: string;
   /** The first authorized contact, also the billing contact. */
   contact?: string | null;
@@ -45,10 +48,18 @@ export interface OrderFormSeed {
   licensorContact?: string;
 }
 
-/** The terms of a new form: the edition's modules, a one-year subscription from today, the fees of the price list. */
+/**
+ * The terms of a new form: the edition's modules, a one-year subscription
+ * from today, the fees of the price list. Managed devices have no list
+ * price, so their fee starts empty and the annual fee does not include them.
+ * Commercial Core has no modules by default, so devices asked for start with
+ * the module named (orderFormRules).
+ */
 export function defaultOrderFormTerms(seed: OrderFormSeed): OrderFormTerms {
   const price = listPrice(seed.edition, seed.nodes);
   const contact = seed.contact?.trim() ?? '';
+  const devices = seed.devices ?? 0;
+  const nameDevices = seed.edition === 'core' && devices > 0;
   return {
     effectiveDate: null,
     licensorContact: seed.licensorContact ?? '',
@@ -57,9 +68,10 @@ export function defaultOrderFormTerms(seed: OrderFormSeed): OrderFormTerms {
     billingContact: contact,
     authorizedContacts: contact ? [contact] : [],
     edition: seed.edition,
-    modules: seed.edition === 'enterprise' ? 'all' : 'none',
-    namedModules: [],
+    modules: seed.edition === 'enterprise' ? 'all' : nameDevices ? 'named' : 'none',
+    namedModules: nameDevices ? ['devices'] : [],
     nodes: seed.nodes,
+    devices,
     environments: ORDER_FORM_DEFAULTS.environments,
     permittedScope: ORDER_FORM_DEFAULTS.permittedScope,
     nonproductionNodes: 0,
@@ -72,6 +84,7 @@ export function defaultOrderFormTerms(seed: OrderFormSeed): OrderFormTerms {
     subscriptionEnd: addDays(seed.today, BUSINESS_DEFAULT_TERM_DAYS - 1),
     platformFeeCents: price?.platformCents ?? 0,
     perNodeFeeCents: price?.perNodeCents ?? 0,
+    perDeviceFeeCents: null,
     annualFeeCents: price?.annualCents ?? 0,
     paymentTerms: ORDER_FORM_DEFAULTS.paymentTerms,
     keyPolicy: ORDER_FORM_DEFAULTS.keyPolicy,
@@ -80,6 +93,14 @@ export function defaultOrderFormTerms(seed: OrderFormSeed): OrderFormTerms {
     governingLaw: '',
     specialTerms: '',
   };
+}
+
+/** Terms as an older portal stored them, before Order Forms knew managed devices. */
+export type StoredOrderFormTerms = Omit<OrderFormTerms, 'devices' | 'perDeviceFeeCents'> & Partial<Pick<OrderFormTerms, 'devices' | 'perDeviceFeeCents'>>;
+
+/** Stored or posted terms with every field present: a form from before managed devices covers none. */
+export function withTermDefaults(t: StoredOrderFormTerms): OrderFormTerms {
+  return { ...t, devices: t.devices ?? 0, perDeviceFeeCents: t.perDeviceFeeCents ?? null };
 }
 
 /** A broken rule: the body path of the field it shows under and one sentence. */
@@ -91,8 +112,9 @@ export interface OrderFormProblem {
 /**
  * The rules every stored form meets, draft or not (the server answers 400
  * with `terms.<field>` for each): the modules fit the edition, named modules
- * name at least one, the subscription ends after it starts and within ten
- * years, the effective date is not after the end.
+ * name at least one, a number of devices, the module and a device fee go
+ * together, the subscription ends after it starts and within ten years, the
+ * effective date is not after the end.
  */
 export function orderFormRules(t: OrderFormTerms): OrderFormProblem[] {
   const out: OrderFormProblem[] = [];
@@ -100,6 +122,13 @@ export function orderFormRules(t: OrderFormTerms): OrderFormProblem[] {
   if (t.edition === 'core' && t.modules === 'all') out.push({ field: 'modules', message: 'All current modules is the Enterprise plan: choose Enterprise, or name the modules.' });
   if (t.modules === 'named' && t.namedModules.length === 0) out.push({ field: 'namedModules', message: 'Name at least one module.' });
   if (t.modules !== 'named' && t.namedModules.length > 0) out.push({ field: 'namedModules', message: 'Modules are named only when the form includes named modules.' });
+  if (t.devices > 0) {
+    if (t.modules === 'none') out.push({ field: 'devices', message: 'Managed devices are an Enterprise module: include all modules, or name Managed devices.' });
+    if (t.modules === 'named' && t.namedModules.length > 0 && !t.namedModules.includes('devices')) out.push({ field: 'namedModules', message: 'Name Managed devices, or set the number of devices to 0.' });
+  } else {
+    if (t.namedModules.includes('devices')) out.push({ field: 'devices', message: 'Enter how many devices the form covers.' });
+    if (t.perDeviceFeeCents !== null) out.push({ field: 'perDeviceFeeCents', message: 'A device fee needs a number of devices.' });
+  }
   if (t.subscriptionEnd <= t.subscriptionStart) out.push({ field: 'subscriptionEnd', message: 'The subscription ends after it starts.' });
   else if (daysBetween(t.subscriptionStart, t.subscriptionEnd) > ORDER_FORM_MAX_TERM_DAYS) out.push({ field: 'subscriptionEnd', message: 'A subscription runs at most ten years.' });
   if (t.effectiveDate !== null && t.effectiveDate > t.subscriptionEnd) out.push({ field: 'effectiveDate', message: 'The Effective Date is not after the subscription ends.' });
@@ -120,12 +149,22 @@ const REQUIRED_TEXT: readonly (keyof OrderFormTerms)[] = [
   'governingLaw',
 ];
 
-/** What a draft still lacks before it can be sent (empty text, no authorized contact, a scope left open), as field names. */
-export function orderFormGaps(t: OrderFormTerms): (keyof OrderFormTerms)[] {
+/** Why a form with managed devices cannot be sent while DEVICE_TERMS_URL is null (the gap `devices`). */
+export const DEVICE_TERMS_GAP = 'The device terms are not published yet, so a form with managed devices cannot be sent.';
+
+/**
+ * What a draft still lacks before it can be sent (empty text, no authorized
+ * contact, a scope left open, the agreed device fee), as field names. The
+ * gap `devices` is not the draft's: the terms a form with managed devices
+ * refers to are not published while `deviceTermsUrl` is null.
+ */
+export function orderFormGaps(t: OrderFormTerms, deviceTermsUrl: string | null = DEVICE_TERMS_URL): (keyof OrderFormTerms)[] {
   const out: (keyof OrderFormTerms)[] = REQUIRED_TEXT.filter((k) => String(t[k]).trim() === '');
   if (t.authorizedContacts.length === 0) out.push('authorizedContacts');
   if (t.serviceProvider === 'authorized' && t.serviceProviderScope.trim() === '') out.push('serviceProviderScope');
   if (t.government === 'yes' && t.governmentScope.trim() === '') out.push('governmentScope');
+  if (t.devices > 0 && t.perDeviceFeeCents === null) out.push('perDeviceFeeCents');
+  if (t.devices > 0 && deviceTermsUrl === null) out.push('devices');
   return out;
 }
 
@@ -148,14 +187,32 @@ export function editionLabel(edition: BusinessEdition): string {
 
 /** Schedule A's "Included Enterprise modules", in words. */
 export function modulesInWords(t: Pick<OrderFormTerms, 'modules' | 'namedModules'>): string {
-  if (t.modules === 'all') return 'All current `ee/` modules';
+  if (t.modules === 'all') return 'All current `ee/` modules; managed devices only in the number stated below';
   if (t.modules === 'none') return 'None';
   return `Named modules: ${t.namedModules.map(featureLabel).join(', ')}`;
 }
 
-/** The fees in words: the annual fee, then how the price list composes it. */
-export function feesInWords(t: Pick<OrderFormTerms, 'annualFeeCents' | 'platformFeeCents' | 'perNodeFeeCents' | 'nodes'>): string {
-  return `${usd(t.annualFeeCents)} per year (platform fee ${usd(t.platformFeeCents)}; Node fee ${usd(t.perNodeFeeCents)} per Node)`;
+/** The fees in words: the annual fee, then what it is composed of; the device fee only with devices. */
+export function feesInWords(t: Pick<OrderFormTerms, 'annualFeeCents' | 'platformFeeCents' | 'perNodeFeeCents' | 'devices' | 'perDeviceFeeCents'>): string {
+  const device = t.devices > 0 ? `; Device fee ${t.perDeviceFeeCents === null ? 'not entered yet' : `${usd(t.perDeviceFeeCents)} per Licensed Device`}` : '';
+  return `${usd(t.annualFeeCents)} per year (platform fee ${usd(t.platformFeeCents)}; Node fee ${usd(t.perNodeFeeCents)} per Node${device})`;
+}
+
+/**
+ * Platform fee + nodes × Node fee + devices × Device fee, in cents, or null
+ * while the device fee is missing. A check to show beside the annual fee,
+ * which stays what the license admin typed.
+ */
+export function composedAnnualCents(t: Pick<OrderFormTerms, 'nodes' | 'devices' | 'platformFeeCents' | 'perNodeFeeCents' | 'perDeviceFeeCents'>): number | null {
+  if (t.devices > 0 && t.perDeviceFeeCents === null) return null;
+  return t.platformFeeCents + t.nodes * t.perNodeFeeCents + t.devices * (t.perDeviceFeeCents ?? 0);
+}
+
+/** Schedule A's "Licensed Devices", in words: the terms that define a Device come with the number. */
+export function licensedDevicesInWords(devices: number, deviceTermsUrl: string | null = DEVICE_TERMS_URL): string {
+  if (devices === 0) return 'None';
+  const defined = deviceTermsUrl === null ? 'the Kudurru Device Terms (not published yet)' : `the Kudurru Device Terms (${deviceTermsUrl})`;
+  return `${devices} enrolled ${devices === 1 ? 'Device' : 'Devices'} at one time, as defined in ${defined}, which this Order Form incorporates`;
 }
 
 /** Text for one table cell: one line, pipes escaped. */
@@ -183,6 +240,8 @@ export interface OrderFormDocumentInput {
   number: string;
   version: number;
   terms: OrderFormTerms;
+  /** Where the device terms are published (default DEVICE_TERMS_URL). */
+  deviceTermsUrl?: string | null;
   /** Both acceptances, for the kept copy; the text that is hashed has none. */
   signatures?: OrderFormSignatures;
 }
@@ -200,12 +259,13 @@ export function orderFormDocument(input: OrderFormDocumentInput): string {
     ['Licensed Production Nodes', `${t.nodes} concurrent running ${t.nodes === 1 ? 'Node' : 'Nodes'} across ${cell(t.environments)}`],
     ['Permitted clusters / entities', cell(t.permittedScope)],
     ['Nonproduction / standby Nodes', `${t.nonproductionNodes}${t.nonproductionTerms.trim() ? `. ${cell(t.nonproductionTerms)}` : ''}`],
+    ['Licensed Devices', licensedDevicesInWords(t.devices, input.deviceTermsUrl)],
     ['Service Provider Use', t.serviceProvider === 'authorized' ? `Authorized: ${cell(t.serviceProviderScope)}` : 'Not authorized'],
     ['Government use', t.government === 'yes' ? `Yes: ${cell(t.governmentScope)}` : 'No'],
     ['Internal documentation mirror', 'Included for Authorized Users under Section 3.3'],
     ['Website and license-server source', 'Excluded (`website/` and `license-server/`); no deployment or modification rights'],
     ['Subscription Start / End', `${t.subscriptionStart} to ${t.subscriptionEnd} (UTC)`],
-    ['Annual fees / Node fees', `${feesInWords(t)}. ${cell(t.paymentTerms)}`],
+    ['Annual fees / Node fees / Device fees', `${feesInWords(t)}. ${cell(t.paymentTerms)}`],
     ['License key policy', cell(t.keyPolicy)],
     ['Support / SLAs', cell(t.support)],
     ['Renewal', cell(t.renewal)],

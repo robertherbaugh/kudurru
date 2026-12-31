@@ -1,7 +1,7 @@
 // /requests (requests.read), in tabs:
 // - Personal: personal key requests that wait for a license admin (open
-//   first, filtered by state), why each waits, what approving would renew,
-//   and the decisions: Approve (a wizard: customer, key, review) and Reject
+//   first, filtered by state), why each waits, an earlier rejection of the
+//   person, what approving would renew, and the decisions: Approve (a wizard: customer, key, review) and Reject
 //   (a FormDialog whose note is mailed to the requester). The admin mail of
 //   each new request links here and, for an ordinary request, to the
 //   one-click /approve page.
@@ -34,7 +34,7 @@ import { BusinessRequestStatusBadge, OrderFormStatusBadge, RequestStatusBadge } 
 import { IssueLicenseWizardDialog } from '../components/IssueLicenseWizard';
 import { OrderFormWizardDialog } from '../components/OrderFormWizard';
 import { utcDay } from '../lib/dates';
-import { BUSINESS_REQUEST_STATUS_LABEL, REQUEST_SOURCE_LABEL, REQUEST_STATUS_LABEL, REVIEW_REASON_LABEL } from '../lib/words';
+import { askedInWords, BUSINESS_REQUEST_STATUS_LABEL, earlierRejectionWords, REQUEST_SOURCE_LABEL, REQUEST_STATUS_LABEL, REVIEW_REASON_LABEL } from '../lib/words';
 import { ErrorBanner, Loading, useNotify } from '../ui/components/Feedback';
 import { DialogForm, FormDialog } from '../ui/components/FormDialog';
 import { Page, PageHeader, Panel } from '../ui/components/layout/Page';
@@ -107,7 +107,25 @@ function RequestList() {
         </VStack>
       ),
     },
-    { key: 'reviewReason', header: 'Why it waits', width: proportional(2, { minWidth: 140 }), renderCell: (r) => (r.reviewReason ? REVIEW_REASON_LABEL[r.reviewReason] : '–') },
+    {
+      key: 'reviewReason',
+      header: 'Why it waits',
+      width: proportional(2, { minWidth: 140 }),
+      renderCell: (r) => {
+        const earlier = earlierRejectionWords(r);
+        return (
+          <VStack gap={0.5}>
+            <Text>{r.reviewReason ? REVIEW_REASON_LABEL[r.reviewReason] : '–'}</Text>
+            {earlier ? (
+              <Text type="supporting" data-testid="request-earlier-rejection">
+                {earlier.title}
+                {earlier.note ? `: ${earlier.note}` : ''}
+              </Text>
+            ) : null}
+          </VStack>
+        );
+      },
+    },
     {
       key: 'status',
       header: 'State',
@@ -144,7 +162,7 @@ function RequestList() {
   return (
     <Panel
       title="Personal key requests"
-      description="Requests from a blocked address, or from a person who had a license withdrawn, always wait here."
+      description="Requests from a blocked address, from a person who had a license withdrawn, or after a rejection always wait here."
     >
       <HStack gap={2}>
         <SelectField label="State" value={status} emptyLabel="Every state, open first" options={STATUSES.map((s) => ({ value: s, label: REQUEST_STATUS_LABEL[s] }))} onChange={(v) => setParams({ status: v })} width={260} />
@@ -265,6 +283,11 @@ function BusinessRequestList() {
           <Text type="supporting">
             {formatExact(r.nodes)} {r.nodes === 1 ? 'node' : 'nodes'}
           </Text>
+          {r.devices === null ? null : (
+            <Text type="supporting">
+              {r.devices === 0 ? 'no managed devices' : `${formatExact(r.devices)} managed ${r.devices === 1 ? 'device' : 'devices'}`}
+            </Text>
+          )}
         </VStack>
       ),
     },
@@ -385,7 +408,7 @@ function CloseBusinessForm({ request: r, onClose }: { request: BusinessRequest; 
       }
     >
       <Text as="p">
-        They asked for {BUSINESS_EDITIONS[r.edition].label}, {formatExact(r.nodes)} {r.nodes === 1 ? 'node' : 'nodes'}.
+        They asked for {askedInWords(r)}.
       </Text>
       <TextAreaField
         label="Note"

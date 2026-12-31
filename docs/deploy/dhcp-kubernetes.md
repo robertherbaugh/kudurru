@@ -1,127 +1,113 @@
 # DHCP on Kubernetes
 
-[DHCP guides](dhcp.md) · [Kubernetes walkthrough](../guide/dhcp/kubernetes/README.md)
+This page is the reference for DHCP with the Kubernetes store.
+For the first setup, follow the [walkthrough](../guide/dhcp/kubernetes/README.md). For the scope fields, see [Scopes and options](dhcp-configuration.md).
 
-## Kubernetes
+## How it works
 
-The serving replica sits on the pod network, so clients reach it through a
-DHCP relay: the router forwards each client VLAN's DHCP to a LoadBalancer
-address. Leases live in the apiserver; a replica that takes over keeps every
-client's address. Every scope requires at least one trusted relay.
-For illustrated instructions, start with the [Kubernetes walkthrough](../guide/dhcp/kubernetes/README.md).
-How it works: [DHCP on the Kubernetes store](../architecture/dhcp.md#kubernetes-store).
+A router sends the DHCP messages of each client network to a LoadBalancer address. One kudurru replica answers them.
+If that replica stops, a different one takes over with the same leases. See [the design of DHCP](../architecture/dhcp.md).
 
-1. Install the `kudurru-crds` chart of this release first. It adds the
-   `DHCPScope` and `DHCPLease` CRDs; kudurru waits for every kind it watches.
-2. Pick a free LoadBalancer address the router can reach, and enable DHCP in
-   the `kudurru` chart:
+- Each scope needs one trusted relay at least.
+- Changes to scopes and reservations apply immediately.
+- `hostNetwork.enabled`, `dhcp.scopes` and [three-node failover](dhcp-failover.md) do not work with this store.
 
-   ```yaml
-   dhcp:
-     enabled: true
-     serverAddress: 10.200.200.67   # relays send here; option 54
-     service:
-       annotations:
-         metallb.io/loadBalancerIPs: 10.200.200.67
-   ```
+## What the chart installs
 
-   The chart adds a `<release>-dhcp` Service (UDP 67,
-   `externalTrafficPolicy: Local`) that selects only the serving pod, RBAC for
-   `dhcpleases` and pod labels, the low-port sysctl for UDP 67, and
-   `dhcp.enabled`, `dhcp.serverIP` and `dhcp.interface` (default `eth0`) in
-   the node configuration.
+With `dhcp.enabled`, the `kudurru` chart adds:
 
-   RBAC cannot limit `patch` on pods to kudurru's own pods, because a
-   Deployment's pod names are random. The chart therefore also installs a
-   cluster-scoped ValidatingAdmissionPolicy and binding: a pod update by
-   kudurru's ServiceAccount may only set or remove `kudurru.io/dhcp-active`,
-   and only on this release's kudurru pods. Whoever installs the chart needs
-   the right to create those (Argo CD and cluster administrators normally
-   have it).
-3. Point the router's DHCP relay for each client VLAN at that address, and
-   allow UDP 67 from the router to it. Note the relay's source address as the
-   LoadBalancer sees it and the gateway address (giaddr) it writes for the
-   VLAN; both go into the scope's `trustedRelays`.
-4. Create the scopes in **DHCP → Scopes**, or apply them from Git:
+| Object | Purpose |
+|---|---|
+| Service `<release>-dhcp` | Sends UDP port 67 to the serving pod |
+| RBAC for `dhcpleases` and pod labels | Lets kudurru store leases and mark the serving pod |
+| ValidatingAdmissionPolicy and its binding | Lets kudurru change only its own DHCP label, and only on its own pods |
 
-   ```yaml
-   apiVersion: kudurru.io/v1alpha1
-   kind: DHCPScope
-   metadata:
-     name: iot
-     annotations:
-       kudurru.io/managed-by: gitops:argocd   # read-only in the dashboard
-   spec:
-     subnet: 192.168.30.0/24
-     rangeStart: 192.168.30.100
-     rangeEnd: 192.168.30.199
-     router: 192.168.30.1
-     dnsServers: [192.168.10.53]
-     domainName: iot.home.arpa
-     registerDNS: true
-     trustedRelays:
-       - sourceIP: 192.168.30.1
-         gatewayIP: 192.168.30.1
-     reservations:
-       - {mac: "02:42:ac:11:00:02", ip: 192.168.30.10, hostname: thermostat}
-   ```
+The person or tool that installs the chart must have permission to create the admission policy.
+The `kudurru-crds` chart must have the same version as the `kudurru` chart. Install it first.
 
-   Omit the annotation for scopes you edit in the dashboard. A scope with any
-   other `kudurru.io/managed-by` owner is read-only there and shows the owner.
-5. Check `kubectl get dhcpscopes`: `SERVING` names the replica that answers
-   and `READY` turns `True`. Stop the old DHCP service before enabling relay
-   traffic to kudurru. Import final leases, use a nonoverlapping pool, or wait
-   for old leases to expire. Then enable the relay and test one client.
-   `kubectl get dhcpleases -n <namespace>` lists leases as clients bind.
-   Follow [Switch and test](../guide/dhcp/kubernetes/check.md) for the full cutover.
+| Helm value | Meaning |
+|---|---|
+| `dhcp.enabled` | Turns on DHCP |
+| `dhcp.serverAddress` | The LoadBalancer address to which the relays send |
+| `dhcp.interface` | The network interface of the pod. The default is `eth0`. |
+| `dhcp.service.externalTrafficPolicy` | Must be `Local`. `Cluster` hides the address of the relay. |
+| `dhcp.service.allocateLoadBalancerNodePorts` | `false` opens no DHCP port on the nodes. Use it with a load balancer that sends to the pods directly, such as MetalLB. |
+| `dhcp.service.annotations` | The annotations of your LoadBalancer provider |
 
-Changes apply live; no restart is needed. A change to a scope's subnet,
-relays or conflict detection rebuilds the DHCP listener for a moment. The
-dashboard refuses an edit that a live lease contradicts. The same change from
-Git applies anyway: the affected leases are not renewed and end at expiry,
-and the scope's `status.conflictingLeases` counts them. Every scope is
-relay-only; ICMP conflict detection (the default) uses an unprivileged ICMP
-socket in the pod, and `conflictDetection: disabled` turns it off.
-`dhcp.scopes`, the flat `dhcp.*` scope keys and quorum failover are rejected
-with this store, and `hostNetwork.enabled` is not supported.
+## Manage scopes in Git
 
-Back up scopes with the usual `kudurru` backup (they are `kudurru.io`
-objects). Leases are runtime data and are not in backups; export them from
-a scope's page (or `GET /api/v1/node/dhcp/v4/scopes/{scope}/export`) before
-deleting a namespace. An import writes one `DHCPLease` per lease while the
-scope waits, so the scope answers no clients until it finishes; an import
-that takes more than five minutes is rolled back. Split very large imports.
+A scope is a `DHCPScope` object. This example is read-only in the dashboard, because the annotation names a different owner:
+
+```yaml
+apiVersion: kudurru.io/v1alpha1
+kind: DHCPScope
+metadata:
+  name: iot
+  annotations:
+    kudurru.io/managed-by: gitops:argocd
+spec:
+  subnet: 192.168.30.0/24
+  rangeStart: 192.168.30.100
+  rangeEnd: 192.168.30.199
+  router: 192.168.30.1
+  dnsServers: [192.168.10.53]
+  domainName: iot.home.arpa
+  registerDNS: true
+  trustedRelays:
+    - sourceIP: 192.168.30.1
+      gatewayIP: 192.168.30.1
+  reservations:
+    - {mac: "02:42:ac:11:00:02", ip: 192.168.30.10, hostname: thermostat}
+```
+
+Omit the annotation to edit the scope in the dashboard. The [DHCPScope reference](../../docs-site/content/reference/crds/dhcpscope.md) has all fields and limits.
+
+CAUTION: The dashboard refuses a change that does not agree with an active lease, but a change from Git applies.
+kudurru does not renew the affected leases. The field `status.conflictingLeases` counts them.
+
+A change to the subnet, the relays or the conflict detection stops DHCP for a moment.
+
+## Read the state
+
+```sh
+kubectl get dhcpscopes
+kubectl get dhcpleases -n kudurru-system
+```
+
+`SERVING` is the replica that answers, and `READY` is `True` for a correct scope. Leases are in the namespace of the release.
+
+## Back up
+
+`kudurru backup` contains the scopes, but not the leases.
+
+CAUTION: If you delete the namespace, you delete the leases. [Export them](dhcp-leases.md#lease-import-and-export) from each scope first.
 
 ## Check relay packets
 
-If no lease appears, confirm the LoadBalancer address, Service endpoints,
-scope readiness, router relay interface and firewall rules first.
-`externalTrafficPolicy: Local` preserves the source at the Service;
-upstream NAT can still change it. The trusted source must match what the pod receives.
+If a client gets no address, check these items first:
 
-Use the router's packet capture tool to inspect forwarded requests to UDP 67.
-On a Linux router with `tcpdump`, replace `eth0` with the outgoing interface:
+1. The Service has the LoadBalancer address and one endpoint.
+2. The scope is `READY`.
+3. The relay uses the correct interface, and the firewall permits UDP port 67.
+
+Then look at the packets on the router. Replace `eth0` with the interface to the cluster:
 
 ```sh
 sudo tcpdump -ni eth0 -vvv 'udp dst port 67 and dst host 10.200.200.67'
 ```
 
-Renew the test client's lease during the cutover. Look for a line such as
-`192.0.2.1.67 > 10.200.200.67.67` and `Gateway-IP 192.0.2.1` in the decoded packet.
+Renew the lease of a test client. Compare the packet with **Trusted relays** in the scope:
 
-| Packet field | Required scope value |
+| Packet | Scope field |
 |---|---|
-| IPv4 source | `trustedRelays[].sourceIP` |
-| `Gateway-IP` (`giaddr`) | `trustedRelays[].gatewayIP` |
-| UDP source port | `sourcePort`; `0` selects port 67 |
-| Link selection or server identifier override | Exact optional `linkSelection` or `serverIdentifier` |
+| IPv4 source, for example `192.0.2.1.67` | `sourceIP` |
+| `Gateway-IP` | `gatewayIP` |
+| UDP source port | `sourcePort`. `0` means port 67. |
+| Link selection or server identifier in option 82 | `linkSelection` or `serverIdentifier` |
 
-If a request leaves the router but never reaches the serving pod, check routing,
-the LoadBalancer, network policies and firewalls. A capture on the router does
-not reveal NAT farther along the path; compare it with the cluster network capture.
-If the pod receives requests but drops them, check the exact trusted values
-and the serving replica's logs. Debug logging includes packet rejection reasons.
-
-If a client binds but later fails renewal, allow direct client traffic to the
-LoadBalancer on UDP 67. If addresses work but names fail, check the advertised
-DNS address and UDP/TCP 53. The DHCP Service does not provide DNS by itself.
+| Problem | What to check |
+|---|---|
+| The packet leaves the router but does not reach the pod | Routes, the LoadBalancer, network policies and firewalls |
+| The pod gets the packet but does not answer | The trusted addresses. NAT between the router and the pod changes the source. The debug log shows why kudurru refused a packet. |
+| The client gets an address but cannot renew it | Permit UDP port 67 from the clients to the LoadBalancer. |
+| The client has an address but no DNS | The DNS address in the scope, and UDP and TCP port 53. The DHCP Service does not supply DNS. |

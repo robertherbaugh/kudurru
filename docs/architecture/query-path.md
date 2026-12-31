@@ -1,267 +1,134 @@
-# A query's journey
+# The path of a query
 
-Every DNS query, on every transport, goes through the same fixed chain of
-seven stages. A stage either answers (and the query goes no further), or
-calls the next stage and may look at the answer on the way back. When the
-chain returns, an observer records the outcome. This page walks that path.
-
-Code: `internal/dnsserver` (transports), `internal/pipeline` (the chain and
-the status taxonomy), `internal/stages/*` (one package per stage), and the
-wiring in `cmd/kudurru/serve.go`.
-
-![The seven stages in a row, with the answers each one can give, the forward-zone hint and the response-side check in blocking](diagrams/query-pipeline.excalidraw.svg)
-
-## Before the pipeline: transports
-
-| Transport | Implementation | PROXYv2 | TSIG |
-|---|---|---|---|
-| Do53 UDP | miekg/dns, one `SO_REUSEPORT` socket per CPU | yes | yes |
-| Do53 TCP | miekg/dns, one socket per CPU | yes | yes |
-| DoT | miekg/dns `tcp-tls`, ALPN `dot` | yes | yes |
-| DoH (HTTP/1.1, HTTP/2) | `net/http`, GET `?dns=` or POST | no | no |
-| DoQ | quic-go, ALPN `doq` | no | no |
-| DoH3 | quic-go HTTP/3 | no | no |
-
-Every transport ends in one handler that stamps `Received` and a 5 s
-deadline, runs the chain and writes the reply. DoH, DoQ and DoH3 give the
-pipeline a fresh message ID, because their clients send ID 0.
-
-### Who is the client? (PROXYv2)
-
-When dnsdist fronts kudurru, the real client address arrives in a PROXYv2
-header. kudurru trusts that header only from known peers, because the client
-address decides policies, ACLs and the query log.
+Every DNS query goes through the same stages in the same order. This page
+shows the stages, what each stage can answer, and the status that you see in
+the query log.
 
 ```mermaid
-flowchart TD
-    P(["UDP datagram or TCP/DoT connection"]) --> SIG{"starts with the<br/>PROXYv2 signature?"}
-    SIG -- "no" --> PEER["client = transport peer"]
-    SIG -- "yes" --> LIST{"peer listed in<br/>listeners.proxyProtocolFrom?<br/>(hosts, or CIDRs when<br/>a secret is set)"}
-    LIST -- "no" --> DROP1["drop<br/>proxy_untrusted_peer"]
-    LIST -- "yes" --> LOCAL{"LOCAL command?"}
-    LOCAL -- "yes (no delegated identity)" --> PEER
-    LOCAL -- "no" --> SEC{"secret file<br/>configured?"}
-    SEC -- "yes" --> TLV{"TLV 0xE0 equals<br/>the secret?"}
-    TLV -- "no" --> DROP2["drop<br/>proxy_unauthenticated"]
-    TLV -- "yes" --> CMD
-    SEC -- "no (only 127.0.0.1<br/>and ::1 may be listed)" --> CMD{"PROXY command"}
-    CMD -- "PROXY, INET/INET6" --> HDR["client = address in the header<br/>ProxiedFrom = dnsdist"]
-    CMD -- "AF_UNSPEC" --> PEER
+flowchart LR
+    T[Transport] --> I[Entry checks] --> G[Client group and policy]
+    G --> Z[Local zones] --> B[Blocking] --> C[Cache] --> U[Upstream]
+    U -. answer .-> C
+    C -. answer .-> B
+    B -. checked answer .-> T
 ```
 
-Dnsdist health checks use LOCAL without the query-rule TLV.
-For LOCAL, Kudurru keeps the transport peer and applies no advertised identity.
-The peer allowlist still applies. PROXY commands still require the shared secret.
+No setting changes this order. The first stage that has an answer
+ends the search. The answer then goes back through the earlier stages, and
+these can change or refuse it.
 
-Drops never reach the pipeline; they are counted in
-`kudurru_dns_dropped_total{reason}`. A bad TSIG signature is answered with
-NOTAUTH by the transport, also before the pipeline.
+## Transports
+
+kudurru accepts plain DNS (UDP and TCP), DNS over TLS, DNS over HTTPS, DNS
+over HTTP/3 and DNS over QUIC. All of them use the same stages. A query has
+5 seconds to complete.
+
+A [managed device](devices.md) uses DNS over HTTPS with a credential. The port
+for devices, 8443, accepts only queries with a credential.
+
+Two checks occur before the first stage:
+
+- **Client address.** A dnsdist edge sends the address of the client in a
+  PROXY protocol header. kudurru accepts this header only from the peers that
+  you list. It drops the query when the peer or the shared secret is wrong.
+- **TSIG signature.** kudurru refuses a query with an incorrect signature
+  (NOTAUTH).
 
 ## The stages
 
-| # | Stage | Question it answers | Can answer with | Status values |
-|---|---|---|---|---|
-| 1 | `ingress` | Is this query sane, and is the client within its rate? | TC=1 or silence over the UDP rate limit; NOTIMP for any opcode but QUERY; FORMERR; BADVERS; REFUSED for `ANY`; CHAOS `id.server`/`version.bind`; the `health.kudurru.internal.` TXT | `blocked_rate_limit`, `dropped`, `refused_acl`, `special_domain` |
-| 2 | `identify` | Which client groups, which policy? | never answers; attaches `Client.GroupIDs` and the policy decision | none |
-| 3 | `control` | Is the message malformed? | nothing (a drop) | `dropped` |
-| 4 | `authoritative` | Is the name in a local zone? | the zone's answer (AA), REFUSED by the zone ACL, an AXFR/IXFR stream, SERVFAIL while unsynced; for a forward zone it sets the upstream group and passes on | `authoritative`, `refused_acl`, `servfail_unsynced` |
-| 5 | `blocking` | Is the name blocked for this client? | a block answer, a safe-search CNAME; after the next stages return, it checks CNAME targets and IPs in the answer | `blocked_list`, `blocked_exact`, `blocked_regex`, `blocked_cname`, `blocked_safesearch` |
-| 6 | `cache` | Is the answer already known? | a cached, stale or prefetching answer | `cached`, `cached_stale`, `prefetch_refresh` |
-| 7 | `upstream` | Who knows the answer? | always answers (it is the last stage); a recursive group resolves from the root servers and validates DNSSEC | `forwarded`, `servfail_upstream`, `timeout_upstream`, `dnssec_bogus` |
+| Order | Stage | What it does | Possible status |
+|---|---|---|---|
+| 1 | Entry checks | Applies the UDP rate limit. Refuses incorrect messages and the type `ANY`. Answers the health name. | `blocked_rate_limit`, `dropped`, `refused_acl`, `special_domain` |
+| 2 | Identity | Checks the credential of a managed device. Finds the client groups and the policy. It does not answer. | none |
+| 3 | Global controls | Refuses clients outside the permitted networks, devices with an incorrect credential, and query types that you block. Answers the version and host name queries. | `refused_acl`, `dropped`, `special_domain` |
+| 4 | Local zones | Answers from your zones and from DHCP leases. | `authoritative`, `local_record`, `refused_acl`, `servfail_unsynced` |
+| 5 | Blocking | Compares the name with the lists of the policy. Applies safe search and RPZ feeds. | `blocked_...`, `local_record` |
+| 6 | Rewrites | Applies the rewrites of the policy and DNS64. | `local_record` |
+| 7 | Cache | Answers from memory. | `cached`, `cached_stale`, `prefetch_refresh` |
+| 8 | DNSSEC | Validates a forwarded answer, when you turn validation on. | `dnssec_bogus` |
+| 9 | Upstream | Asks an upstream group, or resolves the name from the root servers. | `forwarded`, `servfail_upstream`, `timeout_upstream`, `dnssec_bogus` |
 
-The order puts the cheap and the certain first. Authoritative answers come
-before blocking, so your own zones are never blocked. Blocking comes before
-the cache, so a block is never cached and one cached answer can serve every
-client; blocking also wraps the cache, so cached answers are still inspected
-on the way out.
+On the way back, kudurru does two more checks. Blocking examines the names and
+addresses in the answer. Rebinding protection, when you turn it on, refuses an
+answer with a private address (`blocked_upstream`).
 
-### The whole decision as one flowchart
+## Why this order
 
-```mermaid
-flowchart TD
-    Q(["query"]) --> RL{"UDP and over<br/>the rate limit?"}
-    RL -- "yes" --> SLIP["50 %: empty TC=1 answer<br/>50 %: silence"]
-    RL -- "no" --> SAN{"opcode QUERY, one question,<br/>EDNS version 0, not ANY?"}
-    SAN -- "no" --> ERR["NOTIMP / FORMERR /<br/>BADVERS / REFUSED"]
-    SAN -- "yes" --> SPEC{"CHAOS or<br/>health.kudurru.internal.?"}
-    SPEC -- "yes" --> SPA["answer directly<br/>special_domain"]
-    SPEC -- "no" --> ID["identify: groups + policy"]
-    ID --> CTL{"malformed?"}
-    CTL -- "yes" --> NONE["send nothing<br/>dropped"]
-    CTL -- "no" --> ZONE{"longest matching zone"}
-    ZONE -- "primary zone" --> ACL{"queryAccess<br/>allows client?"}
-    ACL -- "no" --> REF["REFUSED"]
-    ACL -- "yes" --> SYNC{"snapshot synced<br/>(and fresh)?"}
-    SYNC -- "no" --> SF["SERVFAIL, never NXDOMAIN<br/>servfail_unsynced"]
-    SYNC -- "yes" --> HASLOCAL{"name served locally<br/>or fallback disabled?"}
-    HASLOCAL -- "yes" --> AUTH["answer from the zone<br/>authoritative"]
-    HASLOCAL -- "no, RD and recursion available" --> HINT
-    HASLOCAL -- "no, recursion unavailable" --> REF
-    ZONE -- "forward zone<br/>(the root '.' is one)" --> HINT["set the upstream group hint"]
-    HINT --> BLK{"blocked for<br/>this client?"}
-    BLK -- "yes" --> BA["block answer<br/>blocked_*"]
-    BLK -- "no" --> C{"in the cache?"}
-    C -- "fresh" --> CA["cached"]
-    C -- "stale" --> ST["refresh or<br/>cached_stale"]
-    C -- "miss" --> UP["upstream group"]
-    UP --> INS{"answer's CNAMEs or<br/>IPs blocked?"}
-    CA --> INS
-    ST --> INS
-    INS -- "yes" --> BC["block answer<br/>blocked_cname"]
-    INS -- "no" --> OK["answer<br/>forwarded / cached / ..."]
-```
+- **Local zones come before blocking.** A block list cannot block a name in
+  your own zone.
+- **Blocking comes before the cache.** kudurru never stores a block in the
+  cache. One stored answer can serve clients with different policies.
+- **kudurru examines each answer from the cache again.** A new block list applies at
+  once, also to names that are in the cache.
 
-The bootstrap creates a root forward zone `.` pointing at the `default`
-upstream group, so in practice every name matches some zone: names in
-primary zones are answered locally unless their optional
-[fallback](zones.md#local-overrides-with-fallback) applies; everything else
-takes the resolver branch. Fallback can use forwarding or native recursion.
+A new installation has a root zone `.` that forwards to the upstream group
+`default`. Thus each name that no other zone contains goes to the upstream
+stage.
 
-## Three journeys
+## The rate limit
 
-### A name on the internet, first time and second time
+The rate limit is on by default. It applies only to UDP, because a sender can
+forge the address of a UDP packet.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as client
-    participant P as ingress → identify → control
-    participant A as authoritative
-    participant B as blocking
-    participant K as cache
-    participant U as upstream
-    participant R as 1.1.1.1
-    C->>P: A example.org
-    P->>A: request (+ groups, policy)
-    A->>B: zone "." is forward → hint "default"
-    B->>B: lists: no match
-    B->>K: next
-    K->>U: miss → one shared fetch
-    U->>R: query (fresh ID, RD, ECS stripped)
-    R-->>U: A 93.184.215.14, TTL 300
-    U-->>K: forwarded, cacheable
-    K->>K: store (TTL clamped 5 s..24 h)
-    K-->>B: answer
-    B->>B: inspect answer: IP not on a list
-    B-->>C: answer (status forwarded)
-    Note over C,K: the same query a minute later stops at the cache
-    C->>K: A example.org
-    K-->>B: TTL counted down, status cached
-    B-->>C: answer
-```
+| Limit | Queries in one minute |
+|---|---|
+| One IPv4 or IPv6 address | 600 |
+| One IPv4 /24 or IPv6 /64 network | 6,000 |
+| One IPv6 /56 network | 12,000 |
 
-When the group is recursive (`mode: recursive`), steps 7 and 8 become a
-walk from the root servers with DNSSEC validation
-([recursive groups](upstreams-and-cache.md#recursive-groups)). The status is
-still `forwarded`, the upstream is `default/recursive`, and the query log's
-`dnssec` column records `secure`, `insecure` or `bogus`, for the cached
-copy too.
+Above the limit, kudurru answers half of the queries with an empty, truncated
+reply. A real client then asks again over TCP, which has no limit. kudurru
+drops the other half. Loopback clients have no limit. You can also exempt
+networks and client groups. A managed device has its own limit instead.
 
-### A blocked name
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as client 10.0.20.15
-    participant I as identify
-    participant A as authoritative
-    participant B as blocking
-    participant L as query log
-    C->>I: A ads.example
-    I->>I: group kids → Policy kids (lists ads, adult)
-    I->>A: request + decision
-    A->>B: forward zone "." → next
-    B->>B: list dns/ads matches ||ads.example^<br/>no @@ exception in that list
-    B-->>C: A 0.0.0.0, TTL 10 m, EDE 15 "dns/ads"
-    Note over B,L: never reaches the cache or the upstream
-    B--)L: status blocked_list, list dns/ads, rule ||ads.example^
-```
-
-### A local name that points outside
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as client
-    participant A as authoritative
-    participant Z as zone home.example.com.
-    participant N as blocking → cache → upstream
-    C->>A: A www.home.example.com
-    A->>Z: lookup (longest suffix)
-    Z-->>A: CNAME shop.example.net. (leaves the zone)
-    A->>A: target in another local primary zone? no
-    A->>N: RD set → sub-request for shop.example.net.
-    N-->>A: A 203.0.113.7 (status forwarded)
-    A-->>C: CNAME + A, AA cleared,<br/>status and upstream from the inner answer
-```
-
-A CNAME chase follows other local primary zones first, stops at 20 hops
-(SERVFAIL on a loop), and returns only the partial chain when the client
-did not set RD or the target zone refuses the client.
-
-## Answer, error, or silence
-
-What the client receives depends on the transport when a stage decides to
-send nothing:
-
-| Outcome | UDP | TCP / DoT | DoH / DoH3 | DoQ |
-|---|---|---|---|---|
-| an answer | datagram, truncated to the EDNS size | message | HTTP 200, `Cache-Control: max-age=<min TTL>` | stream |
-| a drop (`ErrDrop`, rate limit) | nothing | connection closed | stream reset | `DOQ_REQUEST_CANCELLED` |
-| a pipeline error | SERVFAIL | SERVFAIL | SERVFAIL | SERVFAIL |
-| an unparsable message | miekg rejects it | miekg rejects it | HTTP 400/413/414/415 | `DOQ_PROTOCOL_ERROR` |
+[Client and query limits](../deploy/dns-controls.md) tells you how to change
+the global controls.
 
 ## Status values
 
-Statuses below 16 mean the query was answered normally; 16 to 23 mean it
-was blocked; 24 and above mean an error. The query log, the
-`kudurru_dns_responses_total{status}` metric and the dashboard colours all
-use this list (`internal/pipeline/status.go`).
+The query log, the dashboard and the metric
+`kudurru_dns_responses_total{status}` use the same values.
 
-| Class | Values produced today | Reserved, not produced yet |
-|---|---|---|
-| answered | `forwarded`, `cached`, `cached_stale`, `authoritative`, `prefetch_refresh`, `special_domain` | `local_record`, `retried`, `in_progress` |
-| blocked | `blocked_list`, `blocked_regex`, `blocked_exact`, `blocked_cname`, `blocked_safesearch`, `blocked_rate_limit` | `blocked_upstream`, `blocked_rpz` |
-| error | `refused_acl`, `dropped`, `servfail_upstream`, `timeout_upstream`, `servfail_unsynced`, `dnssec_bogus` | none |
+| Status | Meaning |
+|---|---|
+| `forwarded` | An upstream group supplied the answer. |
+| `cached` | The answer came from the cache. |
+| `prefetch_refresh` | The answer came from the cache, and kudurru started to refresh it. |
+| `cached_stale` | The answer is past its TTL, because the refresh failed or was slow. |
+| `authoritative` | A local zone supplied the answer. |
+| `local_record` | A rewrite or a DHCP lease supplied the answer. |
+| `special_domain` | kudurru answered a name about itself, for example the health name. |
+| `blocked_list` | A rule of a block list matched, or allow-only mode blocked the name. |
+| `blocked_exact` | A name in a list that you typed, or in the starter list, matched. |
+| `blocked_regex` | A regular expression matched. |
+| `blocked_cname` | The answer contained a blocked name or address. |
+| `blocked_rpz` | A rule of an RPZ feed matched. |
+| `blocked_safesearch` | Safe search changed the answer. |
+| `blocked_upstream` | Rebinding protection refused the answer. |
+| `blocked_rate_limit` | The client sent too many queries. |
+| `refused_acl` | An access rule refused the query. |
+| `dropped` | The message was incorrect. |
+| `servfail_upstream` | The upstream servers failed, or a necessary RPZ feed was not available. |
+| `timeout_upstream` | No upstream server answered in time. |
+| `servfail_unsynced` | The node does not have current data for its zones. |
+| `dnssec_bogus` | DNSSEC validation failed. |
 
-## What the stages read
+## When there is no answer
 
-No stage takes a lock or touches the store on the query path. Each one reads
-an immutable value that something else swaps atomically:
+For a dropped query, kudurru sends nothing over UDP and closes the TCP or TLS
+connection. For an internal error, it sends SERVFAIL.
 
-| Value | Read by | Replaced by |
-|---|---|---|
-| zonecache snapshot: zones, the policy index, compiled lists | authoritative, identify, blocking | the zonecache rebuild after a store event or a list change ([configuration](configuration-and-store.md)) |
-| upstream groups | upstream, cache (ECS subnet) | a reload of `upstreams.*` |
-| cache settings | cache | a reload of `cache.*` |
-| blocking defaults, the blocking toggle | blocking | a reload of `blocking.*`; `POST /api/v1/dns/blocking` |
-| rate limits | ingress | a reload of `ratelimit.*` |
-| safe-search catalogue | blocking | the catalogue refresher |
-| query log privacy | query log collector | a reload of `querylog.*` |
+A node that does not have its zones yet also sends SERVFAIL. It does not send
+NXDOMAIN, because other resolvers store the message that a name does not exist.
 
-## After the chain: the observer
+When the client uses EDNS, a block and most errors include an extended DNS
+error (EDE). The EDE gives the reason, for example the name of the block list.
 
-When the chain returns, the log observer runs synchronously but never waits:
-it updates the DNS metrics and makes a non-blocking hand-off of a
-`QueryEvent` to the query log. The health name and the dashboard's built-in
-dig are not logged. [Observability](observability.md) follows the event from
-there.
+## The query log
 
-## Not built yet
+The node records a query after it has the answer. The client does not wait for
+the log. Health checks and queries from the dashboard tools are not in the log.
+Refer to [Query log](../guide/dashboard/query-log.md) to read one query, and to
+[Tools](../guide/dashboard/tools.md) to send a test query.
 
-`local` (custom host records, `.local`/`.onion`/RFC 6303 answers), `rewrite`
-(DNS rewrites, views, DNS64), `dnssec` (validation of forwarded answers) and
-`postprocess` (rebinding protection) are planned stages whose names are
-reserved in `pipeline.Order`; no package implements them. Recursive upstream
-groups already answer the RFC 6303 and special-use names themselves and
-validate their own answers inside the upstream stage. NSID is not implemented, and
-the `epoch` in the health TXT is always `0`. The control stage has no
-configuration keys yet, so it only drops malformed queries.
-
-## DHCP lease records (v0.1.0)
-
-The authoritative stage can answer A/PTR records from committed in-memory
-[DHCP lease snapshots](dhcp.md#lease-dns-and-policy-names). The optional hook
-runs after the unsynced gate when no zone matches or the match is the
-catch-all root forward zone. Specific configured zones and a primary root
-retain precedence. It does not add a pipeline stage or modify zone contents.
+Engineering detail: [A query's journey](../../dev-docs/architecture/query-path.md).

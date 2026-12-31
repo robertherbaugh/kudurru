@@ -19,7 +19,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { useState } from 'react';
 import type { OrderForm } from '@shared/api';
 import { LICENSOR_NAME } from '@shared/catalog';
-import { editionLabel } from '@shared/orderForms';
+import { DEVICE_TERMS_GAP, editionLabel } from '@shared/orderForms';
 import { ApiError } from '../api/client';
 import { useCan, useMe } from '../api/context';
 import { bannerError, MARKED, useFieldErrors } from '../api/fieldErrors';
@@ -31,7 +31,7 @@ import { DocumentPanel, DownloadOrderFormButton, SignatureItem } from '../compon
 import { TermsFields, TermsView } from '../components/OrderTerms';
 import type { PageProps } from '../routes';
 import { utcDateTime, utcDay } from '../lib/dates';
-import { patchDraft, SECTION_TITLE, sectionError, sectionTerms, SECTIONS, termLabel, TERMS_PATHS, termsToDraft, type TermsDraft, type TermsSection } from '../lib/orderForms';
+import { gapLabel, patchDraft, SECTION_TITLE, sectionError, sectionTerms, SECTIONS, TERMS_PATHS, termsToDraft, type TermsDraft, type TermsSection } from '../lib/orderForms';
 import { nameError } from '../lib/validate';
 import { EditableSection } from '../ui/components/EditableSection';
 import { ErrorBanner, Loading, useNotify } from '../ui/components/Feedback';
@@ -100,7 +100,7 @@ function Actions({ form: f, write, canIssue, open }: { form: OrderForm; write: b
     <>
       <DownloadOrderFormButton source={f} />
       {write && f.status === 'draft' ? (
-        <Button label="Send" variant="primary" isDisabled={gaps} tooltip={gaps ? `Still needed: ${f.gaps.map(termLabel).join(', ')}` : undefined} onClick={() => open('send')} />
+        <Button label="Send" variant="primary" isDisabled={gaps} tooltip={gaps ? `Still needed: ${f.gaps.map(gapLabel).join(', ')}` : undefined} onClick={() => open('send')} />
       ) : null}
       {write && (f.status === 'sent' || f.status === 'declined') ? <Button label="Revise" variant="primary" onClick={() => open('revise')} /> : null}
       {write && f.status === 'accepted' ? <Button label="Countersign" variant="primary" onClick={() => open('countersign')} /> : null}
@@ -115,10 +115,10 @@ function StateBanner({ form: f }: { form: OrderForm }) {
   switch (f.status) {
     case 'draft':
       return f.gaps.length ? (
-        <Banner status="warning" title="Before it can be sent" description="Fill in what is still missing:" collapsible={false}>
+        <Banner status="warning" title="Before it can be sent" description={f.gaps.every((g) => g === 'terms.devices') ? 'It is complete, but not ready:' : 'Fill in what is still missing:'} collapsible={false}>
           <VStack gap={0.5} data-testid="order-form-gaps">
             {f.gaps.map((g) => (
-              <Text key={g}>{termLabel(g)}</Text>
+              <Text key={g}>{g === 'terms.devices' ? DEVICE_TERMS_GAP : gapLabel(g)}</Text>
             ))}
           </VStack>
         </Banner>

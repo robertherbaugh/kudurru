@@ -3,6 +3,7 @@ package blocking
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -16,11 +17,15 @@ var ErrUnknownList = errors.New("blocking: unknown list")
 
 // Snapshot is an immutable set of compiled lists. The owner publishes it
 // through an atomic.Pointer[Snapshot] and swaps in the result of Rebuild;
-// readers load the pointer once per query and never lock.
+// readers load the pointer once per query. Exact/suffix lookups do not lock;
+// regex engines synchronize only their own bounded derived execution state.
 type Snapshot struct {
 	lists      []*List // sorted by name
 	byName     map[string]*List
 	generation uint64
+	// loadErrors holds the lists that did not load completely, as name ->
+	// error text: see LoadErrors and Failed.
+	loadErrors map[string]string
 }
 
 // NewSnapshot returns a snapshot of the given lists. Names must be unique.
@@ -46,8 +51,54 @@ func (s *Snapshot) Generation() uint64 { return s.generation }
 // List returns the named list or nil.
 func (s *Snapshot) List(name string) *List { return s.byName[name] }
 
+// PreviousInUse ends the load error of a list that kept its previous version.
+const PreviousInUse = "; the previous version stays in use"
+
+// WithLoadErrors returns a snapshot with the lists of s and these load errors
+// (list name -> text), for a snapshot that Rebuild did not make.
+func (s *Snapshot) WithLoadErrors(errs map[string]string) *Snapshot {
+	if len(errs) == 0 {
+		return s
+	}
+	out := *s
+	out.loadErrors = maps.Clone(errs)
+	return &out
+}
+
+// LoadErrors returns, as name -> error text, each list whose stored version
+// did not load completely. The snapshot can still contain such a list: its
+// previous version, or the sources that did load (#333).
+func (s *Snapshot) LoadErrors() map[string]string {
+	if s == nil {
+		return nil
+	}
+	return maps.Clone(s.loadErrors)
+}
+
+// Failed returns the error of a list that is not in the snapshot because
+// it failed to compile or to load, and no previous version existed. Such a
+// list stays failed until its spec changes: it is not loading (#332).
+func (s *Snapshot) Failed(name string) (string, bool) {
+	if s == nil || s.byName[name] != nil {
+		return "", false
+	}
+	msg, ok := s.loadErrors[name]
+	return msg, ok
+}
+
 // Lists returns all lists sorted by name.
 func (s *Snapshot) Lists() []*List { return slices.Clone(s.lists) }
+
+// ListNamesBounded returns a detached sorted prefix for bounded diagnostics.
+// incomplete reports that some lists were omitted.
+func (s *Snapshot) ListNamesBounded(limit int) (names []string, incomplete bool) {
+	n := min(max(limit, 0), len(s.lists))
+	names = make([]string, n)
+	for i := range n {
+		names[i] = s.lists[i].name
+	}
+	return names, n < len(s.lists)
+}
 
 // Entries returns the number of compiled entries over all lists.
 func (s *Snapshot) Entries() int {
@@ -74,11 +125,28 @@ func (s *Snapshot) Bytes() int {
 // returns nil when nothing matches and allocates only on a match. The query
 // path uses Selection.Evaluate instead.
 func (s *Snapshot) Contains(name string, lists ...string) map[string]string {
-	n := NormalizeName(name)
+	return s.ContainsContext(Context{Name: name, Type: 1, Class: 1}, lists...)
+}
+
+// ContainsContext reports effective denies in each individual list using the
+// supplied question/client selectors. Typed rewrites are not deny matches.
+func (s *Snapshot) ContainsContext(ctx Context, lists ...string) map[string]string {
+	n := NormalizeName(ctx.Name)
+	ctx.Name = n
 	h := matcher.Hash(n)
 	var out map[string]string
 	for _, l := range s.pick(lists) {
 		if l.mode != ModeBlock {
+			continue
+		}
+		if len(l.slow) > 0 {
+			c := (&Selection{}).basic(l, ctx)
+			if c.rank >= 0 && c.decision.Action == ActionBlock {
+				if out == nil {
+					out = make(map[string]string)
+				}
+				out[l.name] = c.decision.Rule()
+			}
 			continue
 		}
 		m, ok := l.primary.match(n, h)
@@ -101,10 +169,26 @@ func (s *Snapshot) Contains(name string, lists ...string) map[string]string {
 // (rendered with the @@ prefix). Arguments and allocation behave as for
 // Contains.
 func (s *Snapshot) ContainsAllow(name string, lists ...string) map[string]string {
-	n := NormalizeName(name)
+	return s.ContainsAllowContext(Context{Name: name, Type: 1, Class: 1}, lists...)
+}
+
+// ContainsAllowContext reports effective per-list allows with query selectors.
+func (s *Snapshot) ContainsAllowContext(ctx Context, lists ...string) map[string]string {
+	n := NormalizeName(ctx.Name)
+	ctx.Name = n
 	h := matcher.Hash(n)
 	var out map[string]string
 	for _, l := range s.pick(lists) {
+		if len(l.slow) > 0 {
+			c := (&Selection{}).basic(l, ctx)
+			if c.rank >= 0 && c.decision.Action == ActionAllow {
+				if out == nil {
+					out = make(map[string]string)
+				}
+				out[l.name] = c.decision.Rule()
+			}
+			continue
+		}
 		c := &l.except
 		if l.mode == ModeAllow {
 			c = &l.primary
@@ -150,6 +234,19 @@ func (s *Snapshot) Select(lists []string, opts SelectOptions) (*Selection, error
 		}
 		seen[name] = true
 		l := s.byName[name]
+		if l != nil {
+			if len(l.slow) > 0 || len(l.badfilters) > 0 {
+				sel.contextual = true
+			}
+			if opts.ExceptionScope == ScopeSelection && l.mode == ModeBlock {
+				for target := range l.badfilters {
+					if sel.badfilters == nil {
+						sel.badfilters = map[string]bool{}
+					}
+					sel.badfilters[target] = true
+				}
+			}
+		}
 		switch {
 		case l == nil:
 			missing = append(missing, name)
@@ -194,6 +291,7 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 	if prev != nil {
 		gen = prev.generation
 	}
+	loadErrors := map[string]string{}
 	reports := make([]ListReport, 0, len(specs))
 	lists := make([]*List, 0, len(specs))
 	seen := make(map[string]bool, len(specs))
@@ -209,12 +307,20 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 		if prev != nil {
 			old = prev.byName[spec.Name]
 		}
-		l, err := Compile(spec, old, opts)
+		var l *List
+		err := spec.Err
+		if err == nil {
+			l, err = Compile(spec, old, opts)
+		}
 		r.Err = err
 		switch {
 		case err != nil && old != nil:
 			l, r.KeptOld = old, true
-		case err == nil && l == old:
+			loadErrors[spec.Name] = err.Error() + PreviousInUse
+		case err != nil:
+			l = nil
+			loadErrors[spec.Name] = err.Error()
+		case l == old:
 			r.Reused = true
 		}
 		if !r.Reused && len(specs) > 1 && l != nil && l.stats.Bytes >= gcAfterBytes {
@@ -235,5 +341,6 @@ func Rebuild(prev *Snapshot, specs []Spec, opts CompileOptions) (*Snapshot, []Li
 		// Unreachable: duplicate names are filtered above.
 		panic(err)
 	}
+	s.loadErrors = loadErrors
 	return s, reports
 }

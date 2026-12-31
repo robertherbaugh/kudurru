@@ -1,0 +1,35 @@
+{{- /*
+  The navigation of data/nav.yaml as a map: page path -> its tab, group and
+  sidebar label (partialCached). Warns, and so stops the build, when an
+  entry has no page, a page is listed twice, or a page is not listed.
+*/ -}}
+{{- $s := newScratch -}}
+{{- $s.Set "pages" dict -}}
+{{- range $t, $tab := hugo.Data.nav -}}
+  {{- $s.SetInMap "pages" $tab.page (dict "tab" $t "group" -1 "label" $tab.tab "page" $tab.page) -}}
+  {{- if not (site.GetPage $tab.page) }}{{ warnf "data/nav.yaml: no page %s" $tab.page }}{{ end -}}
+  {{- range $g, $group := $tab.groups -}}
+    {{- range $entry := $group.pages -}}
+      {{- $page := site.GetPage $entry.page -}}
+      {{- if not $page -}}
+        {{- warnf "data/nav.yaml: no page %s" $entry.page -}}
+      {{- else if index ($s.Get "pages") $entry.page -}}
+        {{- warnf "data/nav.yaml: %s is listed twice" $entry.page -}}
+      {{- else -}}
+        {{- $label := $entry.label | default (partialCached "title.html" $page $page.RelPermalink) -}}
+        {{- $s.SetInMap "pages" $entry.page (dict "tab" $t "group" $g "label" $label "page" $entry.page) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $pages := $s.Get "pages" -}}
+{{- range site.Pages -}}
+  {{- if and .File (not .IsHome) (not .Params.hideInNav) (not (index $pages .Path)) -}}
+    {{- $listed := false -}}
+    {{- range .Ancestors -}}
+      {{- with index $pages .Path }}{{ if ge .group 0 }}{{ $listed = true }}{{ end }}{{ end -}}
+    {{- end -}}
+    {{- if not $listed }}{{ warnf "%s is not in data/nav.yaml" .Path }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $pages -}}

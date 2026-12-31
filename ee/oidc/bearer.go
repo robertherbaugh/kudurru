@@ -121,6 +121,7 @@ func (p *Provider) VerifyJWT(ctx context.Context, raw string) (auth.Principal, e
 	}
 	pr := id.Principal()
 	pr.AuthMethod = auth.MethodJWT
+	pr.CredentialIssuedAt = idt.IssuedAt
 	exp := now.Add(BearerCacheTTL)
 	if idt.Expiry.Before(exp) {
 		exp = idt.Expiry

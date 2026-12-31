@@ -33,7 +33,7 @@ type migrationStartOutput struct {
 func (s *Server) registerImports() {
 	s.registerMigrationRuns()
 	preview := operation(http.MethodPost, "/imports/preview", "previewMigration", "Preview an API migration from Pi-hole v6 or Technitium", "imports")
-	preview.Description = "Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests to caller-selected HTTP(S) targets, including loopback, link-local and internal service addresses. This grants SSRF-equivalent network access even without other administrator permissions; grant it only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur."
+	preview.Description = "Reads the source using transient credentials; returns objects, a settings merge patch and conversion warnings. Requires settings.write, which permits credentialed requests from the node to caller-selected HTTP(S) targets, also in private networks. Addresses that are local to the node are refused before a connection: loopback, link-local, unspecified, multicast and known cloud metadata addresses. For a source on the same computer, use its LAN address or run kudurru import pihole or kudurru import technitium there. Grant this permission only to trusted administrators and use network egress controls to restrict reachable targets. Source HTTP failure status codes are reported, but error response bodies and credentials are not exposed. Credentials are never stored. No destination writes occur."
 	register(s, withStatus(operation(http.MethodPost, "/imports/start", "startMigration", "Start a reviewed migration in the background", "imports"), http.StatusAccepted), perm{resource: "settings", verb: "write"}, func(ctx context.Context, in *importApplyInput) (*migrationStartOutput, error) {
 		run, err := s.startMigration(ctx, &in.Body)
 		if err != nil {
@@ -45,7 +45,7 @@ func (s *Server) registerImports() {
 		if in.Body.Namespace == "" {
 			in.Body.Namespace = s.opts.DefaultNamespace
 		}
-		plan, err := importers.Preview(ctx, in.Body)
+		plan, err := s.previewSource(ctx, in.Body)
 		if err != nil {
 			return nil, errInvalid("migration: %s", err)
 		}
@@ -54,6 +54,13 @@ func (s *Server) registerImports() {
 	apply := operation(http.MethodPost, "/imports/apply", "applyMigration", "Apply a reviewed migration preview", "imports")
 	apply.Description = "Uses the normal object validation, ownership, license and per-object permission checks. Writes are not transactional; inspect every result. Settings are applied only after all objects succeed."
 	register(s, apply, perm{resource: "settings", verb: "write"}, func(ctx context.Context, in *importApplyInput) (*importApplyOutput, error) {
+		if s.currentMigrations() {
+			result, err := s.applyCurrentMigration(ctx, &in.Body)
+			if err != nil {
+				return nil, err
+			}
+			return &importApplyOutput{Body: result}, nil
+		}
 		if err := s.readOnly(); err != nil {
 			return nil, err
 		}
