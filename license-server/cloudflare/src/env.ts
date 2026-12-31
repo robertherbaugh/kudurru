@@ -36,6 +36,9 @@ export const SERVER_ENV = [
   'ROLE_CUSTOMER_GROUPS',
   'DEFAULT_ROLE',
   'MEMBER_AUTO_LINK',
+  'AUTHENTIK_ENROLLMENT_FLOW',
+  'AUTHENTIK_INVITATION_FLOW',
+  'AUTHENTIK_API_TOKEN',
   // Signing. The key arrives as LICENSE_SIGNING_KEY because Cloudflare
   // cannot mount it as a file (the server accepts the env form for this).
   'LICENSE_SIGNING_KEY',

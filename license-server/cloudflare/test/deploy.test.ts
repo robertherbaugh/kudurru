@@ -37,6 +37,20 @@ test('one database credential serves and migrates, with runtime secrets outside 
   }
 });
 
+test('the optional authentik token is a runtime secret, and is refused without its flows', () => {
+  const token = 'authentik-token';
+  const flows = { AUTHENTIK_ENROLLMENT_FLOW: 'kudurru-enrollment', AUTHENTIK_INVITATION_FLOW: 'kudurru-invited' };
+  const prepare = (extra: Record<string, string>) => prepareDeployment(template, { ...env, ...extra }, commit, '123.1');
+  const result = prepare({ ...flows, AUTHENTIK_API_TOKEN: ` ${token} ` });
+  expect(result.secrets.AUTHENTIK_API_TOKEN).toBe(token);
+  expect(result.config.vars).toMatchObject(flows);
+  expect(JSON.stringify(result.config)).not.toContain(token);
+  expect(() => prepare({ AUTHENTIK_API_TOKEN: token })).toThrow('go together');
+  expect(() => prepare({ ...flows, AUTHENTIK_API_TOKEN: '' })).toThrow('go together');
+  expect(() => prepare({ AUTHENTIK_INVITATION_FLOW: 'kudurru-invited', AUTHENTIK_API_TOKEN: token })).toThrow('needs the variable AUTHENTIK_ENROLLMENT_FLOW');
+  expect(prepare({ AUTHENTIK_ENROLLMENT_FLOW: 'kudurru-enrollment', AUTHENTIK_API_TOKEN: '' }).secrets).not.toHaveProperty('AUTHENTIK_API_TOKEN');
+});
+
 test('an optional migration credential never reaches the serving container', () => {
   const owner = 'postgres://owner:owner-password@db/licenses';
   const result = prepareDeployment(template, { ...env, DATABASE_MIGRATE_URL: owner }, commit, '123.1');
@@ -102,7 +116,8 @@ test('GitHub variables supply all public settings while secrets and unrelated va
     SMTP_URL: 'must-not-be-a-public-var',
     UNRELATED: 'ignore-this',
   });
-  const { PUBLIC_URL, OIDC_ISSUER, OIDC_CLIENT_ID, LICENSE_SIGNING_KID, ...credentials } = env;
+  // AUTHENTIK_INVITATION_FLOW is among the variables, and needs its token.
+  const { PUBLIC_URL, OIDC_ISSUER, OIDC_CLIENT_ID, LICENSE_SIGNING_KID, ...credentials } = { ...env, AUTHENTIK_API_TOKEN: 'authentik-token' };
   const result = prepareDeployment(template, { ...credentials, LICENSE_PORTAL_VARIABLES: JSON.stringify(variables) }, commit, '123.1');
   for (const name of runtimeVariables) expect(result.config.vars[name]).toBe(variables[name]!.trim());
   for (const name of ['DATABASE_URL', 'DATABASE_MIGRATE_URL', 'OIDC_CLIENT_SECRET', 'LICENSE_SIGNING_KEY', 'SMTP_URL', 'UNRELATED']) {

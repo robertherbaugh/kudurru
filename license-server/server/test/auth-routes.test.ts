@@ -113,7 +113,7 @@ describeDb('sign-in', () => {
   test('authConfig answers the login page', async () => {
     const a = app({ oidc: { displayName: 'Sign in with Dex' } });
     const res = await a.fetch('/api/v1/auth/config');
-    expect(await res.json()).toEqual({ displayName: 'Sign in with Dex', devMode: true });
+    expect(await res.json()).toEqual({ displayName: 'Sign in with Dex', devMode: true, signUp: false });
     expect(res.headers.get('cache-control')).toBe('no-store');
   });
 

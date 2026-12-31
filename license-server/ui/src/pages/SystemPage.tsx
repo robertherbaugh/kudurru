@@ -92,6 +92,9 @@ export default function SystemPage() {
                 <MetadataListItem label="Admin claim rules">{s.signIn.adminClaimRules.length ? s.signIn.adminClaimRules.map((c) => `${c.claim}=${c.value}`).join(', ') : 'None'}</MetadataListItem>
                 <MetadataListItem label="Default role">{s.signIn.defaultRole === 'none' ? 'None (unmapped sign-ins are refused)' : roleLabel(s.signIn.defaultRole)}</MetadataListItem>
                 <MetadataListItem label="Member auto-link">{yesNo(s.signIn.memberAutoLink)}</MetadataListItem>
+                <MetadataListItem label="Sign-up for invited people">
+                  {s.signIn.signUpFlow === null ? 'Off' : s.signIn.signUpInvitationFlow === null ? s.signIn.signUpFlow : `${s.signIn.signUpInvitationFlow}, else ${s.signIn.signUpFlow}`}
+                </MetadataListItem>
                 <MetadataListItem label="Sessions">
                   idle {duration(s.sessions.idleTimeoutSeconds)}, at most {duration(s.sessions.lifetimeSeconds)}
                 </MetadataListItem>

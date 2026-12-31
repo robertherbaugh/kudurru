@@ -274,6 +274,7 @@ jobs:
           # The deploy script copies only known non-secret portal settings.
           LICENSE_PORTAL_VARIABLES: ${{ toJSON(vars) }}
           OIDC_CLIENT_SECRET: ${{ secrets.OIDC_CLIENT_SECRET }}
+          AUTHENTIK_API_TOKEN: ${{ secrets.AUTHENTIK_API_TOKEN }}
           LICENSE_SIGNING_KEY: ${{ secrets.LICENSE_SIGNING_KEY }}
           SMTP_URL: ${{ secrets.SMTP_URL }}
           WRANGLER_SEND_METRICS: "false"

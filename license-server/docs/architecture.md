@@ -81,6 +81,27 @@ sequenceDiagram
     B->>P: GET /api/v1/auth/me (the UI keeps the CSRF token from it)
 ```
 
+An invited person without an account can start with a registration
+(`AUTHENTIK_ENROLLMENT_FLOW`, `server/auth/signup.ts`). Only the way to the
+identity provider differs:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor B as browser
+    participant P as portal
+    participant I as authentik
+    B->>P: GET /api/v1/auth/login?next=/invites/<token>&signup=1
+    P->>P: the invite is unused and not expired (else an ordinary sign-in)
+    opt AUTHENTIK_INVITATION_FLOW
+        P->>I: POST /api/v3/stages/invitation/invitations/ (the invited address, 1 hour)
+        I-->>P: the invitation's id (on a failure: the public flow, without it)
+    end
+    P-->>B: 302 /if/flow/<flow>/?itoken=<id>&next=<the authorization request>
+    B->>I: register (kudurru-invited: a name, a passkey, a password or both)
+    I-->>B: 302 to the authorization request, then the callback as above
+```
+
 A failure ends at `/login?error=<key>` with a fixed sentence; the cause is
 only logged.
 
