@@ -221,7 +221,7 @@ describeDb('discovery and https', () => {
     const login = await a.fetch('/api/v1/auth/login?next=/users');
     expect(login.status).toBe(302);
     const loginCookie = login.headers.getSetCookie()[0]!;
-    expect(loginCookie).toMatch(/^__Host-kls_login=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=600; Secure; HttpOnly; SameSite=Lax$/);
+    expect(loginCookie).toMatch(/^__Host-kls_login=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax$/);
     expect(new URL(login.headers.get('location')!).searchParams.get('redirect_uri')).toBe(httpsRedirect);
     expect(login.headers.get('strict-transport-security')).toBe('max-age=31536000');
     const binding = /=([^;]+)/.exec(loginCookie)![1]!;

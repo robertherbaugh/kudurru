@@ -12,6 +12,7 @@ import { customerHandlers } from '../api/customers';
 import { INVITATION_NAME, SIGNUP_TTL_MS, setSignupClient, SignupClient, type AuthentikFetch } from '../auth/signup';
 import type { Config } from '../config';
 import { mergeHandlers } from '../http/router';
+import { LOGIN_TTL_MS } from '../auth/oidc';
 import { MemoryLogger } from '../log';
 import { callJson, makeTestApp, type TestApp } from './call';
 import { describeDb, useTestDb as fileDatabase } from './db';
@@ -22,6 +23,21 @@ const REDIRECT_URI = 'http://localhost:8790/api/v1/auth/callback';
 const FLOW_PK = '6f0c3f0e-7b0a-4c52-9d0e-0d2f5a1b9c11';
 const INVITATION_PK = 'a5d1c1de-3a55-4f43-8a4b-2f1f0e6f7a22';
 const API_TOKEN = 'authentik-token-xyz';
+
+test('no sign-up when the authorization endpoint is on another origin than the flow', async () => {
+  const config = testConfig({ oidc: { issuer: 'https://auth.example.org/application/o/portal/' }, signup: { flow: 'enroll', invitationFlow: 'invited', apiToken: API_TOKEN } });
+  const log = new MemoryLogger();
+  let requests = 0;
+  const client = new SignupClient(config, () => {
+    requests++;
+    return Promise.resolve(Response.json({ pk: INVITATION_PK }));
+  });
+  const at = (authorize: string) => client.enrollmentUrl(log, new URL(authorize), 'a@example.org', new Date(Date.now() + SIGNUP_TTL_MS));
+  expect(await at('https://other.example/authorize?x=1')).toBeNull();
+  expect(requests).toBe(0);
+  expect(log.find('sign-up not started: the authorization endpoint is not on the origin of OIDC_ISSUER')).toHaveLength(1);
+  expect((await at('https://auth.example.org/authorize?x=1'))?.pathname).toBe('/if/flow/invited/');
+});
 
 describeDb('sign-up of invited people', () => {
   const t = fileDatabase();
@@ -124,6 +140,17 @@ describeDb('sign-up of invited people', () => {
     expect(requests.filter((r) => r.method === 'GET')).toHaveLength(1);
   });
 
+  test('an ordinary sign-in in the same browser does not cut a running sign-up short', async () => {
+    const a = app();
+    const first = await start(a, (await invite(a)).path);
+    const cookie = first.res.headers.getSetCookie()[0]!.split(';')[0]!;
+    const second = await a.fetch('/api/v1/auth/login', { headers: { Cookie: cookie } });
+    const again = second.headers.getSetCookie()[0]!;
+    // The same cookie, so its new lifetime counts for the sign-up too.
+    expect(again.split(';')[0]).toBe(cookie);
+    expect(again).toContain('Max-Age=3600');
+  });
+
   test('without a flow for invitations the public one opens', async () => {
     const a = app({ flow: 'enroll', invitationFlow: null, apiToken: null });
     const { url } = await start(a, (await invite(a)).path);
@@ -165,7 +192,8 @@ describeDb('sign-up of invited people', () => {
     setSystemTime(new Date(Date.now() + 15 * 86_400_000));
     const late = await start(a, i.path);
     isOrdinary(late.url);
-    expect(late.res.headers.getSetCookie()[0]).toContain('Max-Age=600');
+    const [row] = await t.db<{ created_at: Date; expires_at: Date }[]>`select created_at, expires_at from oidc_logins where state = ${late.url.searchParams.get('state')}`;
+    expect(row!.expires_at.getTime() - row!.created_at.getTime()).toBe(LOGIN_TTL_MS);
   });
 
   test('without a flow the parameter does nothing', async () => {

@@ -42,14 +42,14 @@ import type { PartialHandlerMap, RequestContext } from '../http/types';
 import { auditCtx } from '../services/audit';
 import { actorFromCtx, inTransaction, userLabel, type Actor } from '../services/types';
 
-/** The binding cookie of the sign-in: HttpOnly, SameSite=Lax, Path=/, Secure and __Host- on https, 10 minutes (an hour for a sign-up). */
-export function serializeLoginCookie(config: Pick<Config, 'secureCookies'>, value: string, ttlMs = LOGIN_TTL_MS): string {
+/** The binding cookie of the sign-in: HttpOnly, SameSite=Lax, Path=/, Secure and __Host- on https. One cookie serves every sign-in in flight, so it lives as long as the longest (a sign-up); expires_at of the oidc_logins row limits each one. */
+export function serializeLoginCookie(config: Pick<Config, 'secureCookies'>, value: string): string {
   return new Cookie(loginCookieName(config), value, {
     httpOnly: true,
     secure: config.secureCookies,
     sameSite: 'lax',
     path: '/',
-    maxAge: ttlMs / 1000,
+    maxAge: SIGNUP_TTL_MS / 1000,
   }).serialize();
 }
 
@@ -132,7 +132,7 @@ async function startSignIn(ctx: RequestContext<'authLogin'>, next: string): Prom
   const binding = isSecretShaped(existing) ? existing : newSecret();
   await insertPendingLogin(ctx.db, { state, bindingHash: hashSecret(binding), nonce, codeVerifier, next, expiresAt: signupUrl ? signupExpiresAt : new Date(ctx.now.getTime() + LOGIN_TTL_MS) }, ctx.now);
   return redirect((signupUrl ?? authorizeUrl).href, 302, [
-    ['Set-Cookie', serializeLoginCookie(ctx.config, binding, signupUrl ? SIGNUP_TTL_MS : LOGIN_TTL_MS)],
+    ['Set-Cookie', serializeLoginCookie(ctx.config, binding)],
     ['Cache-Control', 'no-store'],
   ]);
 }

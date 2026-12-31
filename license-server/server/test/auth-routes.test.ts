@@ -124,7 +124,7 @@ describeDb('sign-in', () => {
     expect(line).toContain('HttpOnly');
     expect(line).toContain('SameSite=Lax');
     expect(line).toContain('Path=/');
-    expect(line).toContain('Max-Age=600');
+    expect(line).toContain('Max-Age=3600');
     expect(line).not.toContain('Secure');
     expect(s.login.headers.get('cache-control')).toBe('no-store');
     const url = new URL(s.authorizeUrl);
