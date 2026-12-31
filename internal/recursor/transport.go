@@ -77,8 +77,10 @@ var (
 )
 
 // send asks server for name/qtype once: UDP, then TCP when the answer is
-// truncated or repeated BADCOOKIE requires transport recovery. Each wire
-// attempt consumes the shared query budget. The answer must echo the
+// truncated or repeated BADCOOKIE requires transport recovery. A reply with a
+// correct echo in an illegal COOKIE option turns cookies off for the server
+// and is asked again once, without a cookie. Each wire attempt consumes the
+// shared query budget. The answer must echo the
 // question, including the random letter case; a server that does not is retried once in lower case and,
 // after a few such answers, asked without 0x20.
 func (q *query) send(server netip.AddrPort, name string, qtype uint16) (*dns.Msg, error) {
@@ -119,7 +121,7 @@ func cryptoUint64() uint64 {
 	return binary.LittleEndian.Uint64(b[:])
 }
 
-type transportRetry struct{ tcp, badCookie bool }
+type transportRetry struct{ tcp, badCookie, illegalCookie bool }
 
 func (q *query) exchangeOnce(server netip.AddrPort, name string, qtype uint16, use0x20 bool, retry *transportRetry) (*dns.Msg, time.Duration, error) {
 	r := q.r
@@ -150,6 +152,10 @@ func (q *query) exchangeOnce(server netip.AddrPort, name string, qtype uint16, u
 		}
 		q.st.contacted = true
 		resp, err := r.ex.Exchange(wireCtx, m, server, retry.tcp)
+		if errors.Is(err, errCookieIllegal) && !retry.illegalCookie {
+			retry.illegalCookie = true
+			continue
+		}
 		if err == nil {
 			err = matchResponse(resp, m)
 		}

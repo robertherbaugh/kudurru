@@ -230,8 +230,106 @@ func TestAuthorityCookiesBadCookieRecoveryAndWorkBound(t *testing.T) {
 	}
 }
 
+// RFC7873 section5.3: a COOKIE option of an illegal length is discarded. With
+// a correct echo it came from the peer, which does not implement cookies
+// correctly (pool.ntp.org's servers echo the client cookie only), so cookies
+// are off for it as for a server without them, and the query is asked again
+// once without a cookie.
+func TestAuthorityCookiesIllegalLengthTurnsCookiesOff(t *testing.T) {
+	for _, serverLen := range []int{0, 1, 7, 33} {
+		for _, known := range []bool{false, true} {
+			for _, rcode := range []int{dns.RcodeSuccess, dns.RcodeBadCookie} {
+				name := fmt.Sprintf("server %d bytes known %t %s", serverLen, known, dns.RcodeToString[rcode])
+				t.Run(name, func(t *testing.T) {
+					var count atomic.Int64
+					var illegal atomic.Bool
+					var received []string
+					var mu sync.Mutex
+					server, udp, tcp := authoritySocket(t, func(q, m *dns.Msg, _ bool) {
+						n := count.Add(1)
+						c := wireCookie(q)
+						mu.Lock()
+						received = append(received, c)
+						mu.Unlock()
+						if c == "" {
+							return
+						}
+						if known && n == 1 {
+							cookieReply(m, c[:16]+strings.Repeat("01", 16))
+							return
+						}
+						if !illegal.Load() {
+							return
+						}
+						// A discarded answer must not be used.
+						m.Answer[0].(*dns.A).A = net.IPv4(192, 0, 2, 66)
+						m.Rcode = rcode
+						cookieReply(m, c[:16]+strings.Repeat("02", serverLen))
+					})
+					start := time.Now()
+					var clock atomic.Int64
+					clock.Store(start.UnixNano())
+					q := cookieQuery(t, func() time.Time { return time.Unix(0, clock.Load()) })
+					jar := q.r.ex.(netExchanger).cookies
+					if known {
+						sendCookie(t, q, server)
+					}
+					illegal.Store(true)
+					budget := q.st.budget
+					m := sendCookie(t, q, server)
+					if a, ok := m.Answer[0].(*dns.A); !ok || !a.A.Equal(net.IPv4(192, 0, 2, 1)) || q.st.budget != budget-2 {
+						t.Fatal("illegal cookie answer used, or the retry was not charged")
+					}
+					sendCookie(t, q, server) // cookies stay off
+					jar.mu.Lock()
+					for _, p := range jar.peers {
+						if len(p.server) != 0 || p.probeAfter.IsZero() {
+							jar.mu.Unlock()
+							t.Fatal("illegal cookie kept the server cookie or cookies on")
+						}
+					}
+					jar.mu.Unlock()
+					illegal.Store(false)
+					clock.Store(start.Add(cookieProbeDelay).UnixNano())
+					sendCookie(t, q, server) // probes again with a new client cookie
+					mu.Lock()
+					defer mu.Unlock()
+					first := 0
+					if known {
+						first = 1
+					}
+					want := int64(first + 4)
+					if udp.Load() != want || tcp.Load() != 0 || len(received) != int(want) {
+						t.Fatalf("illegal cookie retry not bounded: udp=%d tcp=%d", udp.Load(), tcp.Load())
+					}
+					r := received[first:]
+					if len(r[0]) < 16 || r[1] != "" || r[2] != "" || len(r[3]) != 16 || r[3] == r[0][:16] {
+						t.Fatal("illegal cookie peer reused its exposed client cookie or kept cookies on")
+					}
+				})
+			}
+		}
+	}
+}
+
+// The retry without a cookie happens once: a reply that carries a cookie
+// although the query had none is refused.
+func TestAuthorityCookiesIllegalLengthRetryOnce(t *testing.T) {
+	server, udp, tcp := authoritySocket(t, func(q, m *dns.Msg, _ bool) {
+		c := wireCookie(q)
+		if c == "" {
+			c = strings.Repeat("ab", 8)
+		}
+		cookieReply(m, c[:16])
+	})
+	q := cookieQuery(t, time.Now)
+	if _, err := q.send(server, "www.example.", dns.TypeA); !errors.Is(err, errCookie) || udp.Load() != 2 || tcp.Load() != 0 {
+		t.Fatalf("illegal cookie retry not bounded: udp=%d tcp=%d refused=%t", udp.Load(), tcp.Load(), err != nil)
+	}
+}
+
 func TestAuthorityCookiesRejectInvalidResponse(t *testing.T) {
-	for _, mode := range []string{"wrong echo", "short", "client only", "oversized", "missing known", "missing expired", "BADCOOKIE missing", "question mismatch", "first invalid", "multiple OPT"} {
+	for _, mode := range []string{"wrong echo", "wrong client-only echo", "wrong oversized echo", "short", "missing known", "missing expired", "BADCOOKIE missing", "question mismatch", "first invalid", "multiple OPT"} {
 		t.Run(mode, func(t *testing.T) {
 			var count atomic.Int64
 			server, udp, tcp := authoritySocket(t, func(q, m *dns.Msg, _ bool) {
@@ -250,10 +348,10 @@ func TestAuthorityCookiesRejectInvalidResponse(t *testing.T) {
 					value = strings.Repeat("ff", 24)
 				case "short":
 					value = "aa"
-				case "client only":
-					value = c[:16]
-				case "oversized":
-					value = c[:16] + strings.Repeat("01", 33)
+				case "wrong client-only echo":
+					value = strings.Repeat("ff", 8)
+				case "wrong oversized echo":
+					value = strings.Repeat("ff", 41)
 				case "missing known", "missing expired":
 					return
 				case "BADCOOKIE missing":
@@ -297,6 +395,9 @@ func TestAuthorityCookiesRejectInvalidResponse(t *testing.T) {
 			for _, p := range jar.peers {
 				if mode != "missing known" && mode != "missing expired" && len(p.server) != 0 {
 					t.Fatal("invalid response poisoned server cookie state")
+				}
+				if !p.probeAfter.IsZero() {
+					t.Fatal("unauthenticated response turned cookies off")
 				}
 			}
 		})
