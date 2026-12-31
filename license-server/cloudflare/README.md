@@ -295,7 +295,10 @@ deploys them.
 
 A running process keeps its startup environment. After the Worker deploys,
 the next cron tick (within 5 minutes) notices changed vars or secrets and
-restarts the container. Direct dashboard or `wrangler secret put` changes
+restarts the container. A deployment does not delete a secret from the
+Worker. After you remove `AUTHENTIK_API_TOKEN` and `AUTHENTIK_INVITATION_FLOW`,
+the portal no longer gets the token; delete it with
+`bunx wrangler secret delete AUTHENTIK_API_TOKEN` and in authentik. Direct dashboard or `wrangler secret put` changes
 are replaced by the values from GitHub on the next CI deployment.
 
 ## Logs and checks
