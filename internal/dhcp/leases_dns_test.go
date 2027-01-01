@@ -77,8 +77,6 @@ func TestLeaseManagedShorterDurationPreservesLostACKSafety(t *testing.T) {
 	}
 }
 
-// D397: every bound lease publishes its MAC identity, including a lease with
-// no hostname in a scope that does not register DNS. Old snapshots never change.
 // The MAC index of every published snapshot agrees with its bound leases, and
 // a later change does not touch an older snapshot (D467).
 func TestLeaseSnapshotByMAC(t *testing.T) {
@@ -118,6 +116,8 @@ func TestLeaseSnapshotByMAC(t *testing.T) {
 	check(one, map[string]netip.Addr{a.MAC: first.Address})
 }
 
+// D397: every bound lease publishes its MAC identity, including a lease with
+// no hostname in a scope that does not register DNS. Old snapshots never change.
 func TestLeaseBoundIdentityWithoutDNSRegistration(t *testing.T) {
 	s, _ := leaseTestOpen(t, leaseTestConfig())
 	c := Client{MAC: "02:00:00:00:aa:01"}
