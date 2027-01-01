@@ -91,7 +91,7 @@ it through the binary, not a static file server.
 
 ## Generated API types
 
-v0.1.0 uses wire types generated from `api/openapi.json`.
+The dashboard uses wire types generated from `api/openapi.json`.
 `bun run gen:api` writes `src/api/generated.ts`; `src/api/types.ts` exposes
 aliases such as `export type DNSZone = components['schemas']['DNSZone']`
 and the dashboard's helper types. Regenerate the types when the API

@@ -7,25 +7,23 @@
 
 > A **kudurru** (koo-DOO-roo) was a Babylonian boundary stone that recorded a land grant and the rights attached to it. The name reflects what a DNS zone represents: authority over a defined space. The original stone was kept in a temple, while the landholder held a clay copy—a fitting inspiration for authoritative DNS and the copies shared through zone transfers. Our release names follow that story: **stone**, **clay copies**, **temple**.
 
-**kudurru** is a Kubernetes-native DNS server that also runs as a single Docker container. v0.1.0, **“stone,”** brings authoritative zones, a resolver that forwards or resolves from the root servers with DNSSEC validation, blocking and a dashboard together in one source-available Go binary. These projects helped shape its design:
+**kudurru** is a Kubernetes-native DNS server that also runs as a single Docker container. v0.2.0, **“clay copies,”** brings authoritative and secondary zones, a resolver with DNSSEC validation that forwards or resolves from the root servers, blocking, a dashboard and a SQLite cluster with followers together in one source-available Go binary. These projects helped shape its design:
 
-| Inspiration | From | What it means in kudurru v0.1.0 |
+| Inspiration | From | What it means in kudurru v0.2.0 |
 |---|---|---|
 | API-first design and one binary | [Gravity](https://github.com/BeryJu/gravity) | Every node runs the resolver, API and dashboard; Kubernetes replicas share configuration through the apiserver |
-| Authoritative DNS and encrypted transports | [Technitium](https://technitium.com/dns/) | Primary and forward zones, SOA serial management, AXFR/IXFR out, NOTIFY out, TSIG on UDP/TCP/DoT, DoT/DoH/DoQ/DoH3 and per-zone query ACLs |
-| Private recursion | [Unbound](https://nlnetlabs.nl/projects/unbound/about/) | Opt-in recursive upstream groups: QNAME minimization, DNSSEC validation from the root trust anchors, private and special-use names answered locally, no client subnet sent; forwarding stays the default |
+| Authoritative DNS and encrypted transports | [Technitium](https://technitium.com/dns/) | Primary, secondary, stub and forward zones, SOA serial management, AXFR/IXFR in, AXFR out (an IXFR request gets the full zone), NOTIFY in and out, RFC 2136 updates, TSIG on every transport, DoT/DoH/DoQ/DoH3 and per-zone query ACLs |
+| Private recursion | [Unbound](https://nlnetlabs.nl/projects/unbound/about/) | Opt-in recursive upstream groups: QNAME minimization, DNSSEC validation from the root trust anchors with optional RFC 5011 updates, private and special-use names answered locally, no client subnet sent; forwarding stays the default |
 | A clear view of DNS activity | [Pi-hole](https://pi-hole.net/) | Stat tiles, 24 h charts, a query log that explains *why* each answer was given, one-click allow/deny and views across nodes |
-| Powerful blocking | [blocky](https://github.com/0xERR0R/blocky) / [AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) | hosts, domain, adblock and regex lists; client groups; per-group policies and schedules; zero-allocation matchers with a benchmark regression gate |
+| Powerful blocking | [blocky](https://github.com/0xERR0R/blocky) / [AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) | hosts, domain, adblock and regex lists; RPZ feeds; client groups by address, MAC, name or client ID; per-group policies and schedules; zero-allocation matchers with a benchmark regression gate |
 | Load balancing at the edge | [dnsdist](https://dnsdist.org) | An optional kudurru supervisor renders, validates and runs dnsdist; authenticated PROXYv2 preserves client IPs on the backend hop |
 | Virtual IPs on bare metal | [keepalived](https://www.keepalived.org) | A kudurru supervisor renders and runs keepalived (VRRPv3, authenticated, `nopreempt`) so the VIP follows dnsdist health |
 
-kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC sign-in and role-based access control** (viewer, auditor, operator, zone-admin and admin, with zone-scoped permissions), and **an integration framework with an external-dns webhook provider**. OIDC, scoped roles and integrations need a license key; eligible personal users can request one for free. v0.2.0, in development and not yet released, adds the Cloudflare split-horizon sink and the UniFi inventory source as a preview, not yet tested with the real services ([integrations](docs/deploy/integrations.md)). See [access](docs/architecture/access.md), [licensing](LICENSING.md) and the [roadmap](#roadmap).
+kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC sign-in and role-based access control** (viewer, auditor, operator, zone-admin and admin, with zone-scoped permissions), and **an integration framework with an external-dns webhook provider**. OIDC, scoped roles and integrations need a license key; eligible personal users can request one for free. The Cloudflare split-horizon sink and the UniFi inventory source are a preview in v0.2.0, not yet tested with the real services ([integrations](docs/deploy/integrations.md)). See [access](docs/architecture/access.md), [licensing](LICENSING.md) and the [roadmap](#roadmap).
 
-> **v0.1.0 — “stone” · 18 October 2026.** Read the [release notes](https://github.com/robertherbaugh/kudurru/releases/tag/v0.1.0) and [changelog](CHANGELOG.md) for the first release's scope and known limitations. The [architecture tour](docs/architecture/README.md#built-and-not-built) distinguishes implemented features from future plans.
+> **v0.2.0 — “clay copies” · 31 December 2026.** Read the [release notes](https://github.com/robertherbaugh/kudurru/releases/tag/v0.2.0) and [changelog](CHANGELOG.md) for the scope and known limitations of this release. To upgrade from 0.1.x, follow the [upgrade guide](docs/deploy/upgrade.md#upgrading-from-01x). The [architecture tour](docs/architecture/README.md#built-and-not-built) distinguishes implemented features from future plans.
 
-> **v0.2.0 — “clay copies” · in development, not released.** The [feature package acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-7663c957-november-14-2026) states, for each of the 11 packages, what is implemented and what is still open.
-
-> **Managed devices and the Kudurru Agent · in development, not released.** A laptop with the agent keeps the DNS and the policy of your server on every network, at home, in a hotel or on a phone hotspot. It is tested in containers and virtual machines, not on laptops yet; Windows and macOS are previews. Adding devices needs a license key, and a free personal key covers 100. See [how it works](docs/architecture/devices.md) and the [deployment guide](docs/deploy/devices.md).
+> **Managed devices and the Kudurru Agent · new in v0.2.0.** A laptop with the agent keeps the DNS and the policy of your server on every network, at home, in a hotel or on a phone hotspot. It is tested in containers and virtual machines, not on laptops yet; Windows and macOS are previews. Adding devices needs a license key, and a free personal key covers 100. See [how it works](docs/architecture/devices.md) and the [deployment guide](docs/deploy/devices.md).
 
 ## Dashboard
 
@@ -36,7 +34,7 @@ The query log explains each answer; node scope selects one node or all nodes.*
 
 ## How it fits together
 
-![kudurru at a glance: clients, the optional dnsdist edge, one kudurru node with its seven-stage pipeline, the in-memory snapshot, its listeners and leader-only loops, the store below and the internet on the right](docs/architecture/diagrams/overview.excalidraw.svg)
+![kudurru at a glance: clients, the optional dnsdist edge, one kudurru node with its query pipeline, the in-memory snapshot, its listeners and leader-only loops, the store below and the internet on the right](docs/architecture/diagrams/overview.excalidraw.svg)
 
 The [architecture tour](docs/architecture/README.md) walks through it with a
 diagram per topic: a query's journey, policies and blocking, block lists,
@@ -45,7 +43,7 @@ observability.
 
 Principles that shaped it (the full list is in the [design record](dev-docs/design-record.md#1-vision--principles)):
 
-- **One object model, one `Store` interface, zero consensus code in v0.1.** In Kubernetes the apiserver is the replicated store; in Docker it is embedded SQLite. Follower mode (v0.2) and raft (v1.0) arrive behind the same interface.
+- **One object model, one `Store` interface, no consensus code in the configuration store.** In Kubernetes the apiserver is the replicated store; in Docker it is embedded SQLite, and followers can copy it from one primary. A raft store (v1.0) arrives behind the same interface.
 - **One owner per object.** Objects record who manages them (API, a file, an integration, Kubernetes); writes from another source are rejected.
 - **Serve from memory; degrade, never stop.** The query path never touches the store and keeps answering from the last good snapshot when the store is unreachable.
 - **GPL stays in its own container.** dnsdist and keepalived are supervised, never linked.
@@ -59,7 +57,7 @@ Principles that shaped it (the full list is in the [design record](dev-docs/desi
 | Kubernetes, multi-replica | CRDs in the apiserver | every pod serves from memory, survives apiserver outages | apiserver HA | v0.1.0 |
 | Kubernetes, standalone ("Pi-hole on k3s") | `state.db` on a PVC | none | n/a | v0.1.0 |
 | Compose HA, static twins | identical file-managed config distributed to independent SQLite nodes, dnsdist and keepalived | all nodes | distribute files to every node | v0.1.0 |
-| Enrolled SQLite cluster (follower mode) | the primary's `state.db`, installed by its followers ([guide](docs/deploy/sqlite-cluster.md)) | all nodes | primary; followers forward; reviewed promotion | v0.2.0 (in development) |
+| Enrolled SQLite cluster (follower mode) | the primary's `state.db`, installed by its followers ([guide](docs/deploy/sqlite-cluster.md)) | all nodes | primary; followers forward; reviewed promotion | v0.2.0 |
 | Compose HA, raft | replicated `state.db` | all nodes | any node | v1.0 |
 
 ## Quick start
@@ -108,10 +106,10 @@ and [`deploy/compose/`](deploy/compose/).
 | Release | Name | Headline |
 |---|---|---|
 | v0.1.0 | stone | Resolver with DoT/DoH/DoQ/DoH3, opt-in validating recursion, opt-in DHCPv4 on Linux with dashboard setup, on SQLite (with three-node quorum failover) or Kubernetes (DHCPScope and DHCPLease objects), primary and forward zones with AXFR/IXFR out, IP/CIDR client groups, blocked services and safe search, dashboard and CLI, optional central PostgreSQL for logs and statistics, OIDC + RBAC, CRDs + Helm, compose HA with dnsdist + keepalived |
-| v0.2.0 | clay copies | secondary/stub zones, RFC 2136, [Active Directory DNS replacement preview (unfinished; Windows qualification deferred)](dev-docs/active-directory-dns.md), DNSSEC validation of forwarded answers, RPZ feed import, Cloudflare split-horizon sink and UniFi inventory source (preview, not yet tested with the real services), follower-mode HA, IAM and Integration CRDs, dnstap and tracing. In development: see the [acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-7663c957-november-14-2026) |
+| v0.2.0 | clay copies | secondary/stub zones, RFC 2136, [Active Directory DNS replacement preview (unfinished; Windows qualification deferred)](dev-docs/active-directory-dns.md), DNSSEC validation of forwarded answers, RPZ feed import, Cloudflare split-horizon sink and UniFi inventory source (preview, not yet tested with the real services), follower-mode HA, IAM and Integration CRDs, dnstap and tracing |
 | v1.0 | temple | DNSSEC signing, catalog zones, RPZ publishing, raft store, ACME, Pi-hole API façade, API freeze |
 
-v0.1.0 includes opt-in DHCPv4 for Linux. In Kubernetes, scopes are
+v0.2.0 includes opt-in DHCPv4 for Linux. In Kubernetes, scopes are
 `DHCPScope` objects from the dashboard or Git, leases are `DHCPLease`
 objects, and one elected replica serves clients relayed to a LoadBalancer
 address. With SQLite it runs standalone or as a three-node quorum; there,
@@ -122,24 +120,24 @@ reservations apply live. Durable lease state and revision checks preserve
 allocations and later live edits across restarts. See the
 [DHCP setup and deployment guide](docs/deploy/dhcp.md) for host networking,
 capabilities, conflict detection, advanced network/boot options and failover
-recovery. DHCPv4 is disabled by default; DHCPv6 is excluded from this pass.
+recovery. DHCPv4 is disabled by default; DHCPv6 is not supported.
 
 OIDC, scoped roles, long-term statistics, integrations, managed devices and
 the edge need the corresponding license entitlements; a free eligible personal key
 unlocks them. Full milestones and planned features are in
 [dev-docs/design-record.md §13](dev-docs/design-record.md#13-roadmap).
-The [v0.2 implementation plan](dev-docs/milestones/v0.2/README.md) reconciles that scope with the code and sets the acceptance criteria; the [acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-7663c957-november-14-2026) records, package by package, what is implemented and what remains before v0.2.0 can be released.
+The [v0.2 implementation plan](dev-docs/milestones/v0.2/README.md) and the [acceptance table](dev-docs/milestones/v0.2/gaps.md#feature-package-acceptance-at-7663c957-november-14-2026) of November 14, 2026 record how v0.2.0 was developed; the [changelog](CHANGELOG.md) lists what it contains and its known limitations.
 
 ## Documentation
 
 - [kudurru.io](https://kudurru.io): the project website ([source](website/README.md)); the documentation site is [docs.kudurru.io](https://docs.kudurru.io).
 - [Guides](docs/guide/README.md): one short page for each task, with screenshots, from the first sign-in to policies, zones and DHCP.
 - [Architecture tour](docs/architecture/README.md): how kudurru works, with diagrams for every flow (also at [docs.kudurru.io/architecture](https://docs.kudurru.io/architecture/)).
-- [Design record](dev-docs/design-record.md): the v0.1 design, the decision log and the glossary.
+- [Design record](dev-docs/design-record.md): the design, the roadmap, the decision log and the glossary.
 - [Open questions](dev-docs/open-questions.md): the project owner's decisions and the remaining spikes.
 - [Deployment guides](docs/deploy/README.md): Docker, Helm, packages, runbooks.
 - [Research notes](dev-docs/research/): point-in-time studies of the reference projects that the design record cites.
-- Engineering notes: milestone reports ([M1](dev-docs/milestones/m1/README.md), [M2](dev-docs/milestones/m2/README.md), [M3/M4](dev-docs/milestones/m3/README.md), [M5](dev-docs/milestones/m5/README.md)), [spikes](dev-docs/spikes/README.md) and [follow-ups](dev-docs/followups.md).
+- Engineering notes: milestone reports ([M1](dev-docs/milestones/m1/README.md), [M2](dev-docs/milestones/m2/README.md), [M3/M4](dev-docs/milestones/m3/README.md), [M5](dev-docs/milestones/m5/README.md), [v0.2](dev-docs/milestones/v0.2/README.md)), [spikes](dev-docs/spikes/README.md) and [follow-ups](dev-docs/followups.md).
 - [Contributing](CONTRIBUTING.md): licensing rules (no GPL or EUPL code is ever ported), layout, and how to build.
 - [Branding kit](branding/README.md): logos, icons, color tokens, usage rules, and original artwork.
 

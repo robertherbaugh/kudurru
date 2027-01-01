@@ -15,6 +15,7 @@ import {
   TRACE,
   docs,
   installs,
+  roadmapRelease,
   type Scenario,
   type TraceRow,
 } from "../content.ts";
@@ -54,11 +55,12 @@ export function traceRow(row: TraceRow, time: string): Html {
 function hero(version: string): Html {
   const rows = TRACE.slice(0, 9);
   // A fixed start time keeps the build reproducible; the client replaces it.
+  const release = roadmapRelease(version);
   const times = rows.map((_, i) => `21:04:${String(59 - i * 3).padStart(2, "0")}`);
   return html`<section class="hero" aria-labelledby="hero-title">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-      <p class="eyebrow mono"><span>Kubernetes-native DNS</span><span>Kudurru Community License</span><span>v${version} “stone”</span></p>
+      <p class="eyebrow mono"><span>Kubernetes-native DNS</span><span>Kudurru Community License</span><span>v${version}${release ? ` “${release.name}”` : ""}</span></p>
       <h1 id="hero-title">${TAGLINE.slice(0, -1)}<span class="stop">.</span></h1>
       <p class="lead">kudurru is a DNS server for the networks you run: authoritative zones, a resolver that forwards over every encrypted transport or resolves from the root with DNSSEC validation, blocking with client groups, and a dashboard that shows why each answer was given. One Go binary, as a single container or as a Kubernetes Deployment with CRDs.</p>
       <div class="actions">
@@ -78,7 +80,7 @@ function hero(version: string): Html {
       <ol class="trace mono" data-trace>
         ${rows.map((r, i) => traceRow(r, times[i] ?? ""))}
       </ol>
-      <figcaption class="inst-foot mono">Sample traffic, rendered in your browser. Each bar follows the seven v0.1.0 stages; logging observes the result after the chain returns.</figcaption>
+      <figcaption class="inst-foot mono">Sample traffic, rendered in your browser. Each bar follows the nine stages of v${version}; logging observes the result after the chain returns.</figcaption>
     </figure>
   </div>
   <div class="wrap readout mono" role="list">
@@ -90,14 +92,14 @@ function hero(version: string): Html {
 </section>`;
 }
 
-function lineage(): Html {
+function lineage(version: string): Html {
   return html`<section class="sec" id="lineage" aria-labelledby="lineage-title">
   <div class="wrap">
     ${heading(1, "Lineage", "Projects that shaped kudurru.", "lineage")}
     <p class="sec-lead">These projects inspired kudurru's DNS features, dashboard, blocking and deployment model.</p>
     <div class="ledger" role="table" aria-label="Ideas that inspired kudurru">
       <div class="ledger-row ledger-head mono" role="row">
-        <span role="columnheader">Inspiration</span><span role="columnheader">From</span><span role="columnheader">What it means in kudurru v0.1.0</span>
+        <span role="columnheader">Inspiration</span><span role="columnheader">From</span><span role="columnheader">What it means in kudurru v${version}</span>
       </div>
       ${LINEAGE.map(
         (l, i) => html`<div class="ledger-row" role="row">
@@ -167,15 +169,15 @@ function pipeline(): Html {
     <dl class="stage-key">
       ${STAGES.map((s, i) => html`<div><dt class="mono"><span class="dim">${s.id === "log" ? "→" : String(i + 1).padStart(2, "0")}</span> ${s.id}</dt><dd>${s.does}</dd></div>`)}
     </dl>
-    <p class="fine">Seven stages decide the answer; the log observer records the result after the chain returns. The fixed order also reserves local, rewrite, dnssec and postprocess for later releases. The scenarios use illustrative names and addresses.</p>
+    <p class="fine">Nine stages decide the answer; the log observer records the result after the chain returns. On the way back, blocking checks the names and addresses in the answer, and optional rebinding protection refuses private ones. The scenarios use illustrative names and addresses.</p>
   </div>
 </section>`;
 }
 
-function features(): Html {
+function features(version: string): Html {
   return html`<section class="sec" id="features" aria-labelledby="features-title">
   <div class="wrap">
-    ${heading(3, "Features", "What v0.1.0 includes.", "features")}
+    ${heading(3, "Features", `What v${version} includes.`, "features")}
     <div class="registers">
       ${REGISTERS.map(
         (r, i) => html`<article class="register" id="${r.id}" aria-labelledby="${r.id}-title">
@@ -226,7 +228,7 @@ function deploy(version: string): Html {
   return html`<section class="sec" id="deploy" aria-labelledby="deploy-title">
   <div class="wrap">
     ${heading(5, "Deploy", "One binary. Pick the shape.", "deploy")}
-    <p class="sec-lead">In Kubernetes the apiserver is the replicated store. In Docker it is embedded SQLite. Follower mode and raft arrive later behind the same Store interface, so nothing above it changes.</p>
+    <p class="sec-lead">In Kubernetes the apiserver is the replicated store. In Docker it is embedded SQLite, on one node or on a primary with followers. Raft arrives later behind the same Store interface, so nothing above it changes.</p>
     <div class="deploy-grid">
       <div class="term" data-tabs>
         <div class="term-bar mono" role="tablist" aria-label="Install">
@@ -245,10 +247,10 @@ function deploy(version: string): Html {
       <div class="shapes">
         <table>
           <caption class="label">Deployment shapes</caption>
-          <thead class="mono"><tr><th scope="col">Shape</th><th scope="col">Source of truth</th><th scope="col">Config writes</th><th scope="col">Release</th></tr></thead>
+          <thead class="mono"><tr><th scope="col">Shape</th><th scope="col">Source of truth</th><th scope="col">Config writes</th><th scope="col">Status</th></tr></thead>
           <tbody>
             ${SHAPES.map(
-              (s) => html`<tr class="${s.release === "v0.1.0" ? "" : "future"}"><th scope="row">${s.name}<span class="shape-ans">Answers: ${s.answers}</span></th><td>${s.truth}</td><td>${s.writes}</td><td class="mono">${s.release}</td></tr>`,
+              (s) => html`<tr class="${s.planned ? "future" : ""}"><th scope="row">${s.name}<span class="shape-ans">Answers: ${s.answers}</span></th><td>${s.truth}</td><td>${s.writes}</td><td class="mono">${s.planned ?? "available"}</td></tr>`,
             )}
           </tbody>
         </table>
@@ -281,14 +283,15 @@ function name(assets: Assets): Html {
 </section>`;
 }
 
-function roadmap(): Html {
+function roadmap(version: string): Html {
+  const current = roadmapRelease(version);
   return html`<section class="sec" id="roadmap" aria-labelledby="roadmap-title">
   <div class="wrap">
     ${heading(7, "Roadmap", "stone, clay copies, temple.", "roadmap")}
     <ol class="stones">
       ${ROADMAP.map(
-        (r, i) => html`<li class="stone${i === 0 ? " now" : ""}">
-        <p class="stone-v mono"><span>${r.version}</span>${i === 0 ? html`<span class="tag">this release</span>` : ""}</p>
+        (r) => html`<li class="stone${r === current ? " now" : ""}">
+        <p class="stone-v mono"><span>${r.version}</span>${r === current ? html`<span class="tag">this release</span>` : ""}</p>
         <h3>${r.name}</h3>
         <p class="stone-m">${r.meaning}</p>
         <ul>${r.items.map((it) => html`<li>${it}</li>`)}</ul>
@@ -314,9 +317,9 @@ function closing(): Html {
 
 export function home(assets: Assets, version: string): Html {
   return html`${hero(version)}
-${lineage()}
+${lineage(version)}
 ${pipeline()}
-${features()}
+${features(version)}
 ${dashboard(assets)}
 ${deploy(version)}
 <section class="sec migration-section" aria-labelledby="home-migrate-title">
@@ -332,7 +335,7 @@ ${deploy(version)}
 </section>
 ${useCases()}
 ${name(assets)}
-${roadmap()}
+${roadmap(version)}
 ${closing()}`;
 }
 

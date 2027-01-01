@@ -38,8 +38,8 @@ services:
       # every node's dashboard shows them all. Write the connection string
       # to secrets/database_dsn, add database_dsn to secrets below and here:
       # KUDURRU_DATABASE__DSN_FILE: /run/secrets/database_dsn
-      # v0.2 follower mode (nodes b and c) and v1.0 raft add cluster.* keys
-      # here; they do not exist in v0.1.
+      # kudurru.yaml sets cluster.role: static. These files do not set up
+      # follower mode: see docs/deploy/sqlite-cluster.md.
     volumes:
       - ./kudurru.yaml:/etc/kudurru/kudurru.yaml:ro
       - ./objects.d:/etc/kudurru/objects.d:ro

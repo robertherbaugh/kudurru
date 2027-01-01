@@ -11,16 +11,18 @@ by `build.ts`. Run `make website-check` before publishing changes.
 | `/` | What is kudurru? | Explore the dashboard or choose a setup guide |
 | `/kubernetes-dns/` | Can I manage DNS zones and filtering in Kubernetes? | Kubernetes quick start and Helm guide |
 | `/network-ad-blocking/` | How can I filter ad and tracker domains on my network? | Home network and Docker setup |
-| `/pi-hole-alternative/` | Would kudurru fit my existing Pi-hole setup? | Manual migration guide, capabilities and limitations |
+| `/pi-hole-alternative/` | Would kudurru fit my existing Pi-hole setup? | Migration guide, capabilities and limitations |
 | `/enterprise/` | Can my organization run kudurru? | Enterprise information and contact |
 | `/license/` | Which license and key do I need? | License details and key request |
 
 Titles describe the task the reader wants to accomplish. Keep capabilities
-and limitations accurate. The pages do not claim automatic migration,
-DHCPv6 support, DNSSEC validation of forwarded answers (only recursive
-upstream groups validate), or Pi-hole API compatibility.
-DHCPv4 is included in v0.1.0, disabled by default, on Linux/SQLite, with
-dashboard setup and optional three-node quorum failover.
+and limitations accurate. The pages do not claim a complete migration
+(the imports move a part of the configuration), DHCPv6 support, DNSSEC
+signing, or Pi-hole API compatibility. Recursive upstream groups validate
+DNSSEC; validation of forwarded answers is off by default.
+DHCPv4 is included, disabled by default, on Linux with SQLite (optional
+three-node quorum failover) and on Kubernetes (relayed clients only), with
+dashboard setup.
 Schema data does not infer an offer or a zero price from free eligible use.
 Coordinate pricing changes with the enterprise and license content.
 

@@ -120,7 +120,7 @@ func newServeCmd(configPath *string) *cobra.Command {
 		Long: `Run the kudurru node: the store (sqlite or kube), first-boot bootstrap,
 file-managed objects, zonecache, the query pipeline (ingress, authoritative,
 cache, upstream) on every configured transport, the Lease-elected controller,
-the ops and metrics listeners. The API and UI land in milestone M3.`,
+and the API, dashboard, ops and metrics listeners.`,
 		RunE: func(c *cobra.Command, _ []string) error {
 			cfg, err := loadConfigWithSections(c, *configPath, func(base *config.Config) (map[string]any, error) {
 				backend, err := settingsBackend(base)

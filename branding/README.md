@@ -38,7 +38,7 @@ All production files use lowercase kebab-case names under [assets/](assets/). Th
 | [kudurru-brand-sheet.png](assets/kudurru-brand-sheet.png) | 1440 × 1240, opaque PNG | Quick visual reference |
 
 The social card is available for upload to repository settings. The
-v0.1.0 dashboard (`dashboard/`, React + Astryx, D69) uses this brand's palette,
+dashboard (`dashboard/`, React + Astryx, D69) uses this brand's palette,
 favicon and app icons.
 
 ## Identity and copy

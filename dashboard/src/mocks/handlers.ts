@@ -1789,7 +1789,7 @@ export const handlers = [
     return HttpResponse.json(storeCreatedRoleBinding(body), { status: 201 });
   }),
   http.get(`${B}/info/messages`, ({ request }) => guard(request, 'settings', 'read') ?? ok({ items: db.messages })),
-  http.get(`${B}/version`, () => ok({ version: 'v0.1.0-rc.1', commit: '3e52e5a', date: '2026-10-10T18:00:00Z', go: 'go1.27.2', platform: 'linux/amd64', node: 'kudurru-0', api: 'v1' })),
+  http.get(`${B}/version`, () => ok({ version: 'v0.2.0', commit: '7aadf17', date: '2026-12-31T04:16:03Z', go: 'go1.27.2', platform: 'linux/amd64', node: 'kudurru-0', api: 'v1' })),
 
   // license and audit (IAM: mocks/iam.ts) ------------------------------------
   http.get(`${B}/license`, ({ request }) => guard(request, 'settings', 'read') ?? ok(licenseBody())),
