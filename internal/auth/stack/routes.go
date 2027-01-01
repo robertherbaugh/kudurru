@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	internalv1 "github.com/robertherbaugh/kudurru/api/internalkinds/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/auth"
 	"github.com/robertherbaugh/kudurru/internal/auth/loginlimit"
 	"github.com/robertherbaugh/kudurru/internal/auth/requestlimit"
@@ -267,7 +268,12 @@ func (s *Stack) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, &auth.Error{Status: http.StatusServiceUnavailable, Key: "factor_unavailable", Message: "authenticator login requires the complete SQLite authentication runtime"})
 		return
 	}
-	usr, err := s.users.Login(r.Context(), req.Username, req.Password, s.opts.ClientIP(r))
+	usr, err := s.users.LoginAdmitted(r.Context(), req.Username, req.Password, s.opts.ClientIP(r), func(usr *internalv1.LocalUser) error {
+		if mode == "admins-only" && !s.isAdmin(users.Principal(usr)) {
+			return users.ErrAdminsOnly
+		}
+		return nil
+	})
 	var locked *users.LockedError
 	switch {
 	case errors.As(err, &locked):
@@ -275,6 +281,10 @@ func (s *Stack) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, users.ErrDisabled):
 		writeErr(w, r, &auth.Error{Status: http.StatusForbidden, Key: "account_disabled", Message: "this account is disabled"})
+		return
+	case errors.Is(err, users.ErrAdminsOnly):
+		writeErr(w, r, &auth.Error{Status: http.StatusForbidden, Key: "local_login_admins_only", Message: "local password login is limited to administrators",
+			Hint: "sign in with an identity provider"})
 		return
 	case errors.Is(err, users.ErrInvalidCredentials):
 		writeErr(w, r, &auth.Error{Status: http.StatusUnauthorized, Key: "unauthenticated", Message: "invalid username or password"})
@@ -287,11 +297,6 @@ func (s *Stack) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := users.Principal(usr)
-	if mode == "admins-only" && !s.isAdmin(p) {
-		writeErr(w, r, &auth.Error{Status: http.StatusForbidden, Key: "local_login_admins_only", Message: "local password login is limited to administrators",
-			Hint: "sign in with an identity provider"})
-		return
-	}
 	sess, e := s.issueSession(w, r, p)
 	if e != nil {
 		writeErr(w, r, e)

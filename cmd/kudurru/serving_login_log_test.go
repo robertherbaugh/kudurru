@@ -13,7 +13,11 @@ import (
 	"testing"
 	"time"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	internalv1 "github.com/robertherbaugh/kudurru/api/internalkinds/v1alpha1"
+	publicv1 "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/api"
 	"github.com/robertherbaugh/kudurru/internal/auth/session"
 	"github.com/robertherbaugh/kudurru/internal/auth/users"
@@ -26,6 +30,7 @@ const (
 	loginLogFailed   = "WARN local login failed"
 	loginLogRefused  = "WARN local login refused by the login limit"
 	loginLogDisabled = "WARN local login to a disabled account"
+	loginLogPolicy   = "WARN local login refused by the admins-only setting"
 	loginLogSuccess  = "INFO local login"
 )
 
@@ -139,6 +144,45 @@ func TestServingHTTPLoginLog(t *testing.T) {
 	}
 }
 
+// adminsOnlyWithBob sets auth.localLogin to admins-only and adds the account bob,
+// who is no administrator, with password.
+func adminsOnlyWithBob(ctx context.Context, tx *sqlite.CommandTx, password string) error {
+	hash, err := users.NewHasher(1).Hash(ctx, password)
+	if err != nil {
+		return err
+	}
+	bob := &internalv1.LocalUser{ObjectMeta: metav1.ObjectMeta{Name: "bob", CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Minute))}, Spec: internalv1.LocalUserSpec{PasswordHash: hash}}
+	if _, err := tx.Apply(ctx, bob, store.ApplyOptions{Manager: store.ManagerSystem}); err != nil {
+		return err
+	}
+	var settings publicv1.Kudurru
+	if err := tx.Get(ctx, store.Key{Kind: "Kudurru", Name: "default"}, &settings); err != nil {
+		return err
+	}
+	if settings.Spec.Settings == nil {
+		settings.Spec.Settings = map[string]apiextensionsv1.JSON{}
+	}
+	settings.Spec.Settings["auth"] = apiextensionsv1.JSON{Raw: []byte(`{"localLogin":"admins-only"}`)}
+	_, err = tx.Apply(ctx, &settings, store.ApplyOptions{Manager: store.ManagerSystem})
+	return err
+}
+
+func TestServingHTTPLoginLogAdminsOnly(t *testing.T) {
+	f := newLoginLogFixture(t)
+	if err := f.s.opts.Store.Command(t.Context(), f.s.opts.Store.Authority().Term, func(ctx context.Context, tx *sqlite.CommandTx) error {
+		return adminsOnlyWithBob(ctx, tx, "bob-password-1")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// More attempts than the limit of an address: the refusal counts no failure.
+	for range 6 {
+		_, line := f.signIn(t, "192.0.2.5:1", api.LoginRequest{Username: "bob", Password: "bob-password-1"}, http.StatusForbidden)
+		expectLoginLog(t, line, loginLogLine(loginLogPolicy, "bob", "192.0.2.5", true))
+	}
+	_, line := f.signIn(t, "192.0.2.5:1", api.LoginRequest{Username: "bob", Password: "wrong"}, http.StatusUnauthorized)
+	expectLoginLog(t, line, loginLogLine(loginLogFailed, "bob", "192.0.2.5", true))
+}
+
 func TestServingHTTPLoginLogDisabledAccount(t *testing.T) {
 	f := newLoginLogFixture(t)
 	if err := f.s.opts.Store.Command(t.Context(), f.s.opts.Store.Authority().Term, func(ctx context.Context, tx *sqlite.CommandTx) error {
@@ -194,8 +238,8 @@ func TestServingHTTPLoginLogLockouts(t *testing.T) {
 	}
 }
 
-// TestRootMemberLoginLog: a sign-in through a follower writes its line on the
-// follower only, also when the primary refuses it.
+// TestRootMemberLoginLog: a sign-in through a follower writes one line in
+// total: on the follower, or on the primary for an admins-only refusal.
 func TestRootMemberLoginLog(t *testing.T) {
 	const password = "follower-login-log-password-1" // #nosec G101 -- disposable fixture credential
 	// Every line of the process that does not go to the follower's logger,
@@ -218,7 +262,13 @@ func TestRootMemberLoginLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := primary.Command(sqlite.WithWriterToken(t.Context(), writer), writer.Term(), func(ctx context.Context, tx *sqlite.CommandTx) error {
+	command := func(fn func(context.Context, *sqlite.CommandTx) error) {
+		t.Helper()
+		if err := primary.Command(sqlite.WithWriterToken(t.Context(), writer), writer.Term(), fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	command(func(ctx context.Context, tx *sqlite.CommandTx) error {
 		var user internalv1.LocalUser
 		if err := tx.Get(ctx, store.Key{Kind: "LocalUser", Name: "root-command"}, &user); err != nil {
 			return err
@@ -226,9 +276,7 @@ func TestRootMemberLoginLog(t *testing.T) {
 		user.Spec.PasswordHash = hash
 		_, err := tx.Apply(ctx, &user, store.ApplyOptions{Manager: store.ManagerSystem})
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	f.primary.s.publisher.Wake()
 	signIn := func(username, secret string, want int) string {
 		t.Helper()
@@ -254,6 +302,11 @@ func TestRootMemberLoginLog(t *testing.T) {
 		return log.String()[before:]
 	}
 	expectLoginLog(t, signIn("root-command", password, http.StatusOK), loginLogLine(loginLogSuccess, "root-command", "127.0.0.1", true))
+	command(func(ctx context.Context, tx *sqlite.CommandTx) error { return adminsOnlyWithBob(ctx, tx, password) })
+	// The follower does not learn why the primary refused, so the primary logs it.
+	policy := loginLogLine(loginLogPolicy, "bob", "127.0.0.1", true)
+	expectLoginLog(t, signIn("bob", password, http.StatusServiceUnavailable))
+	expectLoginLog(t, rest.String(), policy)
 	for i := range 5 {
 		username, known := "root-command", true
 		if i == 0 {
@@ -267,7 +320,7 @@ func TestRootMemberLoginLog(t *testing.T) {
 	f.loginHTTP.ipLimit = users.NewLimiter(users.DefaultIPLimit, f.follower.opts.Now)
 	f.loginHTTP.userLimit = users.NewLimiter(users.DefaultUserLimit, f.follower.opts.Now)
 	expectLoginLog(t, signIn("root-command", password, http.StatusTooManyRequests), refused)
-	expectLoginLog(t, rest.String())
+	expectLoginLog(t, rest.String(), policy) // nothing else from the primary
 	for _, secret := range []string{password, "wrong-password"} {
 		if strings.Contains(log.String()+rest.String(), secret) {
 			t.Errorf("the log contains %q", secret)

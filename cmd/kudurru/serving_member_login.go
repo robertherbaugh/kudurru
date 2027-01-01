@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -61,7 +63,8 @@ type memberLoginResult struct {
 // the session in one command; this node then waits for its own pull to install
 // that session before sealing the cookie. handled=false means run locally.
 // This node writes the line of the attempt, because only it knows the full
-// client address; the primary writes none.
+// client address. The primary writes only an admins-only refusal, which this
+// node cannot recognize.
 func (h *servingHTTP) forwardLogin(w http.ResponseWriter, r *http.Request, req api.LoginRequest, logResult func(error)) (bool, error) {
 	token, err := servinghttp.SourceToken(r.Context())
 	if err != nil || token.Authority().Mode != replication.Follower {
@@ -175,6 +178,15 @@ func (d *rootMemberLoginDomain) Execute(ctx context.Context, tx clusterreplica.C
 	proof := servingauth.Credential{Kind: servingauth.Password, Username: d.in.Username, Value: d.in.Password, TOTPCode: d.in.TOTPCode}
 	id, refused, err := security.IssueForwardedLocalWithAdmission(ctx, concrete, d.deps, proof, d.in.ClientKey,
 		security.ForwardedSession{ID: d.in.SessionID, CSRFHash: d.in.CSRFHash}, d.runtime.opts.Now)
+	if errors.Is(err, users.ErrAdminsOnly) {
+		// This refusal fails the command, and the follower only learns that
+		// the exchange ended. So this node writes the line.
+		client := d.in.ClientKey
+		if ip, parseErr := netip.ParseAddr(client); parseErr == nil && ip.Is6() {
+			client += "/64" // clientKey shortened it
+		}
+		users.LogLogin(ctx, slog.Default(), d.in.Username, client, true, err)
+	}
 	if err != nil {
 		return clusterreplica.Outcome{}, err
 	}

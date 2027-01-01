@@ -136,8 +136,8 @@ login limit (every `429` of the route, including the factor throttle). The keys
 are `username`, `client` (the full address, not the /64 of the counters) and
 `known`. The route writes after its command; `known` comes from the captured
 view and only the log may show it. A server fault writes no sign-in line. A
-correct password that `auth.localLogin: admins-only` refuses rolls the command
-back and writes none here; Kubernetes writes `local login` before that check.
+correct password that `auth.localLogin: admins-only` refuses has its own
+message and counts no failure; here the command rolls back.
 
 D308 applies the same counters to self-service password changes. After current
 cookie/API-token and exact-account checks, it verifies the current password and
@@ -968,7 +968,10 @@ The follower writes the sign-in's log line (D305 section) and the primary none,
 because the command carries the shortened limit key and not the full client
 address. The result does not say that a refused account is disabled, so the
 follower logs `local login failed` for it. If the outcome is unknown, neither
-node writes a line.
+node writes a line. One refusal is different: `admins-only` fails the command, so
+the primary drops the member connection and the follower answers
+`503 completion_unknown`. The primary writes that line, with `client` from the
+limit key (for IPv6, the /64).
 
 Sign-in, sign-out, session revocation, password changes and token changes
 hold the follower's scheduled pull from before source capture through the

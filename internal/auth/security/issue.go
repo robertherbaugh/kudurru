@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"slices"
 	"time"
 
 	"github.com/robertherbaugh/kudurru/internal/auth"
 	"github.com/robertherbaugh/kudurru/internal/auth/browseroidc"
+	"github.com/robertherbaugh/kudurru/internal/auth/users"
 	"github.com/robertherbaugh/kudurru/internal/config"
 	"github.com/robertherbaugh/kudurru/internal/servingauth"
 	"github.com/robertherbaugh/kudurru/internal/store/sqlite"
@@ -121,14 +123,22 @@ func issueLocalDecisionWith(ctx context.Context, tx *sqlite.CommandTx, d serving
 	return Enrollment{id: id}, nil
 }
 
+// errAdminsOnly is the ErrDenied of a correct password that the admins-only
+// setting refuses. Callers answer it like every other ErrDenied; only the log
+// tells it apart, through users.ErrAdminsOnly.
+var errAdminsOnly = fmt.Errorf("%w: %w", servingauth.ErrDenied, users.ErrAdminsOnly)
+
 func localLoginControls(d servingauth.SessionDecision) (config.AuthControls, error) {
 	cfg := d.Controls
 	// ResolveSessionCurrent supplies normalized grants after current license
 	// policy. Only the exact cluster admin grant permits admins-only login;
 	// scoped admin grants and unlicensed bindings cannot broaden this gate.
 	admin := d.Principal.BuiltinAdmin || slices.Contains(d.Grants, "admin")
-	if cfg.LocalLogin == config.LocalLoginDisabled || cfg.LocalLogin == config.LocalLoginAdminsOnly && !admin {
+	if cfg.LocalLogin == config.LocalLoginDisabled {
 		return config.AuthControls{}, servingauth.ErrDenied
+	}
+	if cfg.LocalLogin == config.LocalLoginAdminsOnly && !admin {
+		return config.AuthControls{}, errAdminsOnly
 	}
 	return cfg, nil
 }

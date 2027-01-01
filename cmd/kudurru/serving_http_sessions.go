@@ -150,6 +150,9 @@ func (h *servingHTTP) login(w http.ResponseWriter, r *http.Request) error {
 		}
 		return h.enrollmentClock(ctx, tx, enrollment, observed)
 	})
+	if errors.Is(err, users.ErrAdminsOnly) {
+		logResult(err)
+	}
 	if err != nil {
 		return err
 	}
