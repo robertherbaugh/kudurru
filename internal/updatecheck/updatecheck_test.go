@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -94,24 +95,25 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 func TestRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		requests, status := 0, http.StatusOK
+		var requests, status atomic.Int64
+		status.Store(http.StatusOK)
 		c := New(Options{Current: "v0.2.0", Logger: slog.New(slog.DiscardHandler),
 			Client: &http.Client{Transport: roundTrip(func(_ *http.Request) (*http.Response, error) {
-				requests++
+				requests.Add(1)
 				rec := httptest.NewRecorder()
-				rec.WriteHeader(status)
+				rec.WriteHeader(int(status.Load()))
 				_, _ = rec.WriteString(`{"tag_name":"v0.3.0"}`)
 				return rec.Result(), nil
 			})}})
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() { done <- c.Run(ctx) }()
-		expect := func(after time.Duration, want int, when string) {
+		expect := func(after time.Duration, want int64, when string) {
 			t.Helper()
 			time.Sleep(after)
 			synctest.Wait()
-			if requests != want {
-				t.Fatalf("%s: %d requests, want %d", when, requests, want)
+			if got := requests.Load(); got != want {
+				t.Fatalf("%s: %d requests, want %d", when, got, want)
 			}
 		}
 		expect(3*interval, 0, "off")
@@ -122,7 +124,7 @@ func TestRun(t *testing.T) {
 		}
 		c.SetEnabled(true)
 		expect(time.Hour, 1, "no change")
-		status = http.StatusForbidden
+		status.Store(http.StatusForbidden)
 		expect(interval, 3, "a day later: one failure and its retry")
 		cancel()
 		if err := <-done; err != nil {

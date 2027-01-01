@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,10 +14,10 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/updatecheck"
 )
 
-type updateTransport struct{ requests int }
+type updateTransport struct{ requests atomic.Int64 }
 
 func (u *updateTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	u.requests++
+	u.requests.Add(1)
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"tag_name":"v0.3.0"}`))}, nil
 }
 
@@ -34,13 +35,13 @@ func TestReloadUpdateCheck(t *testing.T) {
 			synctest.Wait()
 		}
 		set(true)
-		if _, ok := updates.Available(); !ok || github.requests != 1 {
-			t.Fatalf("turned on: available %v after %d requests", ok, github.requests)
+		if _, ok := updates.Available(); !ok || github.requests.Load() != 1 {
+			t.Fatalf("turned on: available %v after %d requests", ok, github.requests.Load())
 		}
 		set(false)
 		time.Sleep(72 * time.Hour)
-		if _, ok := updates.Available(); ok || github.requests != 1 {
-			t.Fatalf("turned off: available %v after %d requests", ok, github.requests)
+		if _, ok := updates.Available(); ok || github.requests.Load() != 1 {
+			t.Fatalf("turned off: available %v after %d requests", ok, github.requests.Load())
 		}
 	})
 }
