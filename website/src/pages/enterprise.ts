@@ -126,7 +126,7 @@ export function enterprise(): Html {
       <p class="sec-label">Included with Enterprise</p>
       <h2 id="enterprise-features-title">Built for the people<br>who run the network.</h2>
     </div>
-    <p class="sec-lead">All currently shipped enterprise modules are included in one Enterprise subscription; managed devices are licensed by number. These capabilities are available today, with one exception: the kudurru agent for Windows and macOS is a preview.</p>
+    <p class="sec-lead">All currently shipped enterprise modules are included in one Enterprise subscription; managed devices are licensed by number. These capabilities are available today, with two exceptions: the kudurru agent for Windows and macOS and the Cloudflare and UniFi integrations are previews.</p>
     <div class="enterprise-features">
       ${ENTERPRISE_FEATURES.map((feature, i) => html`<article>
         <p class="mono enterprise-number" aria-hidden="true">0${i + 1}</p>
@@ -141,7 +141,7 @@ export function enterprise(): Html {
   <div class="wrap">
     <div class="lic-row">
       <div>
-        <p class="label">Planned for ${ENTERPRISE_AD_DNS.release}</p>
+        <p class="label">Planned for a later release</p>
         <h2 id="enterprise-ad-dns-title">${ENTERPRISE_AD_DNS.title}</h2>
       </div>
       <div class="lic-body">

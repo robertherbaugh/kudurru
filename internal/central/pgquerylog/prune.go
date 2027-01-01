@@ -128,7 +128,11 @@ func pruneDictionary(ctx context.Context, tx pgx.Tx, spec dictionarySpec) (int64
 		sweep.After = candidates[len(candidates)-1]
 		var predicates []string
 		for _, ref := range spec.references {
-			predicates = append(predicates, `NOT EXISTS (SELECT 1 FROM `+pgx.Identifier{ref.table}.Sanitize()+` r WHERE r.`+pgx.Identifier{ref.column}.Sanitize()+` = d.id)`)
+			// One index probe for each candidate: no reference has the id when the
+			// lowest one at or above it is another. NOT EXISTS lets PostgreSQL
+			// read each table whole for a hash join, which exceeds the deadline.
+			column := pgx.Identifier{ref.column}.Sanitize()
+			predicates = append(predicates, `(SELECT min(r.`+column+`) FROM `+pgx.Identifier{ref.table}.Sanitize()+` r WHERE r.`+column+` >= d.id) IS DISTINCT FROM d.id`)
 		}
 		// A separate statement is essential: a writer may have committed just
 		// before we acquired these locks, after candidate selection's snapshot.

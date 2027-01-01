@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "../build.ts";
-import { DEFAULT_LICENSE_API, DOCS_URL, MIGRATION_COMPARISON, REPO_URL, SUPPORT_STARTING_ANNUAL_USD } from "../src/content.ts";
+import { DEFAULT_LICENSE_API, DOCS_URL, MIGRATION_COMPARISON, REPO_URL, roadmapRelease, SUPPORT_STARTING_ANNUAL_USD } from "../src/content.ts";
 import { usd } from "../src/pricing.ts";
 import { headersFile, rulesFor } from "../src/headers.ts";
 
@@ -138,6 +138,26 @@ test("the home page links to the docs and the repository and carries the version
   expect(home).toContain("v9.8.7");
   expect(home).toContain("ghcr.io/robertherbaugh/kudurru:9.8.7");
   expect(home).toContain('<link rel="canonical" href="https://kudurru.io/">');
+});
+
+test("the roadmap release follows the version", async () => {
+  expect(roadmapRelease("0.1.0")?.name).toBe("stone");
+  expect(roadmapRelease("0.2.1")?.name).toBe("clay copies");
+  expect(roadmapRelease("9.8.7")).toBeUndefined();
+  // No roadmap entry: no release name in the badge and no "this release" tag.
+  expect(pages["index.html"]).toContain("<span>v9.8.7</span>");
+  expect(pages["index.html"]).not.toContain("this release");
+
+  const dir = await mkdtemp(join(tmpdir(), "www-release-"));
+  try {
+    await build({ outDir: dir, version: "0.2.0" });
+    const home = await readFile(join(dir, "index.html"), "utf8");
+    expect(home).toContain("<span>v0.2.0 “clay copies”</span>");
+    expect(home.match(/this release/g)).toHaveLength(1);
+    expect(home).toMatch(/<li class="stone now">\s*<p class="stone-v mono"><span>v0\.2\.0<\/span><span class="tag">this release<\/span>/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("the 404 page is not indexed", () => {
@@ -294,7 +314,7 @@ describe("the homelab page", () => {
   test("renders all five comparison columns and every feature row", () => {
     const page = pages["move-over/index.html"]!;
     const headings = [...page.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((match) => match[1]!);
-    expect(headings).toEqual(["Feature", "Pi-hole", "AdGuard Home", "Technitium", "kudurru v0.1.0"]);
+    expect(headings).toEqual(["Feature", "Pi-hole", "AdGuard Home", "Technitium", "kudurru v9.8.7"]);
     const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(page)?.[1] ?? "";
     const rows = [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)];
     expect(rows).toHaveLength(MIGRATION_COMPARISON.length);

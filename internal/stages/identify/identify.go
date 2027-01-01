@@ -26,9 +26,11 @@ package identify
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/robertherbaugh/kudurru/internal/clientlink"
 	"github.com/robertherbaugh/kudurru/internal/inventory"
 	"github.com/robertherbaugh/kudurru/internal/pipeline"
 	"github.com/robertherbaugh/kudurru/internal/policy"
@@ -57,6 +59,9 @@ type Stage struct {
 	// MAC only when the captured inventory supplied none for the address, and
 	// source-bound inventory grants never apply to it (D397).
 	LeaseMACs LeaseMACSource
+	// Link finds the device behind an IPv6 client, which then gets the names,
+	// the MAC and the group of its IPv4 address (D467); nil links nothing.
+	Link *clientlink.Linker
 	// Capture and CaptureInventory read typed owners from Request.Serving.
 	// A captured query never falls back to src or the live inventory holder.
 	Capture          func(*pipeline.Request) (*policy.Index, error)
@@ -174,33 +179,42 @@ func (s *Stage) identify(req *pipeline.Request) (*identification, error) {
 	if req.Client.Device != nil {
 		return s.identifyDevice(req, at)
 	}
-	if (s.Inventory != nil || s.CaptureInventory != nil || s.Hostnames != nil || s.FallbackHostnames != nil || s.LeaseMACs != nil || req.Serving != nil) && !req.Client.IdentityCaptured {
-		var snapshot *inventory.Snapshot
-		if s.CaptureInventory != nil {
-			var err error
-			snapshot, err = s.CaptureInventory(req)
-			if err != nil {
-				return nil, err
-			}
-		} else if req.Serving != nil {
-			return nil, pipeline.ErrServingCapture
-		} else if s.Inventory != nil {
-			snapshot = s.Inventory.Snapshot()
+	var link clientlink.Link
+	if (s.Inventory != nil || s.CaptureInventory != nil || s.Hostnames != nil || s.FallbackHostnames != nil || s.LeaseMACs != nil || s.Link != nil || req.Serving != nil) && !req.Client.IdentityCaptured {
+		snapshot, err := s.inventory(req)
+		if err != nil {
+			return nil, err
 		}
+		addr := req.Client.Addr.Addr()
+		link = s.Link.Link(addr, snapshot, at)
+		// Keep even a known-empty lookup pinned across CNAME/prefetch requests.
 		req.Client.IdentityCaptured = true
 		req.Client.MACs, req.Client.Names, req.Client.Tags = nil, nil, nil
 		req.Client.InventorySource = ""
-		if c := snapshot.Lookup(req.Client.Addr.Addr(), at); c != nil {
+		c := snapshot.Lookup(addr, at)
+		if c == nil {
+			c = linkedDevice(link, snapshot, at)
+		}
+		if c != nil {
 			req.Client.MACs, req.Client.Names, req.Client.Tags = c.MACs, c.Names(), c.Tags
 			req.Client.InventorySource = c.Source
+		} else if link.MAC != "" {
+			req.Client.MACs = []string{link.MAC}
 		}
 		if s.Hostnames != nil {
 			names := append([]string(nil), req.Client.Names...)
-			req.Client.Names = append(names, s.Hostnames.Hostnames(req.Client.Addr.Addr())...)
+			req.Client.Names = append(names, linkedNames(s.Hostnames, addr, link)...)
 		}
 		if len(req.Client.Names) == 0 && s.FallbackHostnames != nil {
-			req.Client.Names = s.FallbackHostnames.Hostnames(req.Client.Addr.Addr())
+			req.Client.Names = linkedNames(s.FallbackHostnames, addr, link)
 		}
+	} else if s.Link != nil {
+		// An earlier call captured the identity but found no index to match.
+		snapshot, err := s.inventory(req)
+		if err != nil {
+			return nil, err
+		}
+		link = s.Link.Link(req.Client.Addr.Addr(), snapshot, at)
 	}
 	ix, err := s.index(req)
 	if err != nil || ix == nil {
@@ -221,8 +235,45 @@ func (s *Stage) identify(req *pipeline.Request) (*identification, error) {
 			req.Client.InventorySource = ""
 		}
 	}
-	m := ix.IdentifyAt(req.Client, at)
+	link = s.Link.Resolve(link, ix.LinkCandidates(req.Client.Addr.Addr()), at)
+	m := ix.IdentifyLinked(req.Client, link.IPv4, at)
 	return s.pin(req, &identification{membership: m, index: ix, at: at}), nil
+}
+
+// inventory returns the inventory of the request's captured view, or the live
+// one of an embedder without views.
+func (s *Stage) inventory(req *pipeline.Request) (*inventory.Snapshot, error) {
+	switch {
+	case s.CaptureInventory != nil:
+		return s.CaptureInventory(req)
+	case req.Serving != nil:
+		return nil, pipeline.ErrServingCapture
+	case s.Inventory != nil:
+		return s.Inventory.Snapshot(), nil
+	}
+	return nil, nil
+}
+
+// linkedDevice returns the inventory device of the linked addresses when they
+// all name the same one and it has the MAC of the client, else nil.
+func linkedDevice(link clientlink.Link, snapshot *inventory.Snapshot, at time.Time) *inventory.Client {
+	var found *inventory.Client
+	for i, a := range link.IPv4 {
+		c := snapshot.Lookup(a, at)
+		if c == nil || i > 0 && c != found || !slices.Contains(c.MACs, link.MAC) {
+			return nil
+		}
+		found = c
+	}
+	return found
+}
+
+// linkedNames returns the names of addr, else those of its one linked address.
+func linkedNames(names policy.HostnameResolver, addr netip.Addr, link clientlink.Link) []string {
+	if out := names.Hostnames(addr); len(out) > 0 || len(link.IPv4) != 1 {
+		return out
+	}
+	return names.Hostnames(link.IPv4[0])
 }
 
 // index returns the policy index of req: the captured one of its serving cut, else the

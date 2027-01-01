@@ -53,7 +53,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # A merge to main whose pull request passed this workflow on the same
-      # tree is not tested twice (hack/ci-tested.sh says when).
+      # tree is not tested twice (hack/ci-tested.sh says when). A promotion is
+      # scanned again: no filters here, as new CVEs arrive without a change.
       - id: tested
         env:
           GH_TOKEN: ${{ github.token }}

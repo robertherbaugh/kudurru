@@ -54,7 +54,7 @@ If the output shows `systemd-resolved`, turn off its listener:
      -v "$PWD/secrets:/run/secrets:ro" \
      -e KUDURRU_ENCRYPTION_KEY_FILE=/run/secrets/encryption_key \
      -e KUDURRU_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
-     ghcr.io/robertherbaugh/kudurru:0.2.0 serve
+     ghcr.io/robertherbaugh/kudurru:0.2.1 serve
    ```
 
 3. Copy `secrets/encryption_key` to a safe place.

@@ -234,8 +234,13 @@ type PassResult struct {
 	Waiting int
 	// Pending counts sources that are not at their published digest.
 	Pending int
-	// Failures describes sources that failed definitively.
+	// Failures describes sources that failed definitively in this process.
 	Failures []string
+	// Published describes sources without a body whose status has an error
+	// and no digest: the leader could not fetch them. They do not hold the
+	// initial load, and do not stop the process for InitFailOnError, because
+	// the status can be from before a restart (#332).
+	Published []string
 	// Rebuilt is true when a new snapshot went to the sink.
 	Rebuilt bool
 }
@@ -364,14 +369,20 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 	defer opened.close()
 	var waiting, notes []string
 	referenced := map[string]bool{}
+	plans := map[string]*plannedList{}
 	fp := &fpBuilder{}
 
 	for _, bl := range r.opts.Objects.BlockLists() {
 		res.Lists++
 		pl := plan(bl, settings.refresh, r.opts.MinRefreshInterval)
+		plans[pl.name] = &pl
 		spec := blocking.Spec{Name: pl.name, Mode: pl.mode, ExternalPolicy: pl.externalPolicy()}
 		ls := internalapi.ListStatus{Name: pl.name}
 		fp.add("list", pl.name, string(pl.mode))
+		// listFailure is the first source that failed without a cached body;
+		// listWaiting: a source can still arrive.
+		var listFailure string
+		var listWaiting bool
 		for i := range pl.sources {
 			ps := &pl.sources[i]
 			if ps.disabled {
@@ -414,23 +425,43 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 				}
 			}
 			if !have {
-				if msg, ok := r.failed[ps.key]; ok {
-					res.Failures = append(res.Failures, fmt.Sprintf("%s source %q: %s", pl.name, ps.name, msg))
+				msg, ok := r.failed[ps.key]
+				published := false
+				if !ok && ps.status != nil && ps.status.Digest == "" && ps.status.Error != "" {
+					// The leader does not download again for the resolver, and the
+					// other nodes wait FallbackAfter before they try: without this,
+					// the source would wait that long, on the leader forever.
+					msg, ok, published = ps.status.Error, true, true
+				}
+				if ok {
+					failure := fmt.Sprintf("%s source %q: %s", pl.name, ps.label(), msg)
+					if published {
+						res.Published = append(res.Published, failure)
+					} else {
+						res.Failures = append(res.Failures, failure)
+					}
+					if listFailure == "" {
+						listFailure = failure
+					}
+					// Not the message: a new error text alone does not rebuild.
+					fp.add(ps.fp("failed")...)
 				} else {
 					res.Waiting++
-					waiting = append(waiting, fmt.Sprintf("%s source %q: %s", pl.name, ps.name, r.waitReason(wanted, &leader)))
+					listWaiting = true
+					waiting = append(waiting, fmt.Sprintf("%s source %q: %s", pl.name, ps.label(), r.waitReason(wanted, &leader)))
+					fp.add(ps.fp("missing")...)
 				}
-				fp.add(ps.fp("missing")...)
 				continue
 			}
 			f, fe, err := r.opts.Cache.Open(ps.key)
 			if err != nil {
 				res.Waiting++
-				waiting = append(waiting, fmt.Sprintf("%s source %q: cache: %v", pl.name, ps.name, err))
+				listWaiting = true
+				waiting = append(waiting, fmt.Sprintf("%s source %q: cache: %v", pl.name, ps.label(), err))
 				continue
 			}
 			if !current {
-				notes = append(notes, fmt.Sprintf("%s source %q: serving an older body while the published one is pending", pl.name, ps.name))
+				notes = append(notes, fmt.Sprintf("%s source %q: serving an older body while the published one is pending", pl.name, ps.label()))
 			}
 			spec.Sources = append(spec.Sources, opened.fileSource(ps.name, ps, f, fe.Size))
 			ls.Digests = append(ls.Digests, fe.Digest)
@@ -441,7 +472,13 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 			// held back as "not compiled yet".
 			spec.Sources = []blocking.Source{emptySource()}
 		}
-		if len(spec.Sources) > 0 || spec.ExternalPolicy {
+		if len(spec.Sources) == 0 && !spec.ExternalPolicy && listFailure != "" && !listWaiting {
+			// Each source failed and none has a body: the snapshot records the
+			// list as failed, so that it does not hold readiness (#332). A
+			// later download changes the fingerprint and compiles it.
+			spec.Err = errors.New(listFailure)
+			specs = append(specs, spec)
+		} else if len(spec.Sources) > 0 || spec.ExternalPolicy {
 			specs = append(specs, spec)
 			statuses = append(statuses, ls)
 		}
@@ -454,15 +491,31 @@ func (r *Resolver) pass(ctx context.Context, offline bool) PassResult {
 	for _, f := range res.Failures {
 		notes = append(notes, "failed: "+f)
 	}
+	for _, f := range res.Published {
+		notes = append(notes, "failed on the leader: "+f)
+	}
 	r.m.pending.Set(float64(res.Pending))
 
 	if !r.published || fp.String() != r.lastFP {
 		snap, reports := blocking.Rebuild(r.snap, specs, r.opts.Compile)
+		loadErrors := snap.LoadErrors()
 		for _, rep := range reports {
-			if rep.Err != nil {
-				r.log.Warn("blocklist compile", "list", rep.Name, "keptOld", rep.KeptOld, "err", rep.Err)
+			if rep.Err == nil {
+				continue
 			}
+			text := rep.Err.Error()
+			if pl := plans[rep.Name]; pl != nil { // not a list of the service catalog
+				text = failureText(pl, rep.Err)
+			}
+			if _, ok := loadErrors[rep.Name]; ok {
+				loadErrors[rep.Name] = text
+				if rep.KeptOld {
+					loadErrors[rep.Name] += blocking.PreviousInUse
+				}
+			}
+			r.log.Warn("blocklist compile", "list", rep.Name, "keptOld", rep.KeptOld, "err", text)
 		}
+		snap = snap.WithLoadErrors(loadErrors)
 		r.snap, r.lastFP, r.published = snap, fp.String(), true
 		r.opts.Sink.SetLists(snap)
 		r.m.rebuilds.Inc()

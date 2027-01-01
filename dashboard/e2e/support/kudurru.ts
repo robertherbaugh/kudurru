@@ -210,6 +210,8 @@ async function startServerOnce(bin: string, opts: ServerOptions): Promise<Server
     blocking: { initStrategy: 'blocking', allowLocalListURLs: true },
     auth: { adminSocket: { path: path.join(dir, 'admin.sock') } },
     ...(opts.allowedCredentialFiles?.length ? { credentials: { allowedFiles: opts.allowedCredentialFiles } } : {}),
+    // The suite does not depend on GitHub or on its latest release.
+    updateCheck: { enabled: false },
     log: { level: 'info', format: 'text' },
   };
   const configFile = path.join(dir, 'kudurru.yaml');

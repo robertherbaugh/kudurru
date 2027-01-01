@@ -32,7 +32,7 @@ import { cleanPolicySpec, ContentCategoryFields, HowFields, howError, SafeSearch
 import { EngineList, LogoStack } from '../components/ServiceGrid';
 import { ResponsePolicyFields, responsePolicyError, responsePolicySummary } from '../components/ResponsePolicyFields';
 import { YamlDialog } from '../components/YamlDialog';
-import { contentCategoryOfList, ensureContentLists } from '../lib/contentCategories';
+import { contentCategoryOfList, contentLabel, ensureContentLists } from '../lib/contentCategories';
 import { clientLabel } from '../lib/devices';
 import { formatDateTime, formatExact, formatPercent, formatRelative } from '../lib/format';
 import { MANAGED_BY, objectComment, objectEnabled, objectOwnership, readOnlyReason, withMeta } from '../lib/managedBy';
@@ -162,7 +162,7 @@ export default function PolicyDetailPage({ params }: PageProps) {
       <ServicesSection policy={policy} state={state} readOnlyReason={roReason} onSave={(sel) => saveSpec(withSelection(spec, sel), 'the blocked services')} />
       <EditableSection<PolicySpec>
         title="Content categories"
-        description="Topic lists of the Block List Project, downloaded by URL and refreshed like any list."
+        description="Topic lists of HaGeZi and the Block List Project, downloaded by URL and refreshed like any list."
         value={spec}
         readOnlyReason={roReason}
         testId="section-content"
@@ -460,14 +460,17 @@ function ListsView({ state, ns, allowOnly }: { state: PolicyState | undefined; n
 /** The content categories the policy turned on, with the health of their lists. */
 function ContentView({ state, ns }: { state: PolicyState | undefined; ns: string }) {
   if (!state) return null;
-  const on = state.lists.filter((l) => l.role === 'block' && contentCategoryOfList(l.ref));
+  const on = state.lists.flatMap((l) => {
+    const category = l.role === 'block' ? contentCategoryOfList(l.ref) : undefined;
+    return category ? [{ ...l, label: contentLabel(category) }] : [];
+  });
   if (!on.length) return <Text color="secondary">None: no topic list applies.</Text>;
   return (
     <List density="compact" aria-label="Content categories on">
       {on.map((l) => (
         <ListItem
           key={l.ref}
-          label={contentCategoryOfList(l.ref)?.name ?? l.ref}
+          label={l.label}
           href={objectHref('lists', l.ref, ns)}
           endContent={
             !l.exists ? (

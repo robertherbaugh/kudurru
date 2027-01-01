@@ -37,3 +37,13 @@ func TestReversePTRHostConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkIPv6IsOnByDefault(t *testing.T) {
+	cfg, err := Load("", nil)
+	if err != nil || !cfg.ClientNames.LinkIPv6 {
+		t.Fatal(err, cfg.ClientNames)
+	}
+	if cfg, err = Load("", []string{"KUDURRU_CLIENTNAMES__LINKIPV6=false"}); err != nil || cfg.ClientNames.LinkIPv6 {
+		t.Fatal(err, cfg.ClientNames)
+	}
+}

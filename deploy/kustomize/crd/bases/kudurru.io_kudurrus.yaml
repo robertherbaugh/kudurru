@@ -168,11 +168,14 @@ spec:
                   blocking:
                     properties:
                       allowDegraded:
-                        description: Answer queries and report ready while blocklists
+                        description: 'Answer queries and report ready while blocklists
                           are still loading, e.g. right after a restart; queries are
                           filtered by the lists already loaded. Off, the node reports
-                          not ready until every referenced list is loaded, so load
-                          balancers keep traffic away.
+                          not ready after a start until every referenced list is loaded,
+                          so load balancers keep traffic away. A list that a change
+                          adds later, or one that failed to load, never makes the
+                          node not ready: a failed list shows LoadFailed on its policy
+                          and is not applied.'
                         type: boolean
                       blockTTL:
                         description: 'How long devices may remember a block answer,
@@ -1541,6 +1544,19 @@ spec:
                           kept until it ends.
                         maxLength: 8192
                         type: string
+                    type: object
+                  updateCheck:
+                    properties:
+                      enabled:
+                        description: Ask GitHub once a day for the latest release
+                          of kudurru, and show a message on the Diagnosis page when
+                          it is newer than the version of the node. kudurru never
+                          downloads or installs it. Each node sends one request to
+                          api.github.com, without its version or a name; GitHub sees
+                          the public IP address. Turn it off for a network without
+                          internet access or when you do not want the request. Changes
+                          take effect without restart.
+                        type: boolean
                     type: object
                   upstreams:
                     properties:

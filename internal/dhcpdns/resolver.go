@@ -277,6 +277,21 @@ func (r *Resolver) LeaseMAC(address netip.Addr, at time.Time) (string, bool) {
 	return mac, mac != ""
 }
 
+// LeaseAddresses returns the addresses of the live bound leases of mac on this
+// node, without those that LeaseMAC does not assign to mac alone. Like
+// LeaseMAC it reads committed in-memory snapshots only (D467).
+func (r *Resolver) LeaseAddresses(mac string, at time.Time) []netip.Addr {
+	var out []netip.Addr
+	for _, snapshot := range r.capture(false) {
+		snapshot.ForMAC(mac, func(l dhcp.BoundLease) {
+			if owner, ok := r.LeaseMAC(l.Address, at); ok && owner == mac && !slices.Contains(out, l.Address) {
+				out = append(out, l.Address)
+			}
+		})
+	}
+	return out
+}
+
 // Lease is one bound lease of this node with the scope that holds it.
 type Lease struct {
 	Scope string

@@ -107,4 +107,7 @@ type Options struct {
 	// for concurrent use and must not block. nil gives a seed without pins, for
 	// tests and tools that serve no device.
 	DevicePins func() []string
+
+	// lastLists belongs to one Builder (New).
+	lastLists *listfetcher.LastLists
 }

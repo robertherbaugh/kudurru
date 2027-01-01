@@ -2,6 +2,16 @@
 
 Install a new version of kudurru on each type of deployment, and go back if it is necessary.
 
+## Find out about a new version
+
+Each node asks GitHub once a day for the latest release. If it is newer than the node, **Diagnosis** shows the message `UpdateAvailable` with a link to the release notes.
+Release candidates do not cause a message. kudurru does not download or install the new version.
+
+The request goes to `api.github.com` on port 443. It does not contain the version or a name, but GitHub sees your public IP address.
+A node without internet access shows no message, and no error.
+
+To stop the requests, turn off **System** > **Settings** > **Expert** > **Updates** > **Check for new versions**, or set `updateCheck.enabled: false`.
+
 ## Before you start
 
 1. Read the [changelog](../../CHANGELOG.md) of the new version.
@@ -65,8 +75,8 @@ A new member must also join with the version of the primary.
 Helm does not upgrade CRDs with the server, so upgrade the chart with the CRDs first:
 
 ```sh
-helm upgrade kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.0
-helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.0 \
+helm upgrade kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.1
+helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.1 \
   --namespace kudurru-system -f values.yaml
 kubectl -n kudurru-system rollout status deployment/kudurru
 ```
@@ -130,6 +140,7 @@ Give your clients a different DNS server for this time.
 
 The first node with 0.2 changes the tables, and nodes with 0.1 then cannot use the database. They keep their data until you upgrade them.
 A large database can need many minutes for this. DNS continues, but the central views are off until the change is complete.
+Some old statistics can then have [names that start with `unknown-`](postgres.md#names-that-start-with-unknown-).
 Back up the database first, and upgrade all nodes in one maintenance window ([Central database](postgres.md#upgrades)).
 
 ### Functions that stay off

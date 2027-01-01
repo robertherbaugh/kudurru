@@ -61,7 +61,7 @@ export function startDevMock(): void {
   const admin = { id: me.user.id, label: `${me.user.name} (${me.user.email ?? ''})` };
   let settings = f.systemInfo.settings;
   const mock = createFetchMock({
-    authConfig: () => ({ displayName: 'Sign in with Dex', devMode: true }),
+    authConfig: () => ({ displayName: 'Sign in with Dex', devMode: true, signUp: false }),
     authMe: () => (signedIn ? me : apiError(401, 'unauthenticated', 'Sign in first')),
     authLogout: () => {
       signedIn = false;

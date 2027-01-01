@@ -129,6 +129,10 @@ type selfValidating interface{ Validate() error }
 // Credential carriers opt into strict failure rather than skipped legacy rows.
 type boundedPrivateCarrier interface{ PrivateCarrierLimit() int }
 
+// Kinds that a restore must not bring back (browser sessions) opt out of
+// Snapshot.
+type backupExcluded interface{ ExcludeFromBackup() bool }
+
 // fieldErrorer is implemented by the validation error of the internal kinds
 // (internalkinds.ValidationError), matched structurally so the driver does
 // not depend on the identity layer's API package.
@@ -699,6 +703,9 @@ func (s *Store) snapshotInternal(ctx context.Context) ([]store.Object, error) {
 	var items []store.Object
 	for _, k := range s.internal.kinds {
 		ki := s.internal.byKind[k]
+		if x, ok := ki.newObject().(backupExcluded); ok && x.ExcludeFromBackup() {
+			continue
+		}
 		cont := ""
 		for {
 			page, err := s.listInternal(ctx, ki, store.ListOptions{Limit: snapshotPageSize, Continue: cont})

@@ -812,7 +812,7 @@ export interface paths {
         };
         /**
          * One embedded logo (image/svg+xml)
-         * @description {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+         * @description {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
          */
         get: operations["getCatalogueIcon"];
         put?: never;
@@ -1684,7 +1684,7 @@ export interface paths {
         put?: never;
         /**
          * Disable an external account and revoke its credentials
-         * @description Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+         * @description Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
          */
         post: operations["disableExternalUser"];
         delete?: never;
@@ -1704,7 +1704,7 @@ export interface paths {
         put?: never;
         /**
          * Enable an external account without restoring credentials
-         * @description Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+         * @description Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
          */
         post: operations["enableExternalUser"];
         delete?: never;
@@ -1724,7 +1724,7 @@ export interface paths {
         put?: never;
         /**
          * Revoke all credentials of an external account
-         * @description Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+         * @description Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
          */
         post: operations["logoutExternalUser"];
         delete?: never;
@@ -3659,7 +3659,7 @@ export interface components {
             services: number;
         };
         CatalogueIcon: {
-            /** @description The icon slug (the homarr-labs/dashboard-icons file name). */
+            /** @description The icon slug (the file name without .svg). */
             id: string;
             /** @description Path of the variant for dark backgrounds, when one exists. */
             onDark?: string;

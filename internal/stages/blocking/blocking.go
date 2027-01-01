@@ -85,6 +85,15 @@ type IndexSource interface {
 	Index() *policy.Index
 }
 
+// SyncedIndexSource is an IndexSource that also says whether the Index is
+// built from the objects of the store or local.db, not from the empty set
+// before the first sync. policy.Source implements it; Ready reads both from
+// one snapshot. For an IndexSource without it, every Index counts as synced.
+type SyncedIndexSource interface {
+	IndexSource
+	SyncedIndex() (ix *policy.Index, synced bool)
+}
+
 // Options configures the stage.
 type Options struct {
 	// RPZ supplies required transferred feeds from the request's pinned
@@ -162,6 +171,9 @@ type Stage struct {
 	live    atomic.Pointer[defaults]
 	toggle  *Toggle
 	metrics *metrics
+	// loaded is set when Ready first found every referenced list loaded.
+	// From then on a list that loads holds no readiness (#332).
+	loaded atomic.Bool
 }
 
 // defaults are the settings Reconfigure replaces at runtime.
@@ -224,27 +236,50 @@ func (s *Stage) Toggle() *Toggle { return s.toggle }
 // Enabled reports whether blocking applies right now.
 func (s *Stage) Enabled() bool { return !s.live.Load().disabled && s.toggle.Enabled() }
 
-// Ready is the readiness check (checker.Register("blocking", s.Ready)):
-// not ready while a referenced BlockList is not compiled yet, unless
-// AllowDegraded.
+// Ready is the readiness check (checker.Register("blocking", s.Ready)): not
+// ready while a referenced BlockList is not compiled yet, unless
+// AllowDegraded. This only protects the start: after Ready first found every
+// list loaded, a list that a change adds later is a note, and the node stays
+// ready while it loads. With no readiness, the edges and the VIPs would stop
+// every query for the duration, on every node at the same time.
+//
+// A list that failed to load and has no older copy is not loading: it never
+// holds readiness, and is a note (#332). One that a user can make, for
+// example with a source that is not a list, must not stop DNS.
 func (s *Stage) Ready() (bool, []string) {
 	d := s.live.Load()
-	if d.allowDegraded || d.disabled || s.opts.Index == nil {
+	if d.disabled || s.opts.Index == nil {
 		return true, nil
 	}
-	ix := s.opts.Index.Index()
+	ix, synced := s.opts.Index.Index(), true
+	if src, ok := s.opts.Index.(SyncedIndexSource); ok {
+		ix, synced = src.SyncedIndex()
+	}
 	if ix == nil {
+		if d.allowDegraded {
+			return true, nil
+		}
 		return false, []string{"blocking: policy index not built yet"}
+	}
+	var notes []string
+	for _, f := range ix.Failed() {
+		notes = append(notes, "blocking: list "+f+" failed to load and is not applied")
 	}
 	missing := ix.NotLoaded()
 	if len(missing) == 0 {
-		return true, nil
+		if synced {
+			// The empty index before the sync references no list: it is
+			// ready, but must not end the protection of the start.
+			s.loaded.Store(true)
+		}
+		return true, notes
 	}
-	out := make([]string, len(missing))
-	for i, m := range missing {
-		out[i] = "blocking: list " + m + " not loaded"
+	out := make([]string, 0, len(missing)+len(notes))
+	for _, m := range missing {
+		out = append(out, "blocking: list "+m+" not loaded")
 	}
-	return false, out
+	out = append(out, notes...)
+	return d.allowDegraded || s.loaded.Load(), out
 }
 
 func (s *Stage) groupState() map[string]bool {
@@ -459,6 +494,14 @@ func (s *Stage) block(req *pipeline.Request, d *policy.Decision, bd engine.Decis
 	}
 	if mode == "" {
 		mode = live.response
+	}
+	// By name and not by list: another list, or allow-only, can be the one
+	// that blocks the name, and the client understands no other answer. Not
+	// for a block of the answer, which says nothing about the question.
+	if !bd.Response {
+		if r := s.view(req).catalogue.ResponseFor(req.Question().Name); r != "" {
+			mode = v1alpha1.BlockResponse(r)
+		}
 	}
 	if mode == "blockPage" {
 		v4, v6 = live.pageV4, live.pageV6

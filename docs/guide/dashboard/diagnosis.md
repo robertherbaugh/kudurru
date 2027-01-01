@@ -28,6 +28,7 @@ These codes are frequent:
 | `InvalidEntries` | A list has a line that is not a valid entry | Open the list and correct the line |
 | `ListUnreachable` | The last download of a list failed. kudurru uses the copy from before. | Check that the node can reach the URL. Then refresh the list. |
 | `PriorityTie` | Two policies for the same clients have the same priority | Give one policy a higher priority |
+| `UpdateAvailable` | A newer version of kudurru is available | Read the release notes, then [upgrade](../../deploy/upgrade.md) |
 
 ## Check the result
 

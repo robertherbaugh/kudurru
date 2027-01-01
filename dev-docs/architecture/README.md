@@ -157,10 +157,10 @@ the error key is shown where it is specific to the feature.
 | Blocking toggle | `Kudurru.status.blocking` in the canonical store | `kudurru-runtime` ConfigMap annotation, reconciled every second |
 | Cluster settings writes | canonical `Kudurru/default` commands | settings ConfigMap; only `upstreams` can move to UI ownership |
 | TOTP management ([access](access.md)) | mounted | 503 `factor_management_unavailable` |
-| Session inventory and revocation | durable sessions; own-session list and revoke | sealed cookies; 503 `sessions_unavailable` |
+| Session inventory and revocation | durable sessions; own-session list and revoke | sealed cookie plus a `Session` record in a Secret; own-session list and revoke (D463) |
 | RoleBinding write API | reviewed create, replace and delete | 503 `unavailable`; bindings are CRDs, and their revocation floors persist in the `kudurru-grant-floors` Secret |
 | Local user create and password reset API | mounted | 503 `user_management_unavailable` |
-| External account administration | mounted | 503 `external_users_unavailable` |
+| External account administration | mounted | mounted, over `ExternalAccount` records in Secrets (D463) |
 | [Managed devices](devices.md#who-writes) | enrollment through every node (a follower forwards it), administration on the primary; commands of many machines share a transaction; static twins read `Device` documents from files | every replica writes the Secrets itself and serves them from a copy in memory that is also saved in `local.db` |
 | License key from the dashboard (`PUT /license`) | stored in the data directory of the node; not on static nodes | 501; set `license.key` or `license.existingSecret` in the chart |
 | Enrollment, join tokens and promotion | nonstatic nodes only | 503 `unavailable`; replicas share the apiserver instead |

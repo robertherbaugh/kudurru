@@ -59,7 +59,7 @@ The writing rules are in [dev-docs/docs-style.md](../dev-docs/docs-style.md).
 `dev-docs/` is for contributors and stays in the repository: the design
 record and decision log (`dev-docs/design-record.md`,
 `dev-docs/open-questions.md`) and the engineering notes
-(`dev-docs/milestones/m1` ... `dev-docs/milestones/m5`, `dev-docs/spikes`,
+(`dev-docs/milestones`, `dev-docs/spikes`,
 `dev-docs/research`, `dev-docs/followups.md`, `dev-docs/release-checklist.md`).
 A page of the site that links to one of them gets a GitHub URL (below).
 

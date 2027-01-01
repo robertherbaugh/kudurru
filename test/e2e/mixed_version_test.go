@@ -493,7 +493,7 @@ func centralMeta(t *testing.T, dsn string) map[string]string {
 // TestMixedVersionCentralDatabaseV01 is the rolling upgrade of nodes that
 // share a central PostgreSQL database (docs/deploy/postgres.md). A 0.1.0
 // node ships its query log to the database (schema 3). The binary under
-// test migrates the database to schema 6 with compat 6. Started again, the
+// test migrates the database to schema 7 with compat 6. Started again, the
 // 0.1.0 node reports CentralIncompatible, keeps answering DNS and keeps its
 // queries in its own query log; once its binary is replaced, the backlog is
 // shipped once, what it shipped before is not shipped again, and a restart
@@ -557,7 +557,7 @@ func TestMixedVersionCentralDatabaseV01(t *testing.T) {
 	upgraded := kudurrutest.StartReady(t, kudurruBin, newSpec, kudurrutest.Options{Env: env})
 	if !kudurrutest.Eventually(60*time.Second, 250*time.Millisecond, func() bool {
 		got := centralMeta(t, dsn)
-		return got["schema_version"] == "6" && got["compat_version"] == "6"
+		return got["schema_version"] == "7" && got["compat_version"] == "6"
 	}) {
 		t.Fatalf("this release did not migrate the database: %v", centralMeta(t, dsn))
 	}
@@ -591,7 +591,7 @@ func TestMixedVersionCentralDatabaseV01(t *testing.T) {
 			t.Errorf("%s shipped %s to the incompatible database: %d rows", kudurrutest.PreviousRelease, name, n)
 		}
 	}
-	if got := centralMeta(t, dsn); got["schema_version"] != "6" || got["compat_version"] != "6" {
+	if got := centralMeta(t, dsn); got["schema_version"] != "7" || got["compat_version"] != "6" {
 		t.Errorf("%s changed the migrated database: %v", kudurrutest.PreviousRelease, got)
 	}
 	stop(old)

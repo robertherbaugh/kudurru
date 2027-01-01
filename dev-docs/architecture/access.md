@@ -846,7 +846,7 @@ flowchart TD
     ISS -- "a configured OIDC issuer" --> OIDC["verify ID token (JWKS),<br/>aud, azp, claim mapping"]
     ISS -- "the cluster's issuer" --> K8S["ServiceAccount token:<br/>JWKS offline, else TokenReview<br/>JWT lifetime ≤ 10 min; cache ≤ 2 min"]
     J -- "no" --> CK{"session cookie?"}
-    CK -- "yes" --> SES["open the sealed cookie: expiry,<br/>idle timeout, sessionsValidAfter;<br/>unsafe method needs X-Kudurru-CSRF"]
+    CK -- "yes" --> SES["open the sealed cookie: expiry,<br/>idle timeout, session record,<br/>sessionsValidAfter;<br/>unsafe method needs X-Kudurru-CSRF"]
     CK -- "no" --> UX{"unix socket peer?"}
     UX -- "yes" --> ROOT["LocalRoot"]
     UX -- "no" --> NT{"internal node token?"}
@@ -855,7 +855,7 @@ flowchart TD
     TOK --> P(["principal"])
     OIDC --> P
     K8S --> P
-    SES --> UID["local account UID must match;<br/>load current groups and account state"]
+    SES --> UID["account UID must match;<br/>load current account state<br/>and, for a local user, groups"]
     UID --> P
     ROOT --> P
     NODE --> P
@@ -1083,14 +1083,15 @@ the provider (a removed group, a disabled user) takes effect at the next
 sign-in, when the session expires, or when an administrator disables or signs
 out the account
 ([external account administration](#external-account-administration-d289)).
-The legacy Kubernetes stack does not store OIDC users. Session defaults remain twelve
+On Kubernetes, `ExternalAccount` and `Session` records do the same job
+([session records](#session-and-account-records-on-kubernetes-d463)). Session defaults remain twelve
 hours absolute and thirty minutes idle; current settings and durable revocation
 floors govern SQLite enrollments. Startup provider resets can revoke old sessions
 and pending browser attempts even when the configuration bytes are unchanged.
 On Kubernetes the five sign-in controls are restart-bound;
 `GET /api/v1/settings/_schema` marks each `restartRequired: true`. See the
 [deployment capability matrix](../../docs/deploy/capabilities.md#refusal-keys) for
-the unsupported account, session and CLI OIDC operations and their hints.
+the unsupported local-account and CLI OIDC operations and their hints.
 
 Stored providers can read only exact file paths granted by the operator in
 `credentials.allowedFiles`. This node setting is host-only and requires a
@@ -1128,7 +1129,7 @@ flowchart LR
 
 Because every node derives the same keys from the shared encryption key, any
 replica can open any session, and nodes trust each other on `:8082`, without
-a shared session store or an extra Secret. The cookie is
+a further key. The cookie is
 `__Host-kudurru_session` when it is Secure (the default, since the API
 serves a self-signed certificate unless told otherwise), HttpOnly and
 SameSite=Lax. On Kubernetes it is re-sealed at most once a minute to slide the
@@ -1210,8 +1211,10 @@ rechecks the journal UID and resourceVersion after verification. Native installs
 return no migration bindings; incomplete state and errors close remote admission.
 
 The gate runs before identity bootstrap and outside the HTTP authentication
-stack, including login and OIDC callbacks. It admits at most eight concurrent
-checks, each bounded to five seconds. Closed admission returns a sanitized 503
+stack, including login and OIDC callbacks. It runs at most eight
+checks at a time, each bounded to five seconds. More callers wait, at most five
+seconds, for one shared check that starts after they arrived, so no caller gets
+an older result and a burst is not refused (D462). Closed admission returns a sanitized 503
 with retry advice; IAM mutations independently recheck current admission before
 writing. Every unfinished initialization attempt captures fresh admission before
 priming and bootstrap. A startup API outage defers initialization and retries;
@@ -1219,8 +1222,8 @@ it does not permanently disable user or token bootstrap. Explicitly disabled
 bootstrap stays disabled. DNS snapshots exclude management IAM kinds and DNS queries never call
 this gate. These reads do not provide a multi-object Kubernetes transaction:
 migration still requires all readers and writers to remain stopped. Complete
-immutable authentication publication and durable session state exist only on
-the complete SQLite runtime; Kubernetes keeps sealed-cookie sessions.
+immutable authentication publication exists only on the complete SQLite
+runtime; Kubernetes keeps one Secret for each session and account (D463).
 Ordinary object backups do not yet carry raw migration journals and
 archives; protect them with the Kubernetes backup described in the runbook.
 
@@ -1238,6 +1241,57 @@ flowchart LR
     Gate --> HTTP["Login, callbacks and authenticated HTTP"]
     Gate --> Writes["Current IAM write admission"]
 ```
+
+### Session and account records on Kubernetes (D463)
+
+`internal/auth/enroll` wraps the sealed store for the Stack runtime. It keeps two
+internal kinds, one Secret each, in watch-fed caches like local users and tokens.
+
+| Kind | Name | Content |
+|---|---|---|
+| `Session` | first 32 hex digits of sha256(sid) | owner, account UID, `issuedAt`, `expiresAt`; status `idleExpiresAt`. No credential |
+| `ExternalAccount` | digest of provider, issuer and subject | account UID, profile and groups for display, `disabled`, `validAfter` |
+
+```mermaid
+flowchart TD
+    C(["sealed cookie"]) --> O["open: expiry, idle timeout"]
+    O --> R{"Session record<br/>in the cache?"}
+    R -- "no" --> L{"read the store"}
+    L -- "not found" --> X["refused: revoked"]
+    L -- "no answer" --> U["503, the cookie stays"]
+    L -- "found" --> A
+    R -- "yes" --> A{"ExternalAccount<br/>(OIDC user only)"}
+    T(["API token or ID token<br/>of an OIDC user"]) --> A
+    A -- "disabled, other UID, or issued<br/>at or before validAfter" --> X
+    A -- "OK" --> P(["principal"])
+```
+
+- The sign-in writes the record before it hands out the cookie. Sign-out deletes
+  the record; when the store does not answer, it is a 503 and the session stays.
+- Disable and logout write the account first (`disabled`, `validAfter`). This one
+  write stops every cookie, API token and ID token of the account. The deletion of
+  its sessions and tokens afterwards is cleanup. Enable keeps the floor, so it
+  restores nothing. Each command needs the reviewed UID and revision (409 if stale).
+- Another replica learns of a change from its watch. A replica whose watch is
+  interrupted answers from its last state until the watch is back.
+- An account is created at the first sign-in, or at the first request with an ID
+  token or an older API token if the person has a grant. Without one there is no
+  account, so a large provider cannot fill the store. The groups in it are for display; authorization uses
+  the grants of the session.
+- Activity slides the cookie as before. The record follows at most every five
+  minutes (a quarter of the idle timeout if that is less), as a status update, which
+  cannot recreate a deleted record. An account has at most 100 sessions; one more
+  ends the session that was idle the longest. Each replica deletes dead records
+  every five minutes.
+- `kudurru backup` leaves sessions out, so a restore cannot revive one that was
+  ended. It contains the accounts with their floors.
+- A cookie without a record is refused, so everybody signs in again after the
+  upgrade. During the rolling update, a new replica refuses a session that an old
+  replica issued. An older version ignores the records: after a downgrade, a
+  revoked cookie works there until it expires.
+
+The records are not in the central database: that database is optional, and a
+sign-in must not depend on it.
 
 ### The CLI
 
@@ -1477,10 +1531,11 @@ request, and for OIDC bearer JWTs, which carry their groups claim.
 Only those writes are impersonated. The managedBy and resourceVersion reads
 before them, reads and lists, informers, status and finalizer updates, Leases,
 the internal kinds kudurru keeps in Secrets (local users, API tokens,
+sessions, external accounts,
 principal state, migration runs, and the zone, integration and TSIG runtime
 kinds), the audit log, and writes without a requesting principal (controllers,
 RFC 2136 UPDATE, the external-dns webhook, integrations) run as kudurru.
-Sessions are sealed cookies and write nothing. `RoleBinding`,
+`RoleBinding`,
 `ServiceAccount` and `IdentityProvider` are `kudurru.io` custom resources, so
 their API writes are impersonated like any other `kudurru.io` object and need
 Kubernetes RBAC on `rolebindings`, `serviceaccounts` and `identityproviders`
@@ -1714,8 +1769,8 @@ installation/promotion. The dashboard does not optimistically acknowledge a
 published revision; it retires the selection after a command and observes the
 result with a new read. An uncertain mutation is never automatically retried.
 
-Legacy and Kubernetes Stack hosts return `external_users_unavailable` after
-normal permission checks. Local administrators can revoke external accounts even
+On Kubernetes the same routes work on `ExternalAccount` records
+([session records](#session-and-account-records-on-kubernetes-d463)). Local administrators can revoke external accounts even
 when the provider license is unavailable; enabling does not bypass provider
 licensing or ordinary login admission. This is Kudurru account administration,
 not remote identity-provider logout or external identity provisioning.

@@ -510,6 +510,11 @@ func WatchSettings(ctx context.Context, r *Reloadable, opts WatchOptions) error 
 			log.Info("settings reloaded", "changed", changed)
 		}
 	}
+	// A poll can read the file while an editor writes it, for example when it
+	// is still empty. Content that a poll finds must stay the same for the
+	// debounce time before it is applied.
+	var settle <-chan time.Time
+	var seen [32]byte
 	for {
 		select {
 		case <-ctx.Done():
@@ -535,7 +540,22 @@ func WatchSettings(ctx context.Context, r *Reloadable, opts WatchOptions) error 
 			fire = nil
 			check()
 		case <-tick:
-			check()
+			if settle != nil {
+				continue
+			}
+			// One read decides: a second one could see a write that starts now.
+			if d := digest(); d != last {
+				seen, settle = d, time.After(debounce)
+			} else if opts.Refresh != nil {
+				check()
+			}
+		case <-settle:
+			settle = nil
+			if d := digest(); d != last && d != seen {
+				seen, settle = d, time.After(debounce)
+			} else {
+				check()
+			}
 		}
 	}
 }

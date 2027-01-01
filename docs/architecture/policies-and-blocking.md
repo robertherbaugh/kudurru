@@ -29,6 +29,10 @@ at the same level, the client is in both.
 A [managed device](devices.md) does not use this order. Its credential selects
 one client group, on every network.
 
+A device that uses IPv6 keeps the group of its IPv4 address when the node is in
+the same network segment. Refer to
+[IPv6 clients](../deploy/client-identity.md#ipv6-clients).
+
 DNS does not contain a MAC address or a host name. These levels need a source,
 for example DHCP leases or a client inventory. Refer to
 [Client identity](../deploy/client-identity.md).
@@ -100,6 +104,10 @@ then the setting `blocking.defaultResponse`.
 
 A managed device gets `zeroIP` instead of `blockPage`, because it cannot always
 reach the address of the block page.
+
+Some names tell a browser or an Apple device to use the DNS server of the
+network. When kudurru blocks one of these names, the answer is always that the
+name does not exist. See [Blocked services](../deploy/blocked-services.md).
 
 The client keeps a block for 10 minutes, unless you change the TTL. For this
 reason, a device can continue to block a name for some minutes after you allow

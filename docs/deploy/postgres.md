@@ -118,6 +118,13 @@ kudurru database migrate
 
 It uses the connection string from the configuration of the node, for example `KUDURRU_DATABASE__DSN_FILE`. It shows each step and stops when the tables are ready.
 
+### Names that start with `unknown-`
+
+Version 0.1 could store statistics without the name of the node, domain or client. This occurred after a write to the database failed.
+The upgrade keeps the numbers and gives them a name with an ID, for example `unknown-4711.invalid` for a domain and `unknown-12` for a node.
+kudurru cannot find the original name. A node with such a name is usually one of your nodes, not an additional one.
+The log of the node that changes the tables, and `kudurru database migrate`, show the number of these names.
+
 ### Statistics with an incomplete source
 
 The status of the query log can show these keys for data from before an upgrade:

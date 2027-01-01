@@ -37,6 +37,10 @@ func (a *Authenticator) Authenticate(w http.ResponseWriter, r *http.Request) (au
 	}
 	ctx := r.Context()
 	s, err := a.store.Load(ctx, ck.Value)
+	if errors.Is(err, ErrUnavailable) {
+		// Keep the cookie: an outage must not sign anybody out.
+		return auth.Principal{}, nil, &auth.Error{Status: http.StatusServiceUnavailable, Key: "unavailable", Message: "the session could not be checked; try again", Err: err}
+	}
 	if err != nil {
 		a.log.DebugContext(ctx, "session cookie rejected", "reason", err.Error())
 		a.cookie.Clear(w, r)

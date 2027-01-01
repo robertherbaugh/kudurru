@@ -132,7 +132,7 @@ func iconPath(slug string) string { return BasePath + "/catalogue/icons/" + slug
 
 // CatalogueIcon is one item of GET /catalogue/icons.
 type CatalogueIcon struct {
-	ID         string `json:"id" doc:"The icon slug (the homarr-labs/dashboard-icons file name)."`
+	ID         string `json:"id" doc:"The icon slug (the file name without .svg)."`
 	Path       string `json:"path" doc:"/api/v1/catalogue/icons/{id}.svg"`
 	OnDarkPath string `json:"onDark,omitempty" doc:"Path of the variant for dark backgrounds, when one exists."`
 }
@@ -288,7 +288,7 @@ func (s *Server) registerCatalogue() {
 			return &catalogueIconsOutput{Body: newList(items, "")}, nil
 		})
 	iconOp := operation(http.MethodGet, "/catalogue/icons/{file}", "getCatalogueIcon", "One embedded logo (image/svg+xml)", "catalogue")
-	iconOp.Description = "{file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. " +
+	iconOp.Description = "{file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. " +
 		"Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only."
 	iconOp.Responses = map[string]*huma.Response{
 		"200": {Description: "The SVG document", Content: map[string]*huma.MediaType{"image/svg+xml": {Schema: &huma.Schema{Type: "string"}}}},

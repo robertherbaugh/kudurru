@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -164,10 +165,28 @@ func (a *Agent) connectivity(ctx context.Context, link platform.Link) (found boo
 		return false, time.Time{}, err
 	}
 	if resp.StatusCode == http.StatusOK && check.genuine(string(body)) {
-		date, _ = http.ParseTime(resp.Header.Get("Date")) // a page's own clock says nothing
-		return false, date, nil
+		return false, served(resp.Header), nil // a page's own clock says nothing
 	}
 	return true, time.Time{}, nil
+}
+
+// served is the time of the answer, or zero when it is not known. The checks of the
+// systems come from caches (Apple's has days of Age): their Date is when the copy was
+// made, and Age says how old the copy is (RFC 9111, 5.1).
+func served(h http.Header) time.Time {
+	date, err := http.ParseTime(h.Get("Date"))
+	if err != nil {
+		return time.Time{}
+	}
+	ages := h.Values("Age")
+	if len(ages) == 0 {
+		return date
+	}
+	age, err := strconv.ParseUint(strings.TrimSpace(ages[0]), 10, 31)
+	if len(ages) > 1 || err != nil {
+		return time.Time{}
+	}
+	return date.Add(time.Duration(age) * time.Second)
 }
 
 // dialAny opens the first address that answers.

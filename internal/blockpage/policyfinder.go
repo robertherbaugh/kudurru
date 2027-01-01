@@ -23,6 +23,17 @@ type IndexSource interface {
 // identifies the client by its address only (no client ID, no MAC).
 type PolicyFinder struct {
 	Source IndexSource
+	// Linked returns the IPv4 addresses of the device behind an IPv6 client
+	// (D467), as the identify stage uses them; nil links nothing.
+	Linked func(client netip.Addr, at time.Time) []netip.Addr
+}
+
+func (f PolicyFinder) identify(ix *policy.Index, client netip.Addr, now time.Time) *policy.Membership {
+	var linked []netip.Addr
+	if f.Linked != nil {
+		linked = f.Linked(client, now)
+	}
+	return ix.IdentifyLinked(pipeline.Client{Addr: netip.AddrPortFrom(client.Unmap(), 0)}, linked, now)
 }
 
 // Find implements Finder.
@@ -62,7 +73,7 @@ func (f PolicyFinder) Membership(client netip.Addr, now time.Time) (groups, poli
 	if ix == nil {
 		return nil, nil
 	}
-	m := ix.Identify(pipeline.Client{Addr: netip.AddrPortFrom(client.Unmap(), 0)})
+	m := f.identify(ix, client, now)
 	return m.GroupIDs, ix.Select(m, now).Policies
 }
 
@@ -74,7 +85,7 @@ func (f PolicyFinder) decision(client netip.Addr, now time.Time) *policy.Decisio
 	if ix == nil {
 		return nil
 	}
-	return ix.SelectPolicy(pipeline.Client{Addr: netip.AddrPortFrom(client.Unmap(), 0)}, now)
+	return ix.Select(f.identify(ix, client, now), now)
 }
 
 // Chain tries each Finder in turn; the first reason wins. Without one, the

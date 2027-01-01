@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -15,7 +16,7 @@ import (
 // Exercise the actual populated v3 schema, not an approximation of v4.
 func TestDictionaryMigration(t *testing.T) {
 	for _, invalid := range []bool{false, true} {
-		t.Run(fmt.Sprint("dangling=", invalid), func(t *testing.T) {
+		t.Run(fmt.Sprint("invalid=", invalid), func(t *testing.T) {
 			ctx := context.Background()
 			p := pool(t, centraltest.DSN(t))
 			err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
@@ -41,7 +42,10 @@ func TestDictionaryMigration(t *testing.T) {
 					return err
 				}
 				if invalid {
-					_, err = tx.Exec(ctx, `INSERT INTO rollup_domain_1d(ts,node,domain,total) VALUES (86400,1,999,3)`)
+					// The repair succeeds, and a later statement of 0004 then
+					// fails: its last index already exists.
+					_, err = tx.Exec(ctx, `INSERT INTO rollup_domain_1d(ts,node,domain,total) VALUES (86400,1,999,3);
+      CREATE INDEX rollup_domain_1d_domain_ref ON rollup_domain_1d (total)`)
 				}
 				return err
 			})
@@ -51,26 +55,30 @@ func TestDictionaryMigration(t *testing.T) {
 			result, err := central.Migrate(ctx, p)
 			if invalid {
 				if err == nil {
-					t.Fatal("migration accepted dangling existing rollup")
+					t.Fatal("migration accepted an invalid schema")
 				}
 				var version string
 				if err := p.QueryRow(ctx, `SELECT value FROM kudurru_meta WHERE key='schema_version'`).Scan(&version); err != nil || version != "3" {
 					t.Fatalf("version after rollback: %s: %v", version, err)
 				}
-				var refs, indexes, cursors int
+				var refs, indexes, cursors, placeholders int
 				err := p.QueryRow(ctx, `SELECT
      (SELECT count(*) FROM pg_constraint WHERE connamespace=current_schema()::regnamespace AND contype='f' AND confrelid='dict_node'::regclass),
      (SELECT count(*) FROM pg_indexes WHERE schemaname=current_schema() AND indexname='query_node_ref'),
-     (SELECT count(*) FROM kudurru_meta WHERE key LIKE 'prune_dict_%')`).Scan(&refs, &indexes, &cursors)
-				if err != nil || refs != 0 || indexes != 0 || cursors != 0 {
-					t.Fatalf("partial migration: refs=%d indexes=%d cursors=%d err=%v", refs, indexes, cursors, err)
+     (SELECT count(*) FROM kudurru_meta WHERE key LIKE 'prune_dict_%'),
+     (SELECT count(*) FROM dict_domain WHERE name LIKE 'unknown-%')`).Scan(&refs, &indexes, &cursors, &placeholders)
+				if err != nil || refs != 0 || indexes != 0 || cursors != 0 || placeholders != 0 {
+					t.Fatalf("partial migration: refs=%d indexes=%d cursors=%d placeholders=%d err=%v", refs, indexes, cursors, placeholders, err)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if result.SchemaVersion != central.SchemaVersion || result.CompatVersion != central.CompatVersion || len(result.Applied) != 3 || result.Applied[0] != 4 || result.Applied[1] != 5 || result.Applied[2] != 6 {
+			if result.PlaceholderCount() != 0 {
+				t.Fatalf("placeholders for a valid database: %v", result.Placeholders)
+			}
+			if result.SchemaVersion != central.SchemaVersion || result.CompatVersion != central.CompatVersion || !slices.Equal(result.Applied, []int{4, 5, 6, 7}) {
 				t.Fatalf("migration result: %+v", result)
 			}
 			var node, domain, clients, total int64

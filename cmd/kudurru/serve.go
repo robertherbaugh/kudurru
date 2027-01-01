@@ -104,6 +104,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/stub"
 	"github.com/robertherbaugh/kudurru/internal/tsigkeys"
 	"github.com/robertherbaugh/kudurru/internal/unblock"
+	"github.com/robertherbaugh/kudurru/internal/updatecheck"
 	"github.com/robertherbaugh/kudurru/internal/upstream"
 	"github.com/robertherbaugh/kudurru/internal/version"
 	"github.com/robertherbaugh/kudurru/internal/zonecache"
@@ -120,7 +121,7 @@ func newServeCmd(configPath *string) *cobra.Command {
 		Long: `Run the kudurru node: the store (sqlite or kube), first-boot bootstrap,
 file-managed objects, zonecache, the query pipeline (ingress, authoritative,
 cache, upstream) on every configured transport, the Lease-elected controller,
-the ops and metrics listeners. The API and UI land in milestone M3.`,
+and the API, dashboard, ops and metrics listeners.`,
 		RunE: func(c *cobra.Command, _ []string) error {
 			cfg, err := loadConfigWithSections(c, *configPath, func(base *config.Config) (map[string]any, error) {
 				backend, err := settingsBackend(base)
@@ -677,7 +678,11 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		return err
 	}
 	if sql == nil {
-		reg.MustRegister(zoneview.NewCollector(zc, secondaries))
+		reg.MustRegister(zoneview.NewCollector(zc, secondaries), listfetcher.NewFailedCollector(func(use func(zonecache.ObjectSet)) {
+			if snap := zc.Snapshot(); snap != nil {
+				use(snap.Objects)
+			}
+		}))
 	}
 	reg.MustRegister(secondary.NewCollector(secondaries))
 	stubClient := &stub.Client{}
@@ -929,7 +934,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		return err
 	}
 	if sql == nil {
-		checker.Register("blocking", bs.Ready)
+		checker.RegisterNoted("blocking", bs.Ready)
 	}
 	bs.Toggle().SetOnChange(edgeFlush.BlockingChanged)
 	if kubeFeeds != nil {
@@ -955,7 +960,17 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	if sql != nil && !cfg.Cluster.Static() {
 		requestsUnavailable = unblockRequestsUnavailable(sql)
 	}
-	blockPage, err := newBlockPage(cfg, reload, polSrc, qlTail, qlLogs.reader(), qlAsync, qlLogs.reader, unblockBook, lic, reg, logger, requestsUnavailable, brandSource...)
+	clientLinker, neighborsRun := newClientLinker(cfg.ClientNames, leaseDNS, logger)
+	linked := linkedAddresses(clientLinker, func() *inventory.Snapshot {
+		switch {
+		case kubeSources != nil:
+			return kubeSources.Snapshot()
+		case sql != nil:
+			return complete.currentInventory()
+		}
+		return clientInventory.Snapshot()
+	})
+	blockPage, err := newBlockPage(cfg, reload, polSrc, linked, qlTail, qlLogs.reader(), qlAsync, qlLogs.reader, unblockBook, lic, reg, logger, requestsUnavailable, brandSource...)
 	if err != nil {
 		return err
 	}
@@ -995,6 +1010,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	// DHCP lease MACs fill the MAC of a query without an inventory MAC on
 	// both drivers (D397). leaseDNS reads committed in-memory lease snapshots.
 	idStage.LeaseMACs = leaseDNS
+	idStage.Link = clientLinker
 	ptrRun, err := mountReversePTR(cfg.ClientNames.ReversePTR, idStage)
 	if err != nil {
 		return err
@@ -1235,7 +1251,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		}
 		capturedZoneReads = zoneReads
 		integrationAdmin = complete.integrations
-		reg.MustRegister(newServingZoneCollector(zoneReads))
+		reg.MustRegister(newServingZoneCollector(zoneReads), listfetcher.NewFailedCollector(servedObjects(zoneReads)))
 		httpAuth, err := newServingHTTP(servingHTTPOptions{
 			Runtime: complete, Cookie: ids.Cookie(), CrossOrigin: crossOrigin,
 			ClientIP: apiClientIP, Hasher: users.NewHasher(0),
@@ -1521,6 +1537,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	if kubeFeeds != nil {
 		kubeRPZPolicyListState = kubeFeeds.policyListState
 	}
+	updates := updatecheck.New(updatecheck.Options{Current: info.Version, Enabled: cfg.UpdateCheck.Enabled, Logger: logger})
 	apiSrv, err := api.New(api.Options{
 		DHCP:            dhcpServer,
 		DHCPKube:        dhcpCluster,
@@ -1554,7 +1571,8 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		BlockPage:        blockPagePreview,
 		Unblock:          unblockBook,
 		Devices:          deviceNode.api(), DevicesInUse: deviceNode.inUse, DeviceMessages: deviceNode.messages, DeviceIdentity: deviceIdentity,
-		AgentHandler: deviceNode.agent, LicenseInstaller: licenseKeys,
+		UpdateAvailable: updates.Available,
+		AgentHandler:    deviceNode.agent, LicenseInstaller: licenseKeys,
 	})
 	if err != nil {
 		return err
@@ -1805,6 +1823,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		{"identity", false, ids.Run},
 		{"api", false, apiSrv.Run},
 		{"unblock", false, unblockBook.Run},
+		{"updatecheck", false, updates.Run},
 		{"unblock-janitor", true, func(ctx context.Context) error {
 			if complete != nil {
 				return unblockBook.RunCurrentJanitor(ctx, func(ctx context.Context) (unblock.SweepResult, error) {
@@ -1833,7 +1852,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		listFetcher: fetcher, listResolver: listResolver,
 		logger: logger, level: logLevel, upstreams: fwd, upOpts: upOpts, cache: rc, cacheStg: cs,
 		control: controlStage, blocking: bs, blockPage: blockPage, edgeFlush: edgeFlush, limiter: limiter, qlOwner: qlLogs, postprocess: post,
-		devices: deviceNode,
+		devices: deviceNode, updates: updates,
 	}
 	if complete != nil {
 		// Complete requests use immutable settings and resource owners. Legacy
@@ -1857,6 +1876,11 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	}
 	if kubeDeviceStore != nil {
 		if err := add("devices-registry", false, kubeDeviceStore.Serve); err != nil {
+			return err
+		}
+	}
+	if neighborsRun != nil {
+		if err := add("client-neighbors", false, neighborsRun); err != nil {
 			return err
 		}
 	}

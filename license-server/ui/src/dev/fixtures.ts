@@ -299,6 +299,8 @@ export const systemInfo: SystemInfo = {
     adminClaimRules: [{ claim: 'email_verified', value: 'true' }],
     defaultRole: 'customer',
     memberAutoLink: false,
+    signUpFlow: null,
+    signUpInvitationFlow: null,
   },
   sessions: { idleTimeoutSeconds: 1800, lifetimeSeconds: 43200 },
   mail: { configured: true, from: 'kudurru license portal <licenses@kudurru.io>', replyTo: 'hello@kudurru.io', adminNotify: null },

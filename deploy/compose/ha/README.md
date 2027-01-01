@@ -19,7 +19,7 @@ Nodes: node-a 10.0.0.11 (priority 200), node-b 10.0.0.12 (190), node-c
 10.0.0.13 (180). VIP: 10.0.0.53/24 on eth0, VRID 53. Replace the addresses
 and the interface in all three directories.
 
-v0.1.0 includes the `kudurru-dnsdist` and `kudurru-keepalived` images and the
+v0.2.0 includes the `kudurru-dnsdist` and `kudurru-keepalived` images and the
 `edge run` / `vip run` supervisors. They need a license key with the edge
 entitlement; eligible personal users can request a free key. Each node is
 an independent SQLite instance. `cluster.role: static` mounts the configured

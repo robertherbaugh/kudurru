@@ -88,8 +88,9 @@ func listenStreams(address string, n int) ([]net.Listener, error) {
 	return out, nil
 }
 
-// rebindAddress keeps the configured host (so "0.0.0.0:53" stays IPv4-only
-// and ":53" dual-stack) and takes the port the probe actually bound.
+// rebindAddress keeps the configured host and takes the port the probe
+// actually bound. Go binds "0.0.0.0", "::" and an empty host alike: dual-stack
+// where the host has IPv6.
 func rebindAddress(address string, bound net.Addr) string {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {

@@ -205,6 +205,9 @@ type Membership struct {
 // It is independent of policy priority/schedules and grants no authority.
 func (m *Membership) RateLimitExempt() bool { return m != nil && m.rateLimitExempt }
 
+// LoadFailedHint is the hint of ReasonLoadFailed on a BlockList.
+const LoadFailedHint = "The node uses the previous version of the list, or else the sources that did load. Correct the list, or make it smaller if it does not fit."
+
 // Diagnosis reasons.
 const (
 	// ReasonTie: an IP, MAC, hostname, clientID or equal-length CIDR is
@@ -220,6 +223,10 @@ const (
 	ReasonMissingReference = "MissingReference"
 	// ReasonNotLoaded: a referenced list exists but is not compiled yet.
 	ReasonNotLoaded = "NotLoaded"
+	// ReasonLoadFailed: a referenced list failed to compile or to download
+	// and no older copy exists; the policy applies without it until the
+	// list changes or a download succeeds.
+	ReasonLoadFailed = "LoadFailed"
 	// ReasonModeMismatch: a block list under allowListRefs or the reverse;
 	// the list is applied by its own mode.
 	ReasonModeMismatch = "ModeMismatch"
@@ -266,6 +273,7 @@ type Index struct {
 	groupExempt []bool
 
 	ip        map[netip.Addr]*Membership
+	exact4    []netip.Addr // the IPv4 keys of ip, sorted
 	mac       map[string]*Membership
 	macGrants map[string][]sourceMACGrant
 	v4, v6    cidrTable
@@ -292,6 +300,7 @@ type Index struct {
 	none           *Decision
 	lists          map[string]*ListInfo
 	notLoaded      []string
+	failed         []string
 	diags          []Diagnosis
 }
 
@@ -478,6 +487,8 @@ func Build(in Input, opts Options) *Index {
 	ix.diags = slices.Compact(ix.diags)
 	slices.Sort(ix.notLoaded)
 	ix.notLoaded = slices.Compact(ix.notLoaded)
+	slices.Sort(ix.failed)
+	ix.failed = slices.Compact(ix.failed)
 	return ix
 }
 
@@ -543,10 +554,19 @@ func (b *builder) resolveList(lists *blocking.Snapshot, polID, ns, ref, field st
 		return "", false
 	}
 	if name == "" {
-		if known {
+		msg, failed := lists.Failed(id)
+		if !failed {
+			msg, failed = lists.Failed(ref)
+		}
+		switch {
+		case known && failed:
+			// Not loading: it holds no readiness (#332).
+			b.ix.failed = append(b.ix.failed, id)
+			b.diag("Policy", polID, ReasonLoadFailed, "%s %q failed to load and is not applied: %s", field, ref, msg)
+		case known:
 			b.ix.notLoaded = append(b.ix.notLoaded, id)
 			b.diag("Policy", polID, ReasonNotLoaded, "%s %q is not compiled yet", field, ref)
-		} else {
+		default:
 			b.diag("Policy", polID, ReasonMissingReference, "%s %q: no such BlockList in namespace %q", field, ref, ns)
 		}
 		return "", false
@@ -566,6 +586,12 @@ func (b *builder) resolveService(lists *blocking.Snapshot, polID, svc string) (s
 		return name, true
 	}
 	if b.opts.Services != nil && b.opts.Services.HasService(svc) {
+		if msg, failed := lists.Failed(name); failed {
+			// Not loading: it holds no readiness (#332).
+			b.ix.failed = append(b.ix.failed, name)
+			b.diag("Policy", polID, ReasonLoadFailed, "blockedServices %q failed to load and is not applied: %s", svc, msg)
+			return "", false
+		}
 		b.ix.notLoaded = append(b.ix.notLoaded, name)
 		b.diag("Policy", polID, ReasonNotLoaded, "blockedServices %q is not compiled yet", svc)
 		return "", false
@@ -612,7 +638,8 @@ func (b *builder) compilePolicies(pols []*v1alpha1.Policy, lists *blocking.Snaps
 				cp.block = append(cp.block, n)
 			} else if list := b.byObject[objectID(p.Namespace, ref)]; list != nil && !b.disabled["BlockList/"+list.Object] && hasEnabledRPZSource(list.object) && !slices.Contains(cp.pending, list.Object) {
 				// resolveList still counts every known, enabled, uncompiled list
-				// in NotLoaded; only RPZ is required coverage at query time.
+				// in NotLoaded or Failed; only RPZ is required coverage at query
+				// time, so a failed mixed list stays closed (#332).
 				cp.pending = append(cp.pending, list.Object)
 			}
 		}
@@ -915,7 +942,11 @@ func (b *builder) intern() {
 	for a, gs := range b.ip {
 		b.tie("ip "+a.String(), gs)
 		ix.ip[a] = b.membership(gs, TierIP)
+		if a.Is4() {
+			ix.exact4 = append(ix.exact4, a)
+		}
 	}
+	slices.SortFunc(ix.exact4, netip.Addr.Compare)
 	for m, gs := range b.mac {
 		b.tie("mac "+m, gs)
 		ix.mac[m] = b.membership(gs, TierMAC)
@@ -1005,6 +1036,10 @@ func (ix *Index) Diagnoses() []Diagnosis { return slices.Clone(ix.diags) }
 // not compiled yet; empty once every referenced list is loaded.
 func (ix *Index) NotLoaded() []string { return slices.Clone(ix.notLoaded) }
 
+// Failed returns the referenced BlockLists ("namespace/name") that failed to
+// load and have no older copy (ReasonLoadFailed). They are not in NotLoaded.
+func (ix *Index) Failed() []string { return slices.Clone(ix.failed) }
+
 // Identify finds the client's groups. It never returns nil and does not
 // allocate except for a hostname-tier match that joins several groups for
 // the first time.
@@ -1013,6 +1048,16 @@ func (ix *Index) Identify(c pipeline.Client) *Membership { return ix.IdentifyAt(
 // IdentifyAt evaluates private inventory grants against the ORIGINAL request
 // time and captured inventory source. No live holder or clock is consulted.
 func (ix *Index) IdentifyAt(c pipeline.Client, at time.Time) *Membership {
+	return ix.IdentifyLinked(c, nil, at)
+}
+
+// IdentifyLinked is IdentifyAt for a client whose device also has the IPv4
+// addresses linked (D467). Such a client gets the group its IPv4 address would
+// get by an exact address or a range. Only an exact matcher of its own address
+// is stronger; a range with its own address is weaker than one with the IPv4
+// address, so that an IPv6 range for the whole network does not take a device
+// out of its group.
+func (ix *Index) IdentifyLinked(c pipeline.Client, linked []netip.Addr, at time.Time) *Membership {
 	if c.Device != nil {
 		return ix.deviceMembership(c.Device)
 	}
@@ -1024,10 +1069,17 @@ func (ix *Index) IdentifyAt(c pipeline.Client, at time.Time) *Membership {
 			return m
 		}
 	}
+	link := ix.byLinked(linked)
+	if link != nil && link.Tier == TierIP {
+		return link
+	}
 	if len(ix.mac) > 0 || len(ix.macGrants) > 0 {
 		if m := ix.byMACs(c, at); m != nil {
 			return m
 		}
+	}
+	if link != nil {
+		return link
 	}
 	if valid {
 		t := &ix.v6
@@ -1061,6 +1113,37 @@ func (ix *Index) IdentifyAt(c pipeline.Client, at time.Time) *Membership {
 		}
 	}
 	return ix.def
+}
+
+// LinkCandidates returns the IPv4 addresses with an exact matcher, which can
+// give a group to a client of addr with a linked address. It is empty when
+// addr has an exact matcher itself. The slice is shared: read it only.
+func (ix *Index) LinkCandidates(addr netip.Addr) []netip.Addr {
+	if _, own := ix.ip[addr.Unmap().WithZone("")]; own {
+		return nil
+	}
+	return ix.exact4
+}
+
+// byLinked returns the membership of the linked addresses in the exact address
+// and range tiers. It returns nil when the addresses do not agree, also when
+// only some of them have a group: behind a repeater, devices of different
+// people can show one MAC address.
+func (ix *Index) byLinked(linked []netip.Addr) *Membership {
+	var found *Membership
+	for i, a := range linked {
+		m := ix.ip[a]
+		if m == nil {
+			m = ix.v4.lookup(a)
+		}
+		if m == nil || i > 0 && !slices.Equal(m.GroupIDs, found.GroupIDs) {
+			return nil
+		}
+		if found == nil || m.Tier == TierIP {
+			found = m
+		}
+	}
+	return found
 }
 
 func (ix *Index) byMACs(c pipeline.Client, at time.Time) *Membership {

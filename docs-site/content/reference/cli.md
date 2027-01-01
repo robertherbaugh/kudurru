@@ -1123,7 +1123,8 @@ Flags:
       --internal-port int                   kudurru internal listener port (zone serial
                                             polling and operator edge blocks); 0 disables
                                             (default 8082)
-      --listen strings                      addresses every frontend binds (default [0.0.0.0])
+      --listen strings                      addresses every frontend binds; run leaves out ::
+                                            on a host without IPv6 (default [0.0.0.0,::])
       --managed-cache-bypass[=true|false]   retain both packet-cache bypasses in config-dir
                                             across restarts; required before managed
                                             root-anchor backends activate
@@ -1246,7 +1247,8 @@ Flags:
                                              internal.kudurru.invalid)
       --internal-token-file string           bearer token of the kudurru internal listener
                                              (default derived from KUDURRU_ENCRYPTION_KEY)
-      --listen strings                       addresses every frontend binds (default [0.0.0.0])
+      --listen strings                       addresses every frontend binds; run leaves out ::
+                                             on a host without IPv6 (default [0.0.0.0,::])
       --log-format string                    json or text (default "json")
       --log-level string                     debug, info, warn or error (default "info")
       --managed-cache-bypass[=true|false]    retain both packet-cache bypasses in config-dir
@@ -1395,7 +1397,7 @@ Manage identity configuration and upgrades.
 
 ### kudurru iam external-users
 
-Inspect persisted external identities and revoke their Kudurru credentials. Requires the complete SQLite runtime and users.read or users.write permission. Read the exact name, UID and revision before choosing a mutation. A conflict requires a fresh review; commands never refresh or replay a mutation for you. Log out everywhere is local to Kudurru and does not end identity-provider sessions.
+Inspect persisted external identities and revoke their Kudurru credentials. Requires users.read or users.write permission. Read the exact name, UID and revision before choosing a mutation. A conflict requires a fresh review; commands never refresh or replay a mutation for you. Log out everywhere is local to Kudurru and does not end identity-provider sessions.
 
 #### kudurru iam external-users disable
 
@@ -2617,7 +2619,7 @@ Flags:
 
 ## kudurru serve
 
-Run the kudurru node: the store (sqlite or kube), first-boot bootstrap, file-managed objects, zonecache, the query pipeline (ingress, authoritative, cache, upstream) on every configured transport, the Lease-elected controller, the ops and metrics listeners. The API and UI land in milestone M3.
+Run the kudurru node: the store (sqlite or kube), first-boot bootstrap, file-managed objects, zonecache, the query pipeline (ingress, authoritative, cache, upstream) on every configured transport, the Lease-elected controller, and the API, dashboard, ops and metrics listeners.
 
 ```text
 kudurru serve [flags]

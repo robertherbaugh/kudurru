@@ -94,6 +94,10 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 		}
 		ctx := r.Context()
 		s, err := a.store.Load(ctx, ck.Value)
+		if errors.Is(err, ErrUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "the session could not be checked; try again")
+			return
+		}
 		if err != nil {
 			a.log.DebugContext(ctx, "session cookie rejected", "reason", err.Error())
 			a.cookie.Clear(w, r)

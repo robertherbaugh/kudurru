@@ -2,13 +2,14 @@ package listfetcher
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	public "github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/blocking/matcher"
 )
 
-func TestPrepareCompleteAggregateProgramRefusal(t *testing.T) {
+func TestPrepareCompleteAggregateProgramLimit(t *testing.T) {
 	_, first, opts := completeFixture(t)
 	first.Spec.Sources = []public.ListSource{{Name: "original", Format: "regex", Inline: []string{"a.*z"}}}
 	first.Status.Sources = nil
@@ -23,15 +24,19 @@ func TestPrepareCompleteAggregateProgramRefusal(t *testing.T) {
 	second := first.DeepCopy()
 	second.Name = "second"
 	// Each list fits independently. Together they exceed the one candidate
-	// ceiling; neither list nor an embedded catalog subset may be returned.
+	// ceiling: one applies, the other is empty and reported.
 	opts.MaxProgramBytes = bytes + bytes/2
 	parent := matcher.NewProgramBudget(128 << 20)
 	opts.Compile.ProgramBudget = parent
-	if partial, err := PrepareComplete(t.Context(), []*public.BlockList{first, second}, opts); partial != nil || !errors.Is(err, matcher.ErrProgramBudget) || !errors.Is(err, ErrIncomplete) {
-		t.Fatalf("partial=%v error=%v", partial != nil, err)
+	limited, err := PrepareComplete(t.Context(), []*public.BlockList{first, second}, opts)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if parent.Used() != 0 {
-		t.Fatal("refused candidate leaked shared reservation")
+	if !slices.Equal(limited.Failed, []string{ListName(second.Namespace, second.Name)}) || len(limited.Snapshot.Contains("abz")) != 1 {
+		t.Fatalf("failed = %v", limited.Failed)
+	}
+	if parent.Used() != bytes {
+		t.Fatalf("%d bytes reserved, want %d", parent.Used(), bytes)
 	}
 	if one.Snapshot.Contains("abz", ListName(first.Namespace, first.Name)) == nil {
 		t.Fatal("held original candidate changed")

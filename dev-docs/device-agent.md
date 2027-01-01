@@ -1898,6 +1898,11 @@ and synthesizes AAAA answers itself, because the owner's server cannot know it.
 - **Flapping.** After 3 openings within 5 minutes on one network the server
   counts as usable only after two good races 5 s apart. Another network starts the
   count anew: how bad the last one was says nothing about it.
+- **Which network.** A network is known by the gateway of its default route, the
+  gateway's hardware address and its DHCP server. On an IPv6-only network with
+  464XLAT, such as a phone's hotspot, the IPv4 gateway is an address of
+  `192.0.0.0/29` on every network; there the IPv6 router counts instead, and on
+  macOS the DHCPv6 server when there is no DHCPv4 server.
 - **Server far away.** After ten failures in a row the pause is 5 minutes where
   success is not expected: every endpoint has the scope `lan` and none of them has
   ever answered on this network, or the server refuses the device. It never
@@ -1911,9 +1916,11 @@ When a race failed and a default route exists, the agent fetches the address
 that the operating system itself uses for its connectivity check, once, over
 HTTP, through the network's resolvers. It reads at most 64 KiB, follows no
 redirect, runs nothing and keeps no text of the page. A different answer means a
-sign-in page. The page itself opens only in the user's browser. Open groups need
-no limit, the network's DNS is in use anyway. Closed groups allow the network's
-DNS for `portalBypass`, at most 3 times per network in 24 hours, and every
+sign-in page. The `Date` of a genuine answer, plus its `Age` when a cache
+answers (Apple's has days of it), tells whether the computer's clock is wrong.
+The page itself opens only in the user's browser. Open groups need no limit, the
+network's DNS is in use anyway. Closed groups allow the network's DNS for
+`portalBypass`, at most 3 times per network in 24 hours, and every
 window is reported as a gap. A hostile network can fake a sign-in page and gain
 that window; that is why it is bounded and reported.
 
@@ -2212,7 +2219,10 @@ the events of real adapters and of sleep. A restart and a real VPN with a full t
 
 The same Go binary as a launchd daemon with the stub on `127.0.0.1:53`. It sets
 the DNS server of each active network service and restores the previous values
-from the journal. Installed with `kudurru-agent install --preview`, which says:
+from the journal. While it does, macOS shows only the stub, so the network's own
+servers come from the DHCPv4 lease, DHCPv6 and the router advertisement
+(`ipconfig getpacket`, `getv6packet`, `getra`); a link-local server is asked with
+its link as the zone. Installed with `kudurru-agent install --preview`, which says:
 "Preview: for testing, not for managed computers." The program goes to
 `/Library/Kudurru Agent`, not to `/usr/local`, which belongs to the user on many
 Macs. Known gaps: a VPN's own DNS wins, no strict mode, no notifications, no

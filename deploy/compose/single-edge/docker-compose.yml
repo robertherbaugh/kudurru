@@ -10,7 +10,7 @@
 name: kudurru-edge
 services:
   dnsdist:
-    image: ghcr.io/robertherbaugh/kudurru-dnsdist:2.1.4-k0.2.0
+    image: ghcr.io/robertherbaugh/kudurru-dnsdist:2.1.4-k0.2.1
     restart: unless-stopped
     environment:
       KUDURRU_LICENSE_KEY: ${KUDURRU_LICENSE_KEY:-}   # optional: free personal key or business key (LICENSING.md)
@@ -55,7 +55,7 @@ services:
       start_period: 30s
 
   kudurru:
-    image: ghcr.io/robertherbaugh/kudurru:0.2.0
+    image: ghcr.io/robertherbaugh/kudurru:0.2.1
     # The image has no default command (ko sets only the entrypoint).
     command: [serve]
     restart: unless-stopped

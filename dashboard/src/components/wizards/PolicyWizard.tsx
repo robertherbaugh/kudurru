@@ -22,7 +22,7 @@ import { ServiceIcon } from '../ServiceIcon';
 import { ResponsePolicyFields, responsePolicyError, responsePolicySummary } from '../ResponsePolicyFields';
 import { useCatalogueCategories, useCatalogueServices } from '../ServiceGrid';
 import { ReviewRow, Wizard, WizardDialog, type WizardStep } from '../Wizard';
-import { contentCategoryOfList, ensureContentLists } from '../../lib/contentCategories';
+import { contentCategoryOfList, contentLabel, ensureContentLists } from '../../lib/contentCategories';
 import { COMMENT } from '../../lib/managedBy';
 import { nameError } from '../../lib/objectSchemas';
 import { blockResponseLabel, DEFAULT_NAMESPACE, scheduleSummary } from '../../lib/policies';
@@ -238,7 +238,7 @@ function Review({ name, namespace, comment, spec }: { name: string; namespace: s
         )}
       </ReviewRow>
       <ReviewRow label="Content categories" step="what" what="content categories">
-        {content.length ? content.map((c) => c.name).join(', ') : none}
+        {content.length ? content.map(contentLabel).join(', ') : none}
       </ReviewRow>
       <ReviewRow label="Safe search" step="safesearch" what="safe search">
         {spec.safeSearch ? `On (${spec.safeSearchMode === 'moderate' ? 'moderate' : 'strict'})` : 'Off'}

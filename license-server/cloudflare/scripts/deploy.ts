@@ -10,8 +10,10 @@ const project = resolve(import.meta.dir, '..');
 const root = resolve(project, '../..');
 const wrangler = resolve(project, 'node_modules/wrangler/bin/wrangler.js');
 const runtimeSecrets = ['DATABASE_URL', 'OIDC_CLIENT_SECRET', 'LICENSE_SIGNING_KEY', 'SMTP_URL'] as const;
+/** Uploaded when set. */
+const optionalSecrets = ['AUTHENTIK_API_TOKEN'] as const;
 const requiredVariables = ['PUBLIC_URL', 'OIDC_ISSUER', 'OIDC_CLIENT_ID', 'LICENSE_SIGNING_KID'] as const;
-export const runtimeVariables = SERVER_ENV.filter((name) => ![...runtimeSecrets, 'DATABASE_MIGRATE_URL'].some((secret) => secret === name));
+export const runtimeVariables = SERVER_ENV.filter((name) => ![...runtimeSecrets, ...optionalSecrets, 'DATABASE_MIGRATE_URL'].some((secret) => secret === name));
 
 type Environment = Readonly<Record<string, string | undefined>>;
 interface WorkerConfig {
@@ -59,7 +61,10 @@ export function prepareDeployment(template: WorkerConfig, env: Environment, comm
   if (Object.values(vars).some((value) => value.includes('example.org'))) {
     throw new Error('Replace the example.org placeholders in deployment variables before deploying');
   }
-  if (runtimeSecrets.some((name) => name in (template.vars ?? {})) || 'DATABASE_MIGRATE_URL' in (template.vars ?? {})) {
+  // The server refuses to start with only some of these; say so before anything is deployed.
+  if (Boolean(env.AUTHENTIK_API_TOKEN?.trim()) !== Boolean(vars.AUTHENTIK_INVITATION_FLOW)) throw new Error('The secret AUTHENTIK_API_TOKEN and the variable AUTHENTIK_INVITATION_FLOW go together: set both or neither');
+  if (vars.AUTHENTIK_INVITATION_FLOW && !vars.AUTHENTIK_ENROLLMENT_FLOW) throw new Error('AUTHENTIK_INVITATION_FLOW needs the variable AUTHENTIK_ENROLLMENT_FLOW');
+  if ([...runtimeSecrets, ...optionalSecrets].some((name) => name in (template.vars ?? {})) || 'DATABASE_MIGRATE_URL' in (template.vars ?? {})) {
     throw new Error('Store credentials as secrets, not vars in wrangler.jsonc');
   }
 
@@ -73,7 +78,12 @@ export function prepareDeployment(template: WorkerConfig, env: Environment, comm
       image: `registry.cloudflare.com/${cloudflare.CLOUDFLARE_ACCOUNT_ID}/${image}`,
     })),
   };
-  const secrets = Object.fromEntries(runtimeSecrets.map((name) => [name, env[name]!.trim()]));
+  const secrets = Object.fromEntries(
+    [...runtimeSecrets, ...optionalSecrets].flatMap((name) => {
+      const value = env[name]?.trim();
+      return value ? [[name, value]] : [];
+    }),
+  );
   const migrationUrl = env.DATABASE_MIGRATE_URL?.trim() || secrets.DATABASE_URL!;
   return { config, secrets, cloudflare, migrationUrl, image };
 }
@@ -81,7 +91,7 @@ export function prepareDeployment(template: WorkerConfig, env: Environment, comm
 /** Tooling inherits host/Docker settings, but no portal or deployment credentials. */
 function commandEnv(env: Environment): Record<string, string | undefined> {
   const clean = { ...env };
-  for (const name of [...runtimeSecrets, 'DATABASE_MIGRATE_URL', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'LICENSE_PORTAL_VARIABLES']) {
+  for (const name of [...runtimeSecrets, ...optionalSecrets, 'DATABASE_MIGRATE_URL', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'LICENSE_PORTAL_VARIABLES']) {
     delete clean[name];
   }
   return clean;

@@ -121,6 +121,9 @@ type Category struct {
 	Order int `json:"order"`
 }
 
+// ResponseNXDomain is the one value of Service.Response.
+const ResponseNXDomain = "nxdomain"
+
 // Origins of a service in the catalogue in service.
 const (
 	// OriginKudurru: the catalogue document (embedded or
@@ -155,6 +158,10 @@ type Service struct {
 	Related []string `json:"related,omitempty"`
 	// Note is an optional caveat shown with the service.
 	Note string `json:"note,omitempty"`
+	// Response is ResponseNXDomain for names that software asks for to learn
+	// whether it may bypass the network's DNS (ResponseFor); empty for every
+	// other service.
+	Response string `json:"response,omitempty"`
 
 	// origin is OriginKudurru ("") or OriginAdGuard (Origin).
 	origin string
@@ -212,6 +219,7 @@ type Catalogue struct {
 	byCategory map[string]int
 	members    map[string][]string // category -> service IDs, sorted
 	byHost     map[string]int
+	responses  map[string]string // host of a Response service -> Response
 	specs      []blocking.Spec
 	// imported is the AdGuard import merged in; nil without one.
 	imported *Import
@@ -404,6 +412,17 @@ func (c *Catalogue) validate() error {
 		if err := checkRules(s.Rules); err != nil {
 			add("%s: %v", where, err)
 		}
+		switch s.Response {
+		case "":
+		case ResponseNXDomain:
+			for _, r := range s.Rules {
+				if h, ok := ruleHost(r); !ok || !canonicalHost(h) {
+					add("%s: rule %q: a service with a response needs rules of the form ||domain^", where, r)
+				}
+			}
+		default:
+			add("%s: response %q is not %s", where, s.Response, ResponseNXDomain)
+		}
 	}
 	seen = map[string]bool{}
 	hosts := map[string]string{}
@@ -499,6 +518,15 @@ func checkRules(rules []string) error {
 	return nil
 }
 
+// ruleHost returns the domain of a rule of the form "||domain^".
+func ruleHost(rule string) (string, bool) {
+	h, ok := strings.CutPrefix(rule, "||")
+	if !ok {
+		return "", false
+	}
+	return strings.CutSuffix(h, "^")
+}
+
 // canonicalHost reports whether s is a host name in the form query names
 // are matched in: lower-case A-labels without a trailing dot.
 func canonicalHost(s string) bool {
@@ -516,10 +544,18 @@ func (c *Catalogue) index() {
 	}
 	c.byService = make(map[string]int, len(c.Services))
 	c.members = map[string][]string{}
+	c.responses = map[string]string{}
 	c.specs = make([]blocking.Spec, 0, len(c.Services))
 	for i, s := range c.Services {
 		c.byService[s.ID] = i
 		c.members[s.Category] = append(c.members[s.Category], s.ID)
+		if s.Response != "" {
+			for _, r := range s.Rules {
+				if h, ok := ruleHost(r); ok {
+					c.responses[h] = s.Response
+				}
+			}
+		}
 		c.specs = append(c.specs, blocking.Spec{
 			Name: ListName(s.ID), Mode: blocking.ModeBlock,
 			Sources: []blocking.Source{blocking.LinesSource("catalogue", parser.FormatAdblock, s.Rules)},
@@ -598,6 +634,25 @@ func (c *Catalogue) CategoryServices(id string) ([]string, bool) {
 		return nil, false
 	}
 	return c.members[id], true
+}
+
+// ResponseFor returns the answer a blocked qname needs whichever list
+// blocked it, or "" for the usual block response. Firefox and Apple devices
+// ask for a few names to learn whether they may use their own encrypted DNS
+// on this network. Their vendors document NXDOMAIN (or an empty answer) as
+// "no"; an address, which zeroIP, customIP and blockPage give, and REFUSED
+// are not documented as one. qname may have any case and a trailing dot.
+func (c *Catalogue) ResponseFor(qname string) string {
+	if c == nil || len(c.responses) == 0 {
+		return ""
+	}
+	for n := blocking.NormalizeName(qname); n != ""; {
+		if r, ok := c.responses[n]; ok {
+			return r
+		}
+		_, n, _ = strings.Cut(n, ".")
+	}
+	return ""
 }
 
 // Specs returns the compile specs of every service, one block-mode list

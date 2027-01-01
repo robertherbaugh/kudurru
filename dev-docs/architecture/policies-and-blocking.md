@@ -72,6 +72,11 @@ flowchart TD
     CATCH -- "no" --> DEF["group default<br/>(if it exists)"]
 ```
 
+An IPv6 client whose device is known (D467) is looked up with the IPv4
+addresses of that device too: own exact IP, then linked exact IPv4, MAC, linked
+IPv4 range, own IPv6 range, and the rest as above. See
+[IPv6 clients](#ipv6-clients).
+
 The MAC, hostname and client-ID tiers match only when something supplies that
 identity for the client: the captured inventory (MAC addresses and names),
 DHCP lease names and, when the inventory has no MAC for the address, the lease
@@ -173,6 +178,13 @@ policy's `blockMode`, else `blocking.defaultResponse`:
 A [managed device](devices.md) gets `zeroIP` in place of `blockPage`: the page has an
 address of the home network, and it knows its visitors by their address.
 
+A catalog service can set `response: nxdomain` (the category `browser-dns`:
+`use-application-dns.net`, `mask.icloud.com`, `mask-h2.icloud.com`). When the
+blocked question name belongs to such a service, `Catalogue.ResponseFor` makes
+the answer NXDOMAIN after the mode is chosen, whichever list blocked it. A
+block that comes from the answer (a CNAME target or an address) keeps the
+chosen mode.
+
 The TTL is the policy's `blockTTL`, else `blocking.blockTTL`, else 10
 minutes. When the client sent EDNS, the answer carries EDE 15 (or 17 for
 allow-only) with the list name as extra text. The query log records the
@@ -212,7 +224,7 @@ not claim SQLite's same-transaction identity and audit guarantees.
 
 ## Blocked services and safe search
 
-The blocked-services catalogue is a kudurru-authored JSON document embedded
+The blocked-services catalog is a kudurru-authored JSON document embedded
 in the binary (and optionally replaced from `blocking.catalogue.url`, which
 the leader downloads and the other nodes pull over `:8082`, like a list).
 
@@ -327,7 +339,8 @@ source-bound private grant cannot match it. The lease snapshot is local to the
 process: on Kubernetes every replica watches all leases, while on a SQLite
 cluster only the node serving the scope has them, so another node answers the
 same client without the lease MAC. The block page's `PolicyFinder` identifies
-the client by its address only and does not apply this fill. `GET /inventory` presents the same
+the client by its address, and an IPv6 client also by its linked IPv4 addresses
+(D467); it does not apply this fill. `GET /inventory` presents the same
 rule: it lists inventory devices and leases with each address's state
 (assigned, expired, ambiguous, superseded or withdrawn) and never reads the
 DNS path.
@@ -344,6 +357,53 @@ flowchart LR
     tiers --> policy["Client policy"]
     identify --> modifiers["Client names and tags"]
 ```
+
+### IPv6 clients
+
+`internal/clientlink` finds the IPv4 addresses of the device behind an IPv6
+client (D467, `clientNames.linkIPv6`, on by default, node setting with restart).
+
+```mermaid
+flowchart TD
+    Q(["query from an IPv6 address"]) --> INV{"inventory knows<br/>the address?"}
+    INV -- "yes" --> DEV["IPv4 addresses of that device"]
+    INV -- "no" --> NB{"MAC in the copy of the<br/>neighbor table?"}
+    NB -- "no" --> ASK["read the kernel; on a connected<br/>network, send a neighbor request<br/>and wait 100 ms at most"]
+    ASK -- "no answer" --> NONE["not linked: own address only"]
+    ASK -- "MAC" --> V4
+    NB -- "yes" --> V4["IPv4 addresses of the MAC: inventory,<br/>DHCP leases of this node, neighbor table"]
+    V4 -- "none" --> ARP["ask the connected networks for the<br/>exact IPv4 matchers of the index"]
+    V4 --> SAME{"all addresses give<br/>the same groups?"}
+    DEV --> SAME
+    ARP --> SAME
+    SAME -- "no" --> NONE
+    SAME -- "yes" --> ID["Index.IdentifyLinked"]
+```
+
+- `Neighbors` copies the IPv6 and ARP table of the kernel every 10 seconds with
+  an unprivileged netlink dump. A lookup of a known address reads memory only.
+  Entries that the kernel removed stay for 24 hours, unless another MAC takes
+  the address.
+- The kernel does not know a new privacy address when its first query arrives:
+  the device already has the MAC of this host, so it sends no neighbor
+  solicitation. `probe` sends an empty UDP datagram to the discard port with a
+  hop limit of 1, which makes the kernel ask. The answer to the query needs the
+  same resolution. A device answers in a few milliseconds.
+- Only addresses on a connected network with MAC addresses are asked for. A
+  query from behind a router never waits and uses no try.
+- A query waits 100 ms at most for the answer of its IPv6 address, and then 100 ms
+  at most for its IPv4 address. A later answer counts for the next try.
+- Bounds: 20 tries and 128 requests per second for the process, one try at a
+  time for a device (a longer list of IPv4 matchers is asked for in parts), and a delay from 1 second that doubles to 10 minutes for a
+  device that stays unknown. Requests without an answer occupy the kernel table,
+  which has 1,024 entries by default. During a flood from forged addresses, a
+  new address can be identified by its own address only.
+- More than 8 IPv4 addresses on one MAC, or addresses in different groups, are a
+  repeater or proxy ARP and link nothing.
+- The neighbor table gives a MAC to IPv6 clients only. An IPv4 client gets one
+  from the inventory or a lease.
+- Each node knows its own neighbors. A dnsdist edge on another host does not
+  pass a MAC on; the kudurru node itself must be on the segment.
 
 ### Optional reverse-PTR name fallback
 

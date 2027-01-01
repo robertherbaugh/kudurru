@@ -96,6 +96,21 @@ func (s Source) Index() *Index {
 	return ix
 }
 
+// SyncedIndex returns the Index of the current snapshot, and whether that
+// snapshot has the objects of the store or of local.db. The snapshot before
+// the first sync has an empty object set, so its Index references no list.
+func (s Source) SyncedIndex() (*Index, bool) {
+	if s.Cache == nil {
+		return nil, false
+	}
+	snap := s.Cache.Snapshot()
+	if snap == nil {
+		return nil, false
+	}
+	ix, _ := zonecache.View[*Index](snap, ViewName)
+	return ix, snap.State != zonecache.Unsynced
+}
+
 // Static is a Source that always returns the same Index (tests, tools).
 type Static struct{ Idx *Index }
 

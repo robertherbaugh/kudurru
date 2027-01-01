@@ -1,4 +1,4 @@
-// Everything the pages say. Claims here follow CHANGELOG.md (0.1.0), the
+// Everything the pages say. Claims here follow CHANGELOG.md (0.2.0), the
 // docs/architecture, docs/deploy and bench/baseline.txt; when a feature moves between releases,
 // keep docs-site/content and docs in step with the release scope here.
 
@@ -96,16 +96,15 @@ export const ENTERPRISE_FEATURES = [
   },
   {
     title: "DNS records from Kubernetes",
-    body: "Connect external-dns through the webhook provider to manage DNSRecordSet objects. Cloudflare and UniFi integrations come in v0.2.0 as a preview.",
+    body: "Connect external-dns through the webhook provider to manage DNSRecordSet objects. The Cloudflare and UniFi integrations are a preview, not yet tested with the real services.",
     href: "/architecture/configuration-and-store/",
   },
 ] as const;
 
 export const ENTERPRISE_AD_DNS = {
-  release: "v0.2.0",
   title: "Move DNS off your domain controllers.",
   body: "The goal is to migrate your Active Directory DNS zones to kudurru and make it the authoritative source, so Windows DNS can be retired on every domain controller. AD DS continues to provide authentication, directory services and Group Policy.",
-  scope: "Initial scope: a single-domain forest, including multiple domain controllers and AD sites.",
+  scope: "Unfinished preview: the current release does not replace Active Directory DNS. Initial scope: a single-domain forest, including multiple domain controllers and AD sites.",
   items: [
     "Import domain, forest locator (_msdcs) and reverse zones, with a preview before cutover.",
     "Keep domain controller discovery and LDAP, Kerberos, global catalog and site records current.",
@@ -179,7 +178,7 @@ export const LINEAGE: Lineage[] = [
   {
     idea: "Authoritative DNS and encrypted transports",
     from: [{ name: "Technitium", href: "https://technitium.com/dns/" }],
-    meaning: "Primary and forward zones, SOA serial management, AXFR and IXFR out, NOTIFY out, TSIG on UDP/TCP/DoT, DoT/DoH/DoQ/DoH3 and per-zone query ACLs.",
+    meaning: "Primary, secondary, stub and forward zones, SOA serial management, zone transfers and NOTIFY in and out, dynamic updates, TSIG on every transport, DoT/DoH/DoQ/DoH3 and per-zone query ACLs.",
   },
   {
     idea: "A clear view of DNS activity",
@@ -192,7 +191,7 @@ export const LINEAGE: Lineage[] = [
       { name: "blocky", href: "https://github.com/0xERR0R/blocky" },
       { name: "AdGuard Home", href: "https://github.com/AdguardTeam/AdGuardHome" },
     ],
-    meaning: "hosts, domain, adblock and regex lists; client groups; per-group policies and schedules; zero-allocation matchers with a benchmark regression gate.",
+    meaning: "hosts, domain, adblock and regex lists; RPZ feeds; client groups; per-group policies and schedules; zero-allocation matchers with a benchmark regression gate.",
   },
   {
     idea: "Load balancing at the edge",
@@ -217,29 +216,34 @@ export const TOGETHER: { title: string; body: string; release?: string }[] = [
   },
   {
     title: "An integration framework",
-    body: "The external-dns webhook provider writes records in v0.1.0. The Cloudflare split-horizon sink and UniFi inventory source come in v0.2.0 as a preview, not yet tested with the real services. Integrations need a license key (free for eligible personal use).",
+    body: "The external-dns webhook provider writes records. The Cloudflare split-horizon sink and the UniFi inventory source are a preview, not yet tested with the real services. Integrations need a license key (free for eligible personal use).",
   },
 ];
 
-// The v0.1.0 query path: seven pipeline stages, then the log observer.
-// pipeline.Order also reserves local, rewrite, dnssec and postprocess.
+// The query path: the nine stages of docs/architecture/query-path.md, then the
+// log observer. pipeline.Order also has postprocess (the checks on the way
+// back) and reserves local.
 export type StageId =
   | "ingress"
   | "identify"
   | "control"
   | "authoritative"
   | "blocking"
+  | "rewrite"
   | "cache"
+  | "dnssec"
   | "upstream"
   | "log";
 
 export const STAGES: { id: StageId; does: string }[] = [
-  { id: "ingress", does: "Checks query shape and per-prefix rate limits; answers CHAOS and health probes" },
-  { id: "identify", does: "Matches the source IP or CIDR to client groups and their merged policies" },
-  { id: "control", does: "Drops malformed queries" },
+  { id: "ingress", does: "Checks query shape and the UDP rate limits; answers health probes" },
+  { id: "identify", does: "Matches the client, by device credential, address, MAC, name or client ID, to its groups and their merged policies" },
+  { id: "control", does: "Drops malformed queries; refuses clients outside the allowed networks and query types you block" },
   { id: "authoritative", does: "Answers names in local zones from an in-memory tree" },
-  { id: "blocking", does: "Evaluates the client's merged policies: lists, services, safe search" },
+  { id: "blocking", does: "Evaluates the client's merged policies: lists, services, safe search, RPZ feeds" },
+  { id: "rewrite", does: "Applies the policy's rewrites and DNS64" },
   { id: "cache", does: "Sharded TTL cache with prefetch, serve-stale and in-flight coalescing" },
+  { id: "dnssec", does: "Validates forwarded answers when you turn validation on" },
   { id: "upstream", does: "Forwards to the client's upstream group over DoT, DoH, DoQ or Do53, or resolves from the root servers with DNSSEC validation" },
   { id: "log", does: "After the chain returns, the observer records the answer and its reason" },
 ];
@@ -338,6 +342,7 @@ export const SCENARIOS: Scenario[] = [
       { stage: "control", note: "well-formed, one question" },
       { stage: "authoritative", note: "no local zone covers streaming.example" },
       { stage: "blocking", note: "no list, service or rule of policy default matches" },
+      { stage: "rewrite", note: "policy default has no rewrite for the name" },
       { stage: "cache", note: "hit in shard 11, 41 s of 60 s TTL left, prefetch scheduled at 6 s" },
       { stage: "log", note: "status cached, upstream none" },
     ],
@@ -360,7 +365,9 @@ export const SCENARIOS: Scenario[] = [
       { stage: "control", note: "well-formed, one question" },
       { stage: "authoritative", note: "no local zone covers weather.example" },
       { stage: "blocking", note: "no list, service or rule of policy default matches" },
+      { stage: "rewrite", note: "policy default has no rewrite for the name" },
       { stage: "cache", note: "miss; one in-flight request for the name, so no duplicate goes upstream" },
+      { stage: "dnssec", note: "validation of forwarded answers is off, the default" },
       { stage: "upstream", note: "group default, parallel_best: quad9 over DoT in 12.4 ms won, cloudflare over DoH in 15.1 ms" },
       { stage: "log", note: "status forwarded, upstream quad9, stored in the cache for 300 s" },
     ],
@@ -455,15 +462,16 @@ export const REGISTERS: Register[] = [
     id: "zones",
     label: "Zones",
     title: "Authoritative, with real serials.",
-    lead: "Primary and forward zones come from DNSZone and DNSRecordSet objects and are answered from an in-memory tree that every replica holds.",
+    lead: "Primary, secondary, stub and forward zones are DNSZone objects. Your records, and the zones kudurru copies from other servers, are answered from an in-memory tree that every replica holds.",
     points: [
       "Wildcards, CNAME and DNAME chasing, NODATA versus NXDOMAIN, per-zone query ACLs",
       "SOA serial stamping with coalescing, records that expire on their own, BIND zone file import and export",
-      "AXFR and IXFR out; TSIG on UDP, TCP and DoT; NOTIFY out with retries",
-      "SERVFAIL, never NXDOMAIN, for a primary zone that has not loaded yet",
+      "Zone transfers in and out over TCP or TLS, NOTIFY in and out, TSIG on every transport; an IXFR request gets the full zone",
+      "RFC 2136 dynamic updates, granted per TSIG key, name and type",
+      "SERVFAIL, never NXDOMAIN, for a zone that has not loaded yet",
     ],
     figure: { value: "50–80", unit: "ms", caption: "AXFR of a 100,000-record zone" },
-    later: "Secondary and stub zones, RFC 2136 updates: v0.2. DNSSEC signing: v1.0.",
+    later: "DNSSEC signing and catalog zones: v1.0.",
     link: { label: "Zones and records", href: docs("/guide/dashboard/zones/") },
   },
   {
@@ -474,6 +482,7 @@ export const REGISTERS: Register[] = [
     points: [
       "Upstream groups with parallel_best, strict, random and rtt_weighted strategies, conditional forwarding, ECS strip, forward or add",
       "Opt-in recursive groups: resolution from the root servers with QNAME minimization and DNSSEC validation, no client subnet sent",
+      "Optional DNSSEC validation of forwarded answers",
       "Sharded TTL cache with prefetch, serve-stale (RFC 8767) and in-flight coalescing; it is restored after a restart",
       "SO_REUSEPORT listeners on every core: 53 % more UDP throughput",
       "Per-prefix rate limits that slip TC=1 before they drop",
@@ -485,10 +494,10 @@ export const REGISTERS: Register[] = [
     id: "blocking",
     label: "Blocking",
     title: "Lists, groups, schedules. No allocations.",
-    lead: "A clean-room parser compiles hosts, domain, adblock and regex lists into one matcher chain. Allow wins, @@ exceptions apply, and answers are checked through their CNAME chain.",
+    lead: "A clean-room parser compiles hosts, domain, adblock and regex lists into one matcher chain, and RPZ feeds come in by zone transfer. Allow wins, @@ exceptions apply, and answers are checked through their CNAME chain.",
     points: [
-      "Client groups by IP and CIDR, with merged policies and weekday schedules (a policy beyond the default needs a license key, free for eligible personal use)",
-      "150 blocked services in 14 categories, and safe search for the search engines and video sites that document it",
+      "Client groups by IP, CIDR, MAC address, name or client ID, with merged policies and weekday schedules (a policy beyond the default needs a license key, free for eligible personal use)",
+      "150+ blocked services in 10+ categories, and safe search for the search engines and video sites that document it",
       "A block page that says which list blocked a site, with a request-access form that reaches an admin",
       "Answers with zeroIP, NXDOMAIN, a custom IP or REFUSED, tagged with EDE 15 or 17",
     ],
@@ -499,12 +508,12 @@ export const REGISTERS: Register[] = [
     id: "dhcp",
     label: "DHCPv4",
     title: "Addresses, leases and local names.",
-    lead: "An opt-in DHCPv4 server on Linux/SQLite assigns addresses on direct or trusted-relay subnets, with persistent leases and reservations.",
+    lead: "An opt-in DHCPv4 server assigns addresses, with persistent leases and reservations: on Linux with SQLite for direct or trusted-relay subnets, on Kubernetes for relayed subnets.",
     points: [
-      "Dashboard setup stages scope topology and enable/disable changes for restart; live options and reservations use the active scope API",
+      "Dashboard setup: with SQLite, topology and enable/disable changes wait for a restart while options and reservations apply live; on Kubernetes every change applies live",
       "Multiple subnets, conflict checks, network/boot options and native/dnsmasq lease import",
       "Optional A/PTR records in a dedicated DHCP domain, with persistent name ownership",
-      "Optional three-node quorum failover commits lease ownership before replying; DHCPv6 is not supported",
+      "Optional three-node quorum failover with SQLite, one elected replica on Kubernetes; DHCPv6 is not supported",
       "Docker requires a local DHCP-capable source build; systemd packages need a capability drop-in",
     ],
     figure: { value: "3", caption: "voters in the optional quorum failover group" },
@@ -569,16 +578,17 @@ export interface Shape {
   truth: string;
   answers: string;
   writes: string;
-  release: string;
+  // The release that adds the shape; absent when it is available.
+  planned?: string;
 }
 
 export const SHAPES: Shape[] = [
-  { name: "docker run, compose", truth: "state.db on a volume", answers: "one node", writes: "n/a", release: "v0.1.0" },
-  { name: "Kubernetes, several replicas", truth: "CRDs in the apiserver", answers: "every pod, through apiserver outages", writes: "apiserver HA", release: "v0.1.0" },
-  { name: "Kubernetes, one node (Pi-hole on k3s)", truth: "state.db on a PVC", answers: "one pod", writes: "n/a", release: "v0.1.0" },
-  { name: "Compose HA, static twins", truth: "the same file-managed config on independent SQLite nodes", answers: "all nodes, VIP", writes: "distribute files to every node", release: "v0.1.0" },
-  { name: "Compose HA, follower mode", truth: "the primary's state.db", answers: "all nodes", writes: "primary, fenced promote", release: "v0.2" },
-  { name: "Compose HA, raft", truth: "replicated state.db", answers: "all nodes", writes: "any node", release: "v1.0" },
+  { name: "docker run, compose", truth: "state.db on a volume", answers: "one node", writes: "n/a" },
+  { name: "Kubernetes, several replicas", truth: "CRDs in the apiserver", answers: "every pod, through apiserver outages", writes: "apiserver HA" },
+  { name: "Kubernetes, one node (Pi-hole on k3s)", truth: "state.db on a PVC", answers: "one pod", writes: "n/a" },
+  { name: "Compose HA, static twins", truth: "the same file-managed config on independent SQLite nodes", answers: "all nodes, VIP", writes: "distribute files to every node" },
+  { name: "SQLite cluster, follower mode", truth: "the primary's state.db, copied by its followers", answers: "all nodes", writes: "primary, promoted by hand" },
+  { name: "Compose HA, raft", truth: "replicated state.db", answers: "all nodes", writes: "any node", planned: "v1.0" },
 ];
 
 export interface Install {
@@ -677,7 +687,7 @@ export const ROADMAP: Release[] = [
     meaning: "The landholder's copies: secondaries and followers.",
     items: [
       "Secondary and stub zones, RFC 2136",
-      "Active Directory DNS replacement for a single-domain forest",
+      "Active Directory DNS replacement: unfinished preview, deferred to a later release",
       "DNSSEC validation of forwarded answers, RPZ feed import",
       "Cloudflare split-horizon sink and UniFi inventory (preview)",
       "Follower-mode HA",
@@ -697,6 +707,13 @@ export const ROADMAP: Release[] = [
     ],
   },
 ];
+
+// The roadmap entry a version belongs to, by major.minor: 0.2.1 is "clay
+// copies" too. Undefined for a version the roadmap does not name.
+export function roadmapRelease(version: string): Release | undefined {
+  const minor = (v: string) => v.replace(/^v/, "").split(".", 2).join(".");
+  return ROADMAP.find((r) => minor(r.version) === minor(version));
+}
 
 export const FOOTER: { title: string; links: NavLink[] }[] = [
   {
@@ -761,7 +778,7 @@ export const HOMELAB_FEATURES = [
   },
 ] as const;
 
-// Migration comparisons describe the 0.1.0 implementation, with planned
+// Migration comparisons describe the 0.2.0 implementation, with planned
 // features labeled explicitly. Keep docs-site/content/migrate in step; sources
 // are linked below.
 export const MIGRATIONS = [
@@ -769,38 +786,38 @@ export const MIGRATIONS = [
     slug: "pihole",
     name: "Pi-hole",
     summary: "Keep the lists and local names you trust. Add authoritative zones, encrypted DNS listeners and Kubernetes CRDs.",
-    mapping: "Groups become client groups and policies. Adlists become block lists; local DNS records become zone records.",
-    check: "If Pi-hole serves DHCP, configure kudurru's opt-in DHCPv4 on Linux/SQLite or keep DHCP on your router. Preserve leases and reservations before switching. Translate regex extensions and reserve device addresses.",
+    mapping: "Import from a running Pi-hole v6: groups become client groups and policies, adlists become block lists, and local DNS records become zone records.",
+    check: "If Pi-hole serves DHCP, configure kudurru's opt-in DHCPv4 or keep DHCP on your router. The import does not move DHCP, conditional forwarding, regex extensions or clients by MAC address or hostname.",
     source: "https://docs.pi-hole.net/",
   },
   {
     slug: "adguard-home",
     name: "AdGuard Home",
     summary: "Bring your DNS filters, client rules and encrypted upstreams into a server with explicit object ownership and shared Kubernetes configuration.",
-    mapping: "Filters become block and allow lists. Persistent clients become client groups; per-client settings become policies.",
-    check: "Review rule modifiers, global exceptions and DNS rewrites. AdGuard's full filtering syntax is not supported in v0.1.0.",
+    mapping: "Import a part of AdGuardHome.yaml: filters become block and allow lists, persistent clients become client groups, and exact rewrites become zone records.",
+    check: "Recreate blocked services, schedules and wildcard rewrites by hand. Review rule modifiers and global exceptions: AdGuard's full filtering syntax is not supported.",
     source: "https://github.com/AdguardTeam/AdGuardHome/wiki/Configuration",
   },
   {
     slug: "technitium",
     name: "Technitium",
     summary: "Move primary zones, conditional forwarding, blocking and recursive resolution to a Go binary with a dashboard, CLI and Kubernetes API objects.",
-    mapping: "Export primary zones as standard zone files. Recreate conditional forwarders, access controls and blocking policies explicitly.",
-    check: "Inventory DNS Apps, DNSSEC signing and secondary zones. These need a separate service or a later kudurru release. Recursion with DNSSEC validation is an upstream group mode.",
+    mapping: "Import unsigned primary zones, allowed and blocked names, list addresses and default forwarders from a running server. Recreate conditional forwarders, secondary zones and transfer permissions by hand.",
+    check: "Inventory DNS Apps, signed zones and catalog zones. kudurru does not sign zones: keep the signer as primary and make kudurru a secondary. Recursion with DNSSEC validation is an upstream group mode.",
     source: "https://technitium.com/dns/",
   },
 ] as const;
 
 export const MIGRATION_COMPARISON = [
-  { feature: "DNS filtering", pihole: "Hosts, domains and regex; group assignments", adguard: "Adblock DNS rules, allowlists and client settings", technitium: "Allowed/blocked zones and lists; Advanced Blocking app", kudurru: "Hosts, domains, adblock subset and RE2; client-group policies" },
-  { feature: "Local names and zones", pihole: "Local DNS and CNAME records", adguard: "DNS rewrites", technitium: "Primary, secondary, stub, forwarder and catalog zones", kudurru: "Primary and forward zones; BIND import/export; AXFR/IXFR out" },
+  { feature: "DNS filtering", pihole: "Hosts, domains and regex; group assignments", adguard: "Adblock DNS rules, allowlists and client settings", technitium: "Allowed/blocked zones and lists; Advanced Blocking app", kudurru: "Hosts, domains, adblock DNS rules, RE2 and RPZ feeds; client-group policies" },
+  { feature: "Local names and zones", pihole: "Local DNS and CNAME records", adguard: "DNS rewrites", technitium: "Primary, secondary, stub, forwarder and catalog zones", kudurru: "Primary, secondary, stub and forward zones; policy rewrites; BIND import/export; no catalog zones" },
   { feature: "Resolution", pihole: "Forwards to upstreams; recursion with a separate resolver", adguard: "Forwards to upstreams", technitium: "Full recursive resolver or forwarding", kudurru: "Forwarding or built-in recursion (QNAME minimization) per named upstream group; conditional forwarding" },
-  { feature: "DNSSEC", pihole: "Optional validation", adguard: "Requests DNSSEC data from upstreams", technitium: "Validation and authoritative signing", kudurru: "Validation in recursive upstream groups; no signing in v0.1.0" },
-  { feature: "DHCP", pihole: "Built in", adguard: "Built in", technitium: "Built in", kudurru: "Opt-in DHCPv4 on Linux/SQLite; dashboard setup and optional three-node quorum failover; no DHCPv6" },
+  { feature: "DNSSEC", pihole: "Optional validation", adguard: "Requests DNSSEC data from upstreams", technitium: "Validation and authoritative signing", kudurru: "Validation in recursive upstream groups, optional for forwarded answers; no signing" },
+  { feature: "DHCP", pihole: "Built in", adguard: "Built in", technitium: "Built in", kudurru: "Opt-in DHCPv4 on Linux or Kubernetes, with dashboard setup and failover; no DHCPv6" },
   { feature: "Encrypted DNS listeners", pihole: "Use a separate proxy", adguard: "DoT, DoH and DoQ", technitium: "DoT, DoH and DoQ", kudurru: "DoT, DoH, DoQ and DoH3" },
-  { feature: "Multiple servers", pihole: "Separate instances; external sync tools", adguard: "Separate instances; external sync tools", technitium: "Built-in clustering", kudurru: "Shared Kubernetes store; Compose HA uses shared object files" },
+  { feature: "Multiple servers", pihole: "Separate instances; external sync tools", adguard: "Separate instances; external sync tools", technitium: "Built-in clustering", kudurru: "Shared Kubernetes store; SQLite cluster with a primary and followers; Compose HA with shared object files" },
   { feature: "Kubernetes configuration", pihole: "Container configuration; no native CRDs", adguard: "Container configuration; no native CRDs", technitium: "Container configuration; no native CRDs", kudurru: "Native CRDs, Helm and external-dns webhook" },
   { feature: "Identity and access", pihole: "Local dashboard login", adguard: "Local users", technitium: "Roles, OIDC and LDAP", kudurru: "Local users; OIDC and scoped roles with a key" },
-  { feature: "Migration input", pihole: "Teleporter backup", adguard: "Configuration and working directory", technitium: "Configuration backup and zone export", kudurru: "Manual configuration; standard BIND zone import only" },
+  { feature: "Migration input", pihole: "Teleporter backup", adguard: "Configuration and working directory", technitium: "Configuration backup and zone export", kudurru: "Pi-hole v6 and Technitium from the running server; AdGuard Home, Blocky and CoreDNS files in part; BIND zones" },
   { feature: "License", pihole: "Open source; component licenses apply", adguard: "GPL-3.0", technitium: "GPL-3.0", kudurru: "Source available; eligible community use free, commercial production by agreement" },
 ] as const;

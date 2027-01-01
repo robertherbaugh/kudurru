@@ -3,6 +3,7 @@ package dhcp
 import (
 	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -41,6 +42,7 @@ type DNSSnapshot struct {
 	byName     [dnsShards]map[string][]DNSLease
 	byAddress  [dnsShards]map[netip.Addr]DNSLease
 	bound      [dnsShards]map[netip.Addr]BoundLease
+	byMAC      [dnsShards]map[string][]netip.Addr
 	reserved   map[string]string
 }
 
@@ -103,6 +105,15 @@ func (s *DNSSnapshot) Bound(ip netip.Addr) (BoundLease, bool) {
 	return l, ok
 }
 
+// ForMAC calls fn for every bound lease of a MAC address.
+func (s *DNSSnapshot) ForMAC(mac string, fn func(BoundLease)) {
+	for _, ip := range s.byMAC[dnsNameShard(mac)][mac] {
+		if l, ok := s.Bound(ip); ok {
+			fn(l)
+		}
+	}
+}
+
 // ForBound calls fn for every bound lease of the snapshot in no fixed order.
 func (s *DNSSnapshot) ForBound(fn func(BoundLease)) {
 	for _, shard := range s.bound {
@@ -161,6 +172,7 @@ func (s *LeaseStore) publishDNS(leases []storedLease) {
 		snapshot.byName[i] = map[string][]DNSLease{}
 		snapshot.byAddress[i] = map[netip.Addr]DNSLease{}
 		snapshot.bound[i] = map[netip.Addr]BoundLease{}
+		snapshot.byMAC[i] = map[string][]netip.Addr{}
 	}
 	for _, r := range s.cfg.Reservations {
 		name, ok := leaseDNSName(r.Hostname, s.cfg.DomainName)
@@ -176,6 +188,8 @@ func (s *LeaseStore) publishDNS(leases []storedLease) {
 	for _, l := range leases {
 		if b, ok := boundLease(l); ok {
 			snapshot.bound[addressNumber(b.Address)&(dnsShards-1)][b.Address] = b
+			h := dnsNameShard(b.MAC)
+			snapshot.byMAC[h][b.MAC] = append(snapshot.byMAC[h][b.MAC], b.Address)
 		}
 		if c, ok := s.dnsCandidate(l); ok {
 			shard := dnsNameShard(c.Name)
@@ -197,7 +211,7 @@ func (s *LeaseStore) publishDNSChanges(changed map[netip.Addr]storedLease) {
 	next := *previous
 	s.generation++
 	next.generation = s.generation
-	var namesCopied, addressesCopied, boundCopied [dnsShards]bool
+	var namesCopied, addressesCopied, boundCopied, macsCopied [dnsShards]bool
 	nameShard := func(name string) map[string][]DNSLease {
 		h := dnsNameShard(name)
 		if !namesCopied[h] {
@@ -205,6 +219,14 @@ func (s *LeaseStore) publishDNSChanges(changed map[netip.Addr]storedLease) {
 			namesCopied[h] = true
 		}
 		return next.byName[h]
+	}
+	macShard := func(mac string) map[string][]netip.Addr {
+		h := dnsNameShard(mac)
+		if !macsCopied[h] {
+			next.byMAC[h] = maps.Clone(next.byMAC[h])
+			macsCopied[h] = true
+		}
+		return next.byMAC[h]
 	}
 	for ip, l := range changed {
 		h := addressNumber(ip) & (dnsShards - 1)
@@ -216,8 +238,26 @@ func (s *LeaseStore) publishDNSChanges(changed map[netip.Addr]storedLease) {
 			next.bound[h] = maps.Clone(next.bound[h])
 			boundCopied[h] = true
 		}
+		old, wasBound := next.bound[h][ip]
+		b, isBound := boundLease(l)
+		isBound = isBound && b.Address == ip
+		// A renewal keeps the MAC of the address, so its index does not change.
+		if wasBound && (!isBound || old.MAC != b.MAC) {
+			shard := macShard(old.MAC)
+			// A new slice: previous snapshots share the old one.
+			remaining := slices.DeleteFunc(slices.Clone(shard[old.MAC]), func(a netip.Addr) bool { return a == ip })
+			if len(remaining) == 0 {
+				delete(shard, old.MAC)
+			} else {
+				shard[old.MAC] = remaining
+			}
+		}
+		if isBound && (!wasBound || old.MAC != b.MAC) {
+			shard := macShard(b.MAC)
+			shard[b.MAC] = append(slices.Clone(shard[b.MAC]), ip)
+		}
 		delete(next.bound[h], ip)
-		if b, ok := boundLease(l); ok && b.Address == ip {
+		if isBound {
 			next.bound[h][ip] = b
 		}
 		if old, ok := previous.Address(ip); ok {

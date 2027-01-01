@@ -38,6 +38,11 @@ var (
 	ErrTooLarge    = errors.New("session: sealed cookie exceeds the 4 KiB guard")
 )
 
+// ErrUnavailable means that the server-side record of a session could not be
+// read or written. It says nothing about the session: the request fails, and
+// the cookie stays.
+var ErrUnavailable = errors.New("session: the session store does not answer")
+
 // ValidAfterFunc returns the principal's sessionsValidAfter (zero when
 // unset). It is consulted on every Load and must be cheap: production wires
 // it to the store snapshot, never to a store round trip. Sessions issued at
@@ -160,6 +165,12 @@ func (st *Sealed) Issue(_ context.Context, s auth.Session) (string, error) {
 // the caller knows the session ID and CSRF token it is about to set.
 func (st *Sealed) NewSession(p auth.Principal, roles []string, idp string) auth.Session {
 	s := auth.Session{Principal: p, RolesSnapshot: roles, IDP: idp}
+	st.fill(&s)
+	return s
+}
+
+// Fill returns s with every missing field set, as Issue seals it.
+func (st *Sealed) Fill(s auth.Session) auth.Session {
 	st.fill(&s)
 	return s
 }

@@ -113,7 +113,7 @@ describeDb('sign-in', () => {
   test('authConfig answers the login page', async () => {
     const a = app({ oidc: { displayName: 'Sign in with Dex' } });
     const res = await a.fetch('/api/v1/auth/config');
-    expect(await res.json()).toEqual({ displayName: 'Sign in with Dex', devMode: true });
+    expect(await res.json()).toEqual({ displayName: 'Sign in with Dex', devMode: true, signUp: false });
     expect(res.headers.get('cache-control')).toBe('no-store');
   });
 
@@ -124,7 +124,7 @@ describeDb('sign-in', () => {
     expect(line).toContain('HttpOnly');
     expect(line).toContain('SameSite=Lax');
     expect(line).toContain('Path=/');
-    expect(line).toContain('Max-Age=600');
+    expect(line).toContain('Max-Age=3600');
     expect(line).not.toContain('Secure');
     expect(s.login.headers.get('cache-control')).toBe('no-store');
     const url = new URL(s.authorizeUrl);

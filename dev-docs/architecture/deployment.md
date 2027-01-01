@@ -68,7 +68,9 @@ and the supervisors refuse a first start without a key that covers the edge
 ![Panel A: one kudurru container with :53 and :8080. Panel B: dnsdist and kudurru share a network namespace; dnsdist forwards with PROXYv2 to 127.0.0.1:5353](../../docs/architecture/diagrams/deploy-docker.excalidraw.svg)
 
 With the edge, dnsdist owns :53, :853 and :443 and kudurru listens on
-`127.0.0.1:5353`. Because both share one network namespace, kudurru accepts
+`127.0.0.1:5353`. dnsdist binds each address family on its own, so
+`edge.listen` is `0.0.0.0` and `::` by default; `kudurru edge run` leaves out `::` on a
+host without IPv6. Because both share one network namespace, kudurru accepts
 PROXYv2 only from `127.0.0.1` and needs no shared secret. Each accepted complete
 publication, including list, regex and timed blocking changes, requests a
 bounded local cache flush through the dnsdist API. Its key lives in the shared

@@ -195,6 +195,14 @@ export async function previewInvite(q: Queryable, token: unknown, now: Date): Pr
   return { customer: { id: row.customer_id, name: row.customer_name }, email: row.email, expiresAt: expiresAt.toISOString(), expired: expiresAt.getTime() <= now.getTime() };
 }
 
+/** The address an invite that can still be redeemed was sent to, or null (unknown, used, expired). */
+export async function openInvite(q: Queryable, token: string, now: Date): Promise<string | null> {
+  if (!isSecretShaped(token)) return null;
+  const rows = await q<{ email: string }[]>`
+    select email from customer_members where invite_token_hash = ${hashSecret(token)} and user_id is null and invite_expires_at > ${now}`;
+  return rows[0]?.email ?? null;
+}
+
 /** Links the invite's row to the signed-in user. 400 invalid_token when unknown, used or expired; 409 when they already have access. */
 export async function redeemInvite(ctx: ServiceCtx, token: unknown, userId: string): Promise<RedeemInviteResult> {
   const row = await inviteByToken(ctx.tx, token, true);

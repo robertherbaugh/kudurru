@@ -15,6 +15,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/auth"
 	"github.com/robertherbaugh/kudurru/internal/auth/loginlimit"
 	"github.com/robertherbaugh/kudurru/internal/auth/requestlimit"
+	"github.com/robertherbaugh/kudurru/internal/auth/session"
 	"github.com/robertherbaugh/kudurru/internal/auth/users"
 	"github.com/robertherbaugh/kudurru/internal/rbac"
 )
@@ -64,12 +65,17 @@ type Route struct {
 //	POST   /auth/logout                    public (clears the cookie; CSRF via the cookie step)
 //	GET    /auth/me                        authenticated
 //	POST   /auth/password                  authenticated (local users)
+//	GET    /auth/sessions                  authenticated (own browser sessions)
+//	DELETE /auth/sessions/{id}             authenticated (own browser sessions)
 //	GET    /auth/oidc/{idp}/start          public
 //	GET    /auth/oidc/{idp}/callback       public
 //	GET    /auth/tokens                    tokens.own at any held scope
 //	POST   /auth/tokens                    tokens.own at any held scope
 //	GET    /auth/tokens/{id}               tokens.own at any held scope (others' tokens need tokens.read)
 //	DELETE /auth/tokens/{id}               tokens.own at any held scope (others' tokens need tokens.delete)
+//	GET    /iam/external-users             users.read
+//	GET    /iam/external-users/{name}      users.read
+//	POST   /iam/external-users/{name}/{disable,enable,logout}  users.write
 //	GET    /iam/users                      users.read
 //	GET    /iam/serviceaccounts            serviceaccounts.read
 //	GET    /iam/rolebindings               rolebindings.read
@@ -82,24 +88,24 @@ func (s *Stack) Routes() []Route {
 		{Method: http.MethodGet, Path: "/auth/status", Access: AccessPublic, Handler: http.HandlerFunc(s.handleStatus)},
 		{Method: http.MethodPost, Path: "/auth/login", Access: AccessPublic, Handler: http.HandlerFunc(s.handleLogin)},
 		{Method: http.MethodPost, Path: "/auth/logout", Access: AccessPublic, Handler: http.HandlerFunc(s.handleLogout)},
-		// Legacy hosts retain safe local logout; remote logout requires the
+		// This stack ends the local session only; remote logout requires the
 		// complete captured provider/session authority in the SQLite runtime.
 		{Method: http.MethodPost, Path: "/auth/logout/browser", Access: AccessPublic, Handler: http.HandlerFunc(s.handleLogout)},
 		{Method: http.MethodGet, Path: "/auth/me", Access: AccessAuthenticated, Handler: http.HandlerFunc(s.handleMe)},
 		{Method: http.MethodPost, Path: "/auth/password", Access: AccessAuthenticated, Handler: http.HandlerFunc(s.handlePassword)},
-		{Method: http.MethodGet, Path: "/auth/sessions", Access: AccessAuthenticated, Handler: http.HandlerFunc(s.handleSessionsUnavailable)},
-		{Method: http.MethodDelete, Path: "/auth/sessions/{id}", Access: AccessAuthenticated, Handler: http.HandlerFunc(s.handleSessionsUnavailable)},
+		{Method: http.MethodGet, Path: "/auth/sessions", Access: AccessAuthenticated, Handler: http.HandlerFunc(s.handleListSessions)},
+		{Method: http.MethodDelete, Path: "/auth/sessions/{id}", Access: AccessAuthenticated, Handler: http.HandlerFunc(s.handleRevokeSession)},
 		{Method: http.MethodGet, Path: "/auth/oidc/{idp}/start", Access: AccessPublic, Handler: http.HandlerFunc(s.handleOIDC)},
 		{Method: http.MethodGet, Path: "/auth/oidc/{idp}/callback", Access: AccessPublic, Handler: http.HandlerFunc(s.handleOIDC)},
 		{Method: http.MethodGet, Path: "/auth/tokens", Access: AccessAnyScope, Resource: "tokens", Verb: "own", Handler: http.HandlerFunc(s.handleListTokens)},
 		{Method: http.MethodPost, Path: "/auth/tokens", Access: AccessAnyScope, Resource: "tokens", Verb: "own", Handler: http.HandlerFunc(s.handleCreateToken)},
 		{Method: http.MethodGet, Path: "/auth/tokens/{id}", Access: AccessAnyScope, Resource: "tokens", Verb: "own", Handler: http.HandlerFunc(s.handleGetToken)},
 		{Method: http.MethodDelete, Path: "/auth/tokens/{id}", Access: AccessAnyScope, Resource: "tokens", Verb: "own", Handler: http.HandlerFunc(s.handleDeleteToken)},
-		{Method: http.MethodGet, Path: "/iam/external-users", Access: AccessPermission, Resource: "users", Verb: "read", Handler: http.HandlerFunc(s.handleExternalUsersUnavailable)},
-		{Method: http.MethodGet, Path: "/iam/external-users/{name}", Access: AccessPermission, Resource: "users", Verb: "read", Handler: http.HandlerFunc(s.handleExternalUsersUnavailable)},
-		{Method: http.MethodPost, Path: "/iam/external-users/{name}/disable", Access: AccessPermission, Resource: "users", Verb: "write", Handler: http.HandlerFunc(s.handleExternalUsersUnavailable)},
-		{Method: http.MethodPost, Path: "/iam/external-users/{name}/enable", Access: AccessPermission, Resource: "users", Verb: "write", Handler: http.HandlerFunc(s.handleExternalUsersUnavailable)},
-		{Method: http.MethodPost, Path: "/iam/external-users/{name}/logout", Access: AccessPermission, Resource: "users", Verb: "write", Handler: http.HandlerFunc(s.handleExternalUsersUnavailable)},
+		{Method: http.MethodGet, Path: "/iam/external-users", Access: AccessPermission, Resource: "users", Verb: "read", Handler: http.HandlerFunc(s.handleListExternalUsers)},
+		{Method: http.MethodGet, Path: "/iam/external-users/{name}", Access: AccessPermission, Resource: "users", Verb: "read", Handler: http.HandlerFunc(s.handleGetExternalUser)},
+		{Method: http.MethodPost, Path: "/iam/external-users/{name}/disable", Access: AccessPermission, Resource: "users", Verb: "write", Handler: s.handleExternalUserAction("disable")},
+		{Method: http.MethodPost, Path: "/iam/external-users/{name}/enable", Access: AccessPermission, Resource: "users", Verb: "write", Handler: s.handleExternalUserAction("enable")},
+		{Method: http.MethodPost, Path: "/iam/external-users/{name}/logout", Access: AccessPermission, Resource: "users", Verb: "write", Handler: s.handleExternalUserAction("logout")},
 		{Method: http.MethodGet, Path: "/iam/users", Access: AccessPermission, Resource: "users", Verb: "read", Handler: http.HandlerFunc(s.handleIAMUsers)},
 		{Method: http.MethodGet, Path: "/iam/serviceaccounts", Access: AccessPermission, Resource: "serviceaccounts", Verb: "read", Handler: http.HandlerFunc(s.handleIAMServiceAccounts)},
 		{Method: http.MethodGet, Path: "/iam/rolebindings", Access: AccessPermission, Resource: "rolebindings", Verb: "read", Handler: http.HandlerFunc(s.handleIAMRoleBindings)},
@@ -108,11 +114,6 @@ func (s *Stack) Routes() []Route {
 		{Method: http.MethodGet, Path: "/iam/serviceaccounts/{namespace}/{name}", Access: AccessPermission, Resource: "serviceaccounts", Verb: "read", Handler: http.HandlerFunc(s.handleIAMServiceAccount)},
 		{Method: http.MethodGet, Path: "/iam/identityproviders/{name}", Access: AccessPermission, Resource: "identityproviders", Verb: "read", Handler: http.HandlerFunc(s.handleIAMIdentityProvider)},
 	}
-}
-
-func (s *Stack) handleSessionsUnavailable(w http.ResponseWriter, r *http.Request) {
-	writeErr(w, r, &auth.Error{Status: http.StatusServiceUnavailable, Key: "sessions_unavailable", NoRetryAfter: true, Message: "enrolled session management requires the complete SQLite authentication runtime",
-		Hint: "sign out in the browser to end this session; other sessions end at their lifetime"})
 }
 
 // Guard wraps a route's handler with its access rule (auth.Require for
@@ -323,7 +324,10 @@ func (s *Stack) issueSession(w http.ResponseWriter, r *http.Request, p auth.Prin
 		sess.IssuedAt = va.Add(time.Second)
 		sess.ExpiresAt = sess.IssuedAt.Add(s.sealed.Lifetime())
 	}
-	v, err := s.sealed.Issue(r.Context(), sess)
+	v, err := s.enrolled.Issue(r.Context(), sess)
+	if errors.Is(err, session.ErrUnavailable) {
+		return sess, &auth.Error{Status: http.StatusServiceUnavailable, Key: "unavailable", Message: "the session could not be stored; try again", Err: err}
+	}
 	if err != nil {
 		return sess, &auth.Error{Status: http.StatusInternalServerError, Key: "internal", Message: "could not create the session", Err: err}
 	}
@@ -337,6 +341,13 @@ func (s *Stack) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.cookie.Clear(w, r)
+	if sess, ok := auth.SessionFrom(r.Context()); ok {
+		if err := s.enrolled.Revoke(r.Context(), sess.ID); err != nil {
+			writeErr(w, r, &auth.Error{Status: http.StatusServiceUnavailable, Key: "unavailable", Message: "this browser is signed out, but the server could not end the session",
+				Hint: "sign in again and end the other session under Browser sessions", Err: err})
+			return
+		}
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -643,9 +654,4 @@ func (s *Stack) Roles(_ context.Context, p auth.Principal) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-func (s *Stack) handleExternalUsersUnavailable(w http.ResponseWriter, r *http.Request) {
-	writeErr(w, r, &auth.Error{Status: http.StatusServiceUnavailable, Key: "external_users_unavailable", NoRetryAfter: true, Message: "external account administration requires the complete SQLite authentication runtime",
-		Hint: "manage these accounts at the identity provider and with RoleBinding objects"})
 }

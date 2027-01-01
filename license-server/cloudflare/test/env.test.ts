@@ -8,7 +8,7 @@ import { AWAITING_SERVER, envDigest, NOT_FORWARDED, SERVER_ENV, serverEnv } from
 // A computed path, so tsc does not type-check the server's sources with
 // this package's settings; bun imports the real module.
 const serverConfig = new URL('../../server/config.ts', import.meta.url).pathname;
-const { CONFIG_VARS } = (await import(serverConfig)) as { CONFIG_VARS: readonly { name: string }[] };
+const { CONFIG_VARS, loadConfig } = (await import(serverConfig)) as { CONFIG_VARS: readonly { name: string }[]; loadConfig: (env: Record<string, string>) => { signup: unknown } };
 const serverNames = CONFIG_VARS.map((v) => v.name);
 const forwarded: readonly string[] = SERVER_ENV;
 
@@ -43,6 +43,22 @@ describe('serverEnv', () => {
       PUBLIC_URL: 'https://licenses.kudurru.io',
       DATABASE_URL: 'postgres://u:p@db.example.org:5432/portal',
     });
+  });
+});
+
+describe('the invitations of authentik turned on, then off', () => {
+  const vars = { PUBLIC_URL: 'https://licenses.kudurru.io', OIDC_ISSUER: 'https://auth.kudurru.io/application/o/portal/', OIDC_CLIENT_ID: 'portal' };
+  const flows = { AUTHENTIK_ENROLLMENT_FLOW: 'enroll', AUTHENTIK_INVITATION_FLOW: 'invited' };
+  // Wrangler keeps all of them on the Worker, also a secret that a later deployment leaves out.
+  const secrets = { DATABASE_URL: 'postgres://u:p@db:5432/portal', OIDC_CLIENT_SECRET: 's', AUTHENTIK_API_TOKEN: 'tok' };
+
+  test('the token goes on with its flow', () => {
+    expect(loadConfig(serverEnv({ ...vars, ...flows, ...secrets })).signup).toEqual({ flow: 'enroll', invitationFlow: 'invited', apiToken: 'tok' });
+  });
+
+  test('a token left over on the Worker does not keep the server from starting', () => {
+    expect(loadConfig(serverEnv({ ...vars, ...secrets })).signup).toEqual({ flow: null, invitationFlow: null, apiToken: null });
+    expect(loadConfig(serverEnv({ ...vars, AUTHENTIK_ENROLLMENT_FLOW: 'enroll', ...secrets })).signup).toEqual({ flow: 'enroll', invitationFlow: null, apiToken: null });
   });
 });
 

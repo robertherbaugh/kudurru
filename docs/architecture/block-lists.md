@@ -64,7 +64,17 @@ published lists. Until then, it keeps the full previous configuration.
 
 By default, a node reports ready while lists load. Set
 `blocking.allowDegraded: false` if a node must wait for all lists that a policy
-uses.
+uses when it starts. After the start, a new list loads while the node stays ready.
+
+A list that failed to load, and that has no older copy, does not make a node wait.
+The policy shows `LoadFailed` and does not apply that list until it loads.
+
+If you change a list and the new version does not load, the node keeps the previous
+version. **Diagnosis** shows `LoadFailed` on the list. All other changes of the
+configuration continue to apply.
+
+A node keeps the previous version in memory only. After a restart, a SQLite node uses
+the sources of the list that do load. A Kubernetes node does not apply the list.
 
 ## Rules
 
@@ -78,7 +88,13 @@ expressions. It finds the format automatically.
 | `@@\|\|example.com^` | An exception in this list |
 | `/regex/` | Blocks each name that the expression matches |
 
-A list can have 1,000 regular expressions. kudurru ignores the others. It also
+A list can have 1,000 regular expressions. kudurru ignores the others.
+
+With the SQLite store, the regular expressions of all lists together can use 128 MiB
+of memory. If a list does not fit, **Diagnosis** shows `LoadFailed` on it. Lists that
+are already in use keep their memory. After a restart, the oldest lists are first.
+
+kudurru also
 applies the common DNS modifiers of AdGuard, for example `$important`,
 `$client`, `$dnstype` and `$dnsrewrite`. A rule with `$important` is stronger
 than a usual exception in the same list. It is not stronger than an allow list.
@@ -115,6 +131,7 @@ list page show it. [RPZ feeds](../deploy/rpz.md) tells you how to add one.
 |---|---|
 | `kudurru_blocklist_entries` | The number of rules in use, for each list |
 | `kudurru_blocklist_stale` | 1 when the node uses an older copy of the list |
+| `kudurru_blocklist_failed` | 1 when the stored version of the list did not load completely |
 | `kudurru_blocklist_pending_sources` | Sources that the node waits for |
 | `kudurru_blocklist_update_failures_total` | Failed downloads |
 

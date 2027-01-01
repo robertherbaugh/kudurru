@@ -23,6 +23,7 @@ import type {
   Policy,
   QueryRow,
   SourceStatus,
+  ExternalUser,
   SessionRecordInfo,
   StatusClass,
   TopDim,
@@ -86,6 +87,16 @@ function ownSessions(username: string): SessionRecordInfo[] {
   return rows;
 }
 
+const mockDigest = (n: number) => n.toString(16).padStart(64, '0');
+let mockRevisions = 0x100;
+const mockExternalUser = (n: number, username: string, displayName: string, disabled: boolean): ExternalUser => ({
+  name: mockDigest(n), uid: n.toString(16).padStart(32, '0'), revision: mockDigest(0x10 + n), provider: 'corp', providerUID: '', origin: 'config',
+  issuer: 'https://login.example.com', subject: `8f2c-${n}`, username: `corp:${username}`, displayName, email: `${username}@example.com`, groups: ['corp:staff'],
+  disabled, createdAt: '2026-01-05T09:00:00Z',
+});
+const initialExternalUsers = () => [mockExternalUser(1, 'robin', 'Robin Example', false), mockExternalUser(2, 'sam', 'Sam Example', true)];
+let mockExternalUsers = initialExternalUsers();
+
 /** Resets the database to the fixtures (tests call it in beforeEach). */
 export function resetDB(now?: number): MockDB {
   db = addBrandingFixture(createDB(now));
@@ -97,6 +108,7 @@ export function resetDB(now?: number): MockDB {
   mockFactors.clear();
   mockSetups.clear();
   mockSessions.clear();
+  mockExternalUsers = initialExternalUsers();
   return db;
 }
 
@@ -872,7 +884,23 @@ export const handlers = [
     db.session = null;
     return new HttpResponse(null, { status: 204 });
   }),
-  http.get(`${B}/iam/external-users`, () => HttpResponse.json({ error: { key: 'external_users_unavailable', message: 'External account administration is unavailable in this demo.' } }, { status: 503 })),
+  http.get(`${B}/iam/external-users`, ({ request }) => {
+    const denied = guard(request, 'users', 'read');
+    if (denied) return denied;
+    return ok({ items: structuredClone(mockExternalUsers) });
+  }),
+  http.post(`${B}/iam/external-users/:name/:action`, async ({ request, params }) => {
+    const denied = guard(request, 'users', 'write');
+    if (denied) return denied;
+    const row = mockExternalUsers.find((u) => u.name === params.name);
+    if (!row) return fail(404, 'not_found', 'no such external account');
+    const body = await request.json() as Record<string, unknown>;
+    if (body.uid !== row.uid || body.revision !== row.revision) return fail(409, 'conflict', 'the external account changed; refresh before making a new request');
+    if (params.action !== 'logout') row.disabled = params.action === 'disable';
+    if (params.action !== 'enable') row.validAfter = new Date().toISOString();
+    row.revision = mockDigest(++mockRevisions);
+    return new HttpResponse(null, { status: 204 });
+  }),
   http.post(`${B}/iam/users/:name/totp/recover`, async ({ request, params }) => {
     const denied = guard(request, 'users', 'write');
     if (denied) return denied;
@@ -1687,7 +1715,6 @@ export const handlers = [
     if (g) return g;
     const n = db.nodes.find((x) => x.name === params.name);
     if (!n) return fail(404, 'not_found', `node ${String(params.name)} not found`);
-    if (!n.self) return fail(501, 'not_implemented', "health of other nodes needs scatter-gather over the internal listener", `ask ${n.name} directly`);
     const since = new Date(db.now - 3 * 86_400_000).toISOString();
     return ok({
       node: n.name,
@@ -1762,7 +1789,7 @@ export const handlers = [
     return HttpResponse.json(storeCreatedRoleBinding(body), { status: 201 });
   }),
   http.get(`${B}/info/messages`, ({ request }) => guard(request, 'settings', 'read') ?? ok({ items: db.messages })),
-  http.get(`${B}/version`, () => ok({ version: 'v0.1.0-rc.1', commit: '3e52e5a', date: '2026-10-10T18:00:00Z', go: 'go1.27.2', platform: 'linux/amd64', node: 'kudurru-0', api: 'v1' })),
+  http.get(`${B}/version`, () => ok({ version: 'v0.2.0', commit: '7aadf17', date: '2026-12-31T04:16:03Z', go: 'go1.27.2', platform: 'linux/amd64', node: 'kudurru-0', api: 'v1' })),
 
   // license and audit (IAM: mocks/iam.ts) ------------------------------------
   http.get(`${B}/license`, ({ request }) => guard(request, 'settings', 'read') ?? ok(licenseBody())),
@@ -2049,7 +2076,7 @@ const MOCK_CATEGORIES = [
   { id: 'other', name: 'Other', description: 'Services without a matching category, such as imported ones.', icon: 'shapes', order: 1000 },
 ];
 
-/** Entries of the embedded catalogue for GET /catalogue/services (roblox, fortnite and 9gag have no logo; example-tool is an AdGuard import). */
+/** Entries of the embedded catalog for GET /catalogue/services (here roblox, fortnite and 9gag have no logo; example-tool is an AdGuard import). */
 const MOCK_SERVICES = [
   svc('youtube', 'YouTube', 'video', ['youtube.com', 'ytimg.com']),
   svc('netflix', 'Netflix', 'video', ['netflix.com']),
@@ -2071,7 +2098,7 @@ const MOCK_SERVICES = [
   svc('example-tool', 'Example Tool', 'other', ['tool.example'], { origin: 'adguard' }),
 ];
 
-/** GET /catalogue/safesearch (pixabay has no logo). */
+/** GET /catalogue/safesearch (here pixabay has no logo). */
 const MOCK_ENGINES = [
   { id: 'google', name: 'Google Search', list: 'safesearch:google', target: 'forcesafesearch.google.com', domains: 187, source: 'https://support.google.com/websearch/answer/186669', ...icon('google') },
   { id: 'youtube', name: 'YouTube', list: 'safesearch:youtube', target: 'restrict.youtube.com', moderateTarget: 'restrictmoderate.youtube.com', domains: 5, source: 'https://knowledge.workspace.google.com/admin/youtube/control-youtube-content-available-to-users', ...icon('youtube') },

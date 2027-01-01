@@ -191,7 +191,7 @@ func prepareSemantic(ctx context.Context, candidate serving.Candidate, opts Opti
 			lists = append(lists, list)
 		}
 	}
-	compiled, err := listfetcher.PrepareComplete(ctx, lists, listfetcher.CompleteOptions{Cache: opts.Lists, Catalogue: deps.Catalog.Catalogue})
+	compiled, err := listfetcher.PrepareComplete(ctx, lists, listfetcher.CompleteOptions{Cache: opts.Lists, Catalogue: deps.Catalog.Catalogue, Last: opts.lastLists})
 	if err != nil {
 		return nil, err
 	}

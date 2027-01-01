@@ -24,6 +24,8 @@ let page;
 export async function fresh(user = 'admin', { dismissBanner = true, height = H, devices } = {}) {
   const ctx = await browser.newContext({ viewport: { width: W, height }, serviceWorkers: 'allow' });
   page = await ctx.newPage();
+  // The mock data ends at FIXED_NOW (src/mocks/fixtures.ts): ages and ranges count from there.
+  await page.clock.setFixedTime(Date.UTC(2026, 9, 10, 18, 0, 0));
   page.on('pageerror', (e) => console.log('  pageerror:', e.message));
   const query = new URLSearchParams({ ...(user ? { mockUser: user } : {}), ...(devices ? { mockDevices: devices } : {}) });
   await page.goto(`${BASE}/${query.size ? `?${query}` : ''}`);

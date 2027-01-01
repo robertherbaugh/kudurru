@@ -17,7 +17,7 @@ docker run -d --name kudurru --hostname dns1 --restart unless-stopped \
   -v "$PWD/secrets:/run/secrets:ro" \
   -e KUDURRU_ENCRYPTION_KEY_FILE=/run/secrets/encryption_key \
   -e KUDURRU_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
-  ghcr.io/robertherbaugh/kudurru:0.2.0 serve
+  ghcr.io/robertherbaugh/kudurru:0.2.1 serve
 ```
 
 - `--hostname` gives the node its name. Without it, the name is the ID of the container and changes with each new container.
@@ -82,7 +82,7 @@ There are two ways to serve DNS over TLS, HTTPS and QUIC:
 With `--network host`, Docker does not let the normal image bind port 53. Use the `-hostnetwork` image:
 
 ```text
-ghcr.io/robertherbaugh/kudurru:0.2.0-hostnetwork
+ghcr.io/robertherbaugh/kudurru:0.2.1-hostnetwork
 ```
 
 This image needs the capability `NET_BIND_SERVICE`.

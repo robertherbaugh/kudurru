@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": "2026.10.12",
+  "version": "2027.01.01",
   "license": "Apache-2.0",
   "homepage": "https://github.com/robertherbaugh/kudurru/tree/main/internal/listdata/catalogue",
   "categories": [
@@ -94,6 +94,13 @@
       "description": "VPN and anonymising proxy services: their websites, sign-up and app downloads.",
       "icon": "shield",
       "order": 130
+    },
+    {
+      "id": "browser-dns",
+      "name": "Browser encrypted DNS",
+      "description": "Tells browsers and Apple devices to keep using this network's DNS: turns off Firefox's automatic DNS over HTTPS and iCloud Private Relay.",
+      "icon": "globe-lock",
+      "order": 135
     },
     {
       "id": "crypto",
@@ -248,6 +255,7 @@
     },
     {
       "id": "poe",
+      "icon": "poe",
       "name": "Poe",
       "category": "ai",
       "rules": [
@@ -258,6 +266,7 @@
     },
     {
       "id": "huggingface",
+      "icon": "huggingface",
       "name": "Hugging Face",
       "category": "ai",
       "rules": [
@@ -270,6 +279,7 @@
     },
     {
       "id": "midjourney",
+      "icon": "midjourney",
       "name": "Midjourney",
       "category": "ai",
       "rules": [
@@ -283,6 +293,7 @@
     },
     {
       "id": "stability",
+      "icon": "stability",
       "name": "Stability AI",
       "category": "ai",
       "rules": [
@@ -293,6 +304,7 @@
     },
     {
       "id": "runway",
+      "icon": "runway",
       "name": "Runway",
       "category": "ai",
       "rules": [
@@ -303,6 +315,7 @@
     },
     {
       "id": "suno",
+      "icon": "suno",
       "name": "Suno",
       "category": "ai",
       "rules": [
@@ -313,6 +326,7 @@
     },
     {
       "id": "elevenlabs",
+      "icon": "elevenlabs",
       "name": "ElevenLabs",
       "category": "ai",
       "rules": [
@@ -322,6 +336,7 @@
     },
     {
       "id": "replicate",
+      "icon": "replicate",
       "name": "Replicate",
       "category": "ai",
       "rules": [
@@ -335,6 +350,7 @@
     },
     {
       "id": "pi",
+      "icon": "inflection",
       "name": "Pi",
       "category": "ai",
       "rules": [
@@ -500,6 +516,7 @@
     },
     {
       "id": "9gag",
+      "icon": "9gag",
       "name": "9GAG",
       "category": "social",
       "rules": [
@@ -510,6 +527,7 @@
     },
     {
       "id": "vk",
+      "icon": "vk",
       "name": "VK",
       "category": "social",
       "rules": [
@@ -544,6 +562,7 @@
     },
     {
       "id": "bereal",
+      "icon": "bereal",
       "name": "BeReal",
       "category": "social",
       "rules": [
@@ -582,6 +601,7 @@
     },
     {
       "id": "okru",
+      "icon": "odnoklassniki",
       "name": "OK (Odnoklassniki)",
       "category": "social",
       "rules": [
@@ -597,6 +617,7 @@
     },
     {
       "id": "imgur",
+      "icon": "imgur",
       "name": "Imgur",
       "category": "social",
       "rules": [
@@ -717,6 +738,7 @@
     },
     {
       "id": "line",
+      "icon": "line",
       "name": "LINE",
       "category": "messaging",
       "rules": [
@@ -731,6 +753,7 @@
     },
     {
       "id": "kakaotalk",
+      "icon": "kakaotalk",
       "name": "KakaoTalk",
       "category": "messaging",
       "rules": [
@@ -841,6 +864,7 @@
     },
     {
       "id": "vimeo",
+      "icon": "vimeo",
       "name": "Vimeo",
       "category": "video",
       "rules": [
@@ -937,6 +961,7 @@
     },
     {
       "id": "dailymotion",
+      "icon": "dailymotion",
       "name": "Dailymotion",
       "category": "video",
       "rules": [
@@ -961,6 +986,7 @@
     },
     {
       "id": "tubi",
+      "icon": "tubi",
       "name": "Tubi",
       "category": "video",
       "rules": [
@@ -1040,6 +1066,7 @@
     },
     {
       "id": "pandora",
+      "icon": "pandora",
       "name": "Pandora",
       "category": "music",
       "rules": [
@@ -1109,6 +1136,7 @@
     },
     {
       "id": "fortnite",
+      "icon": "fortnite",
       "name": "Fortnite",
       "category": "gaming",
       "rules": [
@@ -1122,6 +1150,7 @@
     },
     {
       "id": "roblox",
+      "icon": "roblox",
       "name": "Roblox",
       "category": "gaming",
       "rules": [
@@ -1133,6 +1162,7 @@
     },
     {
       "id": "minecraft",
+      "icon": "minecraft",
       "name": "Minecraft",
       "category": "gaming",
       "rules": [
@@ -1206,6 +1236,7 @@
     },
     {
       "id": "battlenet",
+      "icon": "battledotnet",
       "name": "Battle.net",
       "category": "gaming",
       "rules": [
@@ -1231,6 +1262,7 @@
     },
     {
       "id": "ubisoft",
+      "icon": "ubisoft",
       "name": "Ubisoft Connect",
       "category": "gaming",
       "rules": [
@@ -1242,6 +1274,7 @@
     },
     {
       "id": "valorant",
+      "icon": "valorant-icon",
       "name": "VALORANT",
       "category": "gaming",
       "rules": [
@@ -1258,6 +1291,7 @@
     },
     {
       "id": "gog",
+      "icon": "gogdotcom",
       "name": "GOG",
       "category": "gaming",
       "rules": [
@@ -1270,6 +1304,7 @@
     },
     {
       "id": "itchio",
+      "icon": "itchdotio",
       "name": "itch.io",
       "category": "gaming",
       "rules": [
@@ -1281,6 +1316,7 @@
     },
     {
       "id": "hoyoverse",
+      "icon": "mihoyo",
       "name": "HoYoverse (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero)",
       "category": "gaming",
       "rules": [
@@ -1294,6 +1330,7 @@
     },
     {
       "id": "supercell",
+      "icon": "supercell",
       "name": "Supercell (Clash of Clans, Clash Royale, Brawl Stars)",
       "category": "gaming",
       "rules": [
@@ -1308,6 +1345,7 @@
     },
     {
       "id": "rockstar",
+      "icon": "rockstargames",
       "name": "Rockstar Games",
       "category": "gaming",
       "rules": [
@@ -1318,6 +1356,7 @@
     },
     {
       "id": "pubg",
+      "icon": "pubg",
       "name": "PUBG: Battlegrounds",
       "category": "gaming",
       "rules": [
@@ -1396,6 +1435,7 @@
     },
     {
       "id": "temu",
+      "icon": "temu",
       "name": "Temu",
       "category": "shopping",
       "rules": [
@@ -1438,6 +1478,7 @@
     },
     {
       "id": "etsy",
+      "icon": "etsy",
       "name": "Etsy",
       "category": "shopping",
       "rules": [
@@ -1448,6 +1489,7 @@
     },
     {
       "id": "walmart",
+      "icon": "walmart",
       "name": "Walmart",
       "category": "shopping",
       "rules": [
@@ -1460,6 +1502,7 @@
     },
     {
       "id": "tinder",
+      "icon": "tinder",
       "name": "Tinder",
       "category": "dating",
       "rules": [
@@ -1506,6 +1549,7 @@
     },
     {
       "id": "okcupid",
+      "icon": "okcupid",
       "name": "OkCupid",
       "category": "dating",
       "rules": [
@@ -1547,6 +1591,7 @@
     },
     {
       "id": "badoo",
+      "icon": "badoo",
       "name": "Badoo",
       "category": "dating",
       "rules": [
@@ -1630,6 +1675,7 @@
     },
     {
       "id": "betfair",
+      "icon": "betfair",
       "name": "Betfair",
       "category": "gambling",
       "rules": [
@@ -1709,6 +1755,7 @@
     },
     {
       "id": "cnn",
+      "icon": "cnn",
       "name": "CNN",
       "category": "news",
       "rules": [
@@ -1732,6 +1779,7 @@
     },
     {
       "id": "nytimes",
+      "icon": "the-new-york-times",
       "name": "The New York Times",
       "category": "news",
       "rules": [
@@ -1754,6 +1802,7 @@
     },
     {
       "id": "theguardian",
+      "icon": "theguardian",
       "name": "The Guardian",
       "category": "news",
       "rules": [
@@ -1765,6 +1814,7 @@
     },
     {
       "id": "quora",
+      "icon": "quora",
       "name": "Quora",
       "category": "forums",
       "rules": [
@@ -1787,6 +1837,7 @@
     },
     {
       "id": "stackexchange",
+      "icon": "stackexchange",
       "name": "Stack Overflow & Stack Exchange",
       "category": "forums",
       "rules": [
@@ -1897,6 +1948,7 @@
     },
     {
       "id": "wetransfer",
+      "icon": "wetransfer",
       "name": "WeTransfer",
       "category": "productivity",
       "rules": [
@@ -2072,6 +2124,7 @@
     },
     {
       "id": "torproject",
+      "icon": "tor",
       "name": "Tor Project",
       "category": "vpn",
       "rules": [
@@ -2081,7 +2134,36 @@
       "note": "Tor connects to relays and bridges by IP address; this blocks the Tor Project website, downloads and bridge requests, not an installed Tor Browser."
     },
     {
+      "id": "firefox-doh",
+      "icon": "firefox",
+      "name": "Firefox DNS over HTTPS",
+      "category": "browser-dns",
+      "rules": [
+        "||use-application-dns.net^"
+      ],
+      "response": "nxdomain",
+      "source": "https://support.mozilla.org/en-US/kb/canary-domain-use-application-dnsnet",
+      "note": "Firefox then leaves its automatic DNS over HTTPS off. It does not change Firefox when a person turned DNS over HTTPS on in its settings."
+    },
+    {
+      "id": "icloud-private-relay",
+      "icon": "icloud",
+      "name": "iCloud Private Relay",
+      "category": "browser-dns",
+      "rules": [
+        "||mask.icloud.com^",
+        "||mask-h2.icloud.com^"
+      ],
+      "response": "nxdomain",
+      "source": "https://developer.apple.com/support/prepare-your-network-for-icloud-private-relay/",
+      "related": [
+        "icloud"
+      ],
+      "note": "The device tells the person that Private Relay is off for this network. iCloud itself keeps working."
+    },
+    {
       "id": "binance",
+      "icon": "binance",
       "name": "Binance",
       "category": "crypto",
       "rules": [
@@ -2094,6 +2176,7 @@
     },
     {
       "id": "coinbase",
+      "icon": "coinbase",
       "name": "Coinbase",
       "category": "crypto",
       "rules": [
@@ -2139,6 +2222,7 @@
     },
     {
       "id": "okx",
+      "icon": "okx",
       "name": "OKX",
       "category": "crypto",
       "rules": [
@@ -2151,6 +2235,7 @@
     },
     {
       "id": "kucoin",
+      "icon": "kucoin",
       "name": "KuCoin",
       "category": "crypto",
       "rules": [
@@ -2424,6 +2509,7 @@
     },
     {
       "id": "pixabay",
+      "icon": "pixabay",
       "name": "Pixabay",
       "target": "safesearch.pixabay.com",
       "domains": [

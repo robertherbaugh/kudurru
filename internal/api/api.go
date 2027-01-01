@@ -421,6 +421,10 @@ type Options struct {
 	// GET /info/messages: the listener, the license and endpoints that nobody reached
 	// from outside. nil has none.
 	DeviceMessages func(ctx context.Context) []DiagnosisMessage
+	// UpdateAvailable returns the tag of a release that is newer than this node
+	// (updatecheck.Checker.Available) for GET /info/messages. It is called per
+	// request and must not block. nil has none.
+	UpdateAvailable func() (tag string, ok bool)
 	// AgentHandler serves the agent API below deviceproto.BasePath + "/", outside
 	// BasePath: it authenticates each request itself, so neither Authenticate, which
 	// refuses a device credential, nor the node limit of the license sees it. nil

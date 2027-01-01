@@ -77,6 +77,45 @@ func TestLeaseManagedShorterDurationPreservesLostACKSafety(t *testing.T) {
 	}
 }
 
+// The MAC index of every published snapshot agrees with its bound leases, and
+// a later change does not touch an older snapshot (D467).
+func TestLeaseSnapshotByMAC(t *testing.T) {
+	s, _ := leaseTestOpen(t, leaseTestConfig())
+	check := func(snapshot *DNSSnapshot, want map[string]netip.Addr) {
+		t.Helper()
+		indexed := 0
+		for _, shard := range snapshot.byMAC {
+			for _, addrs := range shard {
+				indexed += len(addrs)
+			}
+		}
+		if indexed != len(want) {
+			t.Fatalf("%d indexed addresses, want %d", indexed, len(want))
+		}
+		for mac, ip := range want {
+			var got []netip.Addr
+			snapshot.ForMAC(mac, func(l BoundLease) { got = append(got, l.Address) })
+			if len(got) != 1 || got[0] != ip {
+				t.Fatalf("%s: %v, want %s", mac, got, ip)
+			}
+		}
+	}
+	a, b := leaseTestClient(1), leaseTestClient(2)
+	first := leaseTestBind(t, s, a)
+	one := s.DNS()
+	check(one, map[string]netip.Addr{a.MAC: first.Address})
+	second := leaseTestBind(t, s, b)
+	two := s.DNS()
+	leaseTestBind(t, s, a) // a renewal
+	check(s.DNS(), map[string]netip.Addr{a.MAC: first.Address, b.MAC: second.Address})
+	if err := s.Release(context.Background(), a, first.Address); err != nil {
+		t.Fatal(err)
+	}
+	check(s.DNS(), map[string]netip.Addr{b.MAC: second.Address})
+	check(two, map[string]netip.Addr{a.MAC: first.Address, b.MAC: second.Address})
+	check(one, map[string]netip.Addr{a.MAC: first.Address})
+}
+
 // D397: every bound lease publishes its MAC identity, including a lease with
 // no hostname in a scope that does not register DNS. Old snapshots never change.
 func TestLeaseBoundIdentityWithoutDNSRegistration(t *testing.T) {

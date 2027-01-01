@@ -32,7 +32,7 @@ Install kudurru on Kubernetes from plain manifests. They contain the same object
 
    ```sh
    kubectl apply --server-side -f \
-     https://github.com/robertherbaugh/kudurru/releases/download/v0.2.0/install.yaml
+     https://github.com/robertherbaugh/kudurru/releases/download/v0.2.1/install.yaml
    ```
 
 5. Check the result: `kubectl -n kudurru-system rollout status deployment/kudurru`.
@@ -68,7 +68,7 @@ Write your own overlay on top of one of these, and add your patches:
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - github.com/robertherbaugh/kudurru/deploy/kustomize/overlays/metallb?ref=v0.2.0
+  - github.com/robertherbaugh/kudurru/deploy/kustomize/overlays/metallb?ref=v0.2.1
 patches:
   - target: { kind: Deployment, name: kudurru }
     patch: |-

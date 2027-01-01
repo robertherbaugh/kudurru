@@ -11,7 +11,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONFIG_VARS, ConfigError, isLoopbackHost, loadConfig, loadDatabaseConfig, parseDuration, redactedConfig, type Env } from '../config';
+import { authentikBaseUrl, CONFIG_VARS, ConfigError, isLoopbackHost, loadConfig, loadDatabaseConfig, parseDuration, redactedConfig, type Env } from '../config';
 
 const required = {
   PUBLIC_URL: 'https://licenses.example.org/',
@@ -85,11 +85,11 @@ describe('loadConfig', () => {
   });
 
   test('redactedConfig hides every secret', () => {
-    const c = loadConfig({ ...required, SMTP_URL: 'smtp://u:p@mail:587', LICENSE_SERVER_DEV: 'true', LICENSE_SIGNING_KEY: 'c2VlZA==', LICENSE_SIGNING_KID: 'dev-1' });
+    const c = loadConfig({ ...required, OIDC_ISSUER: 'https://auth.example.org/application/o/app/', AUTHENTIK_ENROLLMENT_FLOW: 'enroll', AUTHENTIK_INVITATION_FLOW: 'invited', AUTHENTIK_API_TOKEN: 'ak-tok', SMTP_URL: 'smtp://u:p@mail:587', LICENSE_SERVER_DEV: 'true', LICENSE_SIGNING_KEY: 'c2VlZA==', LICENSE_SIGNING_KID: 'dev-1' });
     const text = JSON.stringify(redactedConfig(c));
-    for (const secret of ['pw@db', 'shh', 'u:p@mail', 'c2VlZA==']) expect(text).not.toContain(secret);
+    for (const secret of ['pw@db', 'shh', 'u:p@mail', 'c2VlZA==', 'ak-tok']) expect(text).not.toContain(secret);
     // Every secret of the table is covered.
-    expect(CONFIG_VARS.filter((v) => 'secret' in v).map((v) => v.name)).toEqual(['DATABASE_URL', 'DATABASE_MIGRATE_URL', 'OIDC_CLIENT_SECRET', 'LICENSE_SIGNING_KEY', 'SMTP_URL']);
+    expect(CONFIG_VARS.filter((v) => 'secret' in v).map((v) => v.name)).toEqual(['DATABASE_URL', 'DATABASE_MIGRATE_URL', 'OIDC_CLIENT_SECRET', 'AUTHENTIK_API_TOKEN', 'LICENSE_SIGNING_KEY', 'SMTP_URL']);
   });
 });
 
@@ -157,6 +157,22 @@ describe('startup refusals', () => {
       expect(refusal({ LICENSE_SIGNING_KEY_FILE: '/k', LICENSE_SIGNING_KID: kid })).toContain('LICENSE_SIGNING_KID must be a plain file name');
     }
     accepts({ LICENSE_SIGNING_KEY_FILE: '/run/secrets/signing.key', LICENSE_SIGNING_KID: 'kudurru-2026-1' });
+  });
+
+  test('the sign-up of invited people needs an authentik issuer and a flow slug', () => {
+    expect(loadConfig(required).signup).toEqual({ flow: null, invitationFlow: null, apiToken: null });
+    const authentik = { ...required, OIDC_ISSUER: 'https://auth.example.org/application/o/license-portal/' };
+    expect(loadConfig({ ...authentik, AUTHENTIK_ENROLLMENT_FLOW: 'enroll' }).signup).toEqual({ flow: 'enroll', invitationFlow: null, apiToken: null });
+    const invited = { AUTHENTIK_INVITATION_FLOW: 'invited', AUTHENTIK_API_TOKEN: 'tok' };
+    expect(loadConfig({ ...authentik, AUTHENTIK_ENROLLMENT_FLOW: 'enroll', ...invited }).signup).toEqual({ flow: 'enroll', invitationFlow: 'invited', apiToken: 'tok' });
+    expect(() => loadConfig({ ...authentik, ...invited })).toThrow('AUTHENTIK_INVITATION_FLOW is set without AUTHENTIK_ENROLLMENT_FLOW');
+    expect(() => loadConfig({ ...authentik, AUTHENTIK_API_TOKEN: 'tok' })).toThrow('go together');
+    expect(() => loadConfig({ ...authentik, AUTHENTIK_INVITATION_FLOW: 'invited' })).toThrow('go together');
+    expect(() => loadConfig({ ...authentik, AUTHENTIK_ENROLLMENT_FLOW: '../admin' })).toThrow('AUTHENTIK_ENROLLMENT_FLOW must be the slug of a flow');
+    expect(() => loadConfig({ ...authentik, AUTHENTIK_ENROLLMENT_FLOW: 'enroll', ...invited, AUTHENTIK_INVITATION_FLOW: 'a/b' })).toThrow('AUTHENTIK_INVITATION_FLOW must be the slug of a flow');
+    expect(() => loadConfig({ ...required, AUTHENTIK_ENROLLMENT_FLOW: 'enroll' })).toThrow('needs an authentik provider');
+    expect(authentikBaseUrl('https://example.org/sso/application/o/app/')).toBe('https://example.org/sso');
+    expect(authentikBaseUrl('https://example.org/dex')).toBeNull();
   });
 
   test('admin group mappings need OIDC_ADMIN_CLAIM_RULES while DEFAULT_ROLE=customer', () => {

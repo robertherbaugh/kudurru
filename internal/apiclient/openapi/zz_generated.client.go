@@ -3034,7 +3034,7 @@ type CatalogueCategory struct {
 
 // CatalogueIcon defines model for CatalogueIcon.
 type CatalogueIcon struct {
-	// Id The icon slug (the homarr-labs/dashboard-icons file name).
+	// Id The icon slug (the file name without .svg).
 	Id string `json:"id"`
 
 	// OnDark Path of the variant for dark backgrounds, when one exists.
@@ -9209,7 +9209,7 @@ type ClientInterface interface {
 
 	// GetCatalogueIcon One embedded logo (image/svg+xml)
 	//
-	// {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+	// {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
 	//
 	// Corresponds with GET /catalogue/icons/{file} (the `GetCatalogueIcon` operationId).
 	GetCatalogueIcon(ctx context.Context, file string, params *GetCatalogueIconParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -9784,7 +9784,7 @@ type ClientInterface interface {
 
 	// DisableExternalUserWithBody Disable an external account and revoke its credentials
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -9793,7 +9793,7 @@ type ClientInterface interface {
 
 	// DisableExternalUser Disable an external account and revoke its credentials
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -9802,7 +9802,7 @@ type ClientInterface interface {
 
 	// EnableExternalUserWithBody Enable an external account without restoring credentials
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -9811,7 +9811,7 @@ type ClientInterface interface {
 
 	// EnableExternalUser Enable an external account without restoring credentials
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -9820,7 +9820,7 @@ type ClientInterface interface {
 
 	// LogoutExternalUserWithBody Revoke all credentials of an external account
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -9829,7 +9829,7 @@ type ClientInterface interface {
 
 	// LogoutExternalUser Revoke all credentials of an external account
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -12161,7 +12161,7 @@ func (c *Client) ListCatalogueIcons(ctx context.Context, reqEditors ...RequestEd
 
 // GetCatalogueIcon One embedded logo (image/svg+xml)
 //
-// {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+// {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
 //
 // Corresponds with GET /catalogue/icons/{file} (the `GetCatalogueIcon` operationId).
 func (c *Client) GetCatalogueIcon(ctx context.Context, file string, params *GetCatalogueIconParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -13566,7 +13566,7 @@ func (c *Client) GetExternalUser(ctx context.Context, name string, reqEditors ..
 
 // DisableExternalUserWithBody Disable an external account and revoke its credentials
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes any type of body and a specified content type.
 //
@@ -13585,7 +13585,7 @@ func (c *Client) DisableExternalUserWithBody(ctx context.Context, name string, c
 
 // DisableExternalUser Disable an external account and revoke its credentials
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -13604,7 +13604,7 @@ func (c *Client) DisableExternalUser(ctx context.Context, name string, body Disa
 
 // EnableExternalUserWithBody Enable an external account without restoring credentials
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes any type of body and a specified content type.
 //
@@ -13623,7 +13623,7 @@ func (c *Client) EnableExternalUserWithBody(ctx context.Context, name string, co
 
 // EnableExternalUser Enable an external account without restoring credentials
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -13642,7 +13642,7 @@ func (c *Client) EnableExternalUser(ctx context.Context, name string, body Enabl
 
 // LogoutExternalUserWithBody Revoke all credentials of an external account
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes any type of body and a specified content type.
 //
@@ -13661,7 +13661,7 @@ func (c *Client) LogoutExternalUserWithBody(ctx context.Context, name string, co
 
 // LogoutExternalUser Revoke all credentials of an external account
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -29220,7 +29220,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetCatalogueIconWithResponse One embedded logo (image/svg+xml)
 	//
-	// {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+	// {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -29861,7 +29861,7 @@ type ClientWithResponsesInterface interface {
 
 	// DisableExternalUserWithBodyWithResponse Disable an external account and revoke its credentials
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -29870,7 +29870,7 @@ type ClientWithResponsesInterface interface {
 
 	// DisableExternalUserWithResponse Disable an external account and revoke its credentials
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -29879,7 +29879,7 @@ type ClientWithResponsesInterface interface {
 
 	// EnableExternalUserWithBodyWithResponse Enable an external account without restoring credentials
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -29888,7 +29888,7 @@ type ClientWithResponsesInterface interface {
 
 	// EnableExternalUserWithResponse Enable an external account without restoring credentials
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -29897,7 +29897,7 @@ type ClientWithResponsesInterface interface {
 
 	// LogoutExternalUserWithBodyWithResponse Revoke all credentials of an external account
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -29906,7 +29906,7 @@ type ClientWithResponsesInterface interface {
 
 	// LogoutExternalUserWithResponse Revoke all credentials of an external account
 	//
-	// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+	// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -54183,7 +54183,7 @@ func (c *ClientWithResponses) ListCatalogueIconsWithResponse(ctx context.Context
 
 // GetCatalogueIconWithResponse One embedded logo (image/svg+xml)
 //
-// {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+// {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -55322,7 +55322,7 @@ func (c *ClientWithResponses) GetExternalUserWithResponse(ctx context.Context, n
 
 // DisableExternalUserWithBodyWithResponse Disable an external account and revoke its credentials
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -55337,7 +55337,7 @@ func (c *ClientWithResponses) DisableExternalUserWithBodyWithResponse(ctx contex
 
 // DisableExternalUserWithResponse Disable an external account and revoke its credentials
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -55352,7 +55352,7 @@ func (c *ClientWithResponses) DisableExternalUserWithResponse(ctx context.Contex
 
 // EnableExternalUserWithBodyWithResponse Enable an external account without restoring credentials
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -55367,7 +55367,7 @@ func (c *ClientWithResponses) EnableExternalUserWithBodyWithResponse(ctx context
 
 // EnableExternalUserWithResponse Enable an external account without restoring credentials
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -55382,7 +55382,7 @@ func (c *ClientWithResponses) EnableExternalUserWithResponse(ctx context.Context
 
 // LogoutExternalUserWithBodyWithResponse Revoke all credentials of an external account
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -55397,7 +55397,7 @@ func (c *ClientWithResponses) LogoutExternalUserWithBodyWithResponse(ctx context
 
 // LogoutExternalUserWithResponse Revoke all credentials of an external account
 //
-// Requires the complete SQLite runtime, exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
+// Requires the exact UID/revision and current users.write authority. Revocation is local to Kudurru; no remote identity-provider session is ended. No retry or credential issuance.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

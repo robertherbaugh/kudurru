@@ -9,11 +9,11 @@ The images are for `linux/amd64` and `linux/arm64`.
 
 | Image | Use |
 |---|---|
-| `ghcr.io/robertherbaugh/kudurru:0.2.0` | The server. It has no shell and runs as uid 65532. |
-| `ghcr.io/robertherbaugh/kudurru:0.2.0-debug` | The same server with a BusyBox shell |
-| `ghcr.io/robertherbaugh/kudurru:0.2.0-hostnetwork` | For the [host network](docker.md#host-networking) |
-| `ghcr.io/robertherbaugh/kudurru-dnsdist:2.1.4-k0.2.0` | The dnsdist edge |
-| `ghcr.io/robertherbaugh/kudurru-keepalived:2.4.3-k0.2.0` | The keepalived supervisor for a virtual IP |
+| `ghcr.io/robertherbaugh/kudurru:0.2.1` | The server. It has no shell and runs as uid 65532. |
+| `ghcr.io/robertherbaugh/kudurru:0.2.1-debug` | The same server with a BusyBox shell |
+| `ghcr.io/robertherbaugh/kudurru:0.2.1-hostnetwork` | For the [host network](docker.md#host-networking) |
+| `ghcr.io/robertherbaugh/kudurru-dnsdist:2.1.4-k0.2.1` | The dnsdist edge |
+| `ghcr.io/robertherbaugh/kudurru-keepalived:2.4.3-k0.2.1` | The keepalived supervisor for a virtual IP |
 
 A release moves the tag `latest`. A release candidate has the suffix `-rc.<N>` and does not move it.
 For production, use a version number, not `latest`.
@@ -39,12 +39,13 @@ The Helm charts are at `oci://ghcr.io/robertherbaugh/charts/kudurru` and `oci://
 Install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), then run:
 
 ```sh
-cosign verify ghcr.io/robertherbaugh/kudurru:0.2.0 \
+cosign verify --new-bundle-format=false ghcr.io/robertherbaugh/kudurru:0.2.1 \
   --certificate-identity-regexp '^https://github\.com/robertherbaugh/kudurru/\.github/workflows/publish\.yml@refs/heads/release(-candidate)?$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 The command prints the verified signature. If it fails, do not use the image.
+Without `--new-bundle-format=false`, cosign 3 does not find the signature and shows `no matching signatures exist`.
 
 ## Verify a downloaded file
 
@@ -69,5 +70,3 @@ The result for each file is `OK`.
 
 A different workflow adds the Windows installers some minutes after the other files.
 For them, use `checksums-installers.txt` with its `.pem` and `.sig` files, and write `agent-installers` in place of `publish` in the command.
-
-NOTE: The project did not yet test these commands with a published release of the agent.

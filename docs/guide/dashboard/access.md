@@ -57,7 +57,7 @@ Your API tokens continue to work without a code.
 
 ## End a browser session
 
-**Browser sessions** lists the places where your account is signed in. A node with Kubernetes storage does not have this list.
+**Browser sessions** lists the places where your account is signed in.
 
 1. Find the session. **Current session** is the browser that you use now.
 2. Click the button in the column **Actions**. In a narrow window, scroll the table to the right.

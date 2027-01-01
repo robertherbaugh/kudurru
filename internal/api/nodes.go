@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -342,7 +344,14 @@ func (s *Server) infoMessages(ctx context.Context, _ *struct{}) (*messagesOutput
 		for _, c := range s.opts.Cache.Degraded() {
 			add(DiagnosisMessage{Severity: "warning", Source: "zonecache", Reason: c.Reason, Object: c.Builder, Message: c.String()})
 		}
-		if snap := s.opts.Cache.Snapshot(); snap != nil && snap.State == zonecache.FromSnapshot {
+		snap := s.opts.Cache.Snapshot()
+		if snap != nil {
+			loadErrors := snap.Objects.Lists().LoadErrors()
+			for _, name := range slices.Sorted(maps.Keys(loadErrors)) {
+				add(DiagnosisMessage{Severity: "warning", Source: "blocklists", Reason: policy.ReasonLoadFailed, Object: "BlockList/" + name, Message: loadErrors[name], Hint: policy.LoadFailedHint})
+			}
+		}
+		if snap != nil && snap.State == zonecache.FromSnapshot {
 			msg := "serving from the local.db snapshot while the store is unreachable"
 			if snap.Stale {
 				msg = "serving a stale local.db snapshot; names in primary and secondary zones answer SERVFAIL"
@@ -393,6 +402,9 @@ func (s *Server) infoMessages(ctx context.Context, _ *struct{}) (*messagesOutput
 		for _, m := range s.opts.DeviceMessages(ctx) {
 			add(m)
 		}
+	}
+	if m, ok := s.updateMessage(); ok {
+		add(m)
 	}
 	if s.opts.Central != nil {
 		if m, ok := centralMessage(s.opts.Central.State(), s.opts.Now()); ok {
@@ -445,6 +457,11 @@ func (s *Server) infoOperationalMessages(ctx context.Context, now time.Time, add
 			}
 		}
 	}
+	if m, ok := s.updateMessage(); ok {
+		if err := add(m); err != nil {
+			return err
+		}
+	}
 	if s.opts.Central != nil {
 		st := s.opts.Central.State()
 		if len(st.LastError) > maxInfoMessageText-len("the central database is unreachable: ") {
@@ -467,6 +484,21 @@ func (s *Server) infoOperationalMessages(ctx context.Context, now time.Time, add
 		}
 	}
 	return nil
+}
+
+// updateMessage says that a newer release exists. The dashboard links the
+// object Release/<tag> to the release on GitHub.
+func (s *Server) updateMessage() (DiagnosisMessage, bool) {
+	if s.opts.UpdateAvailable == nil {
+		return DiagnosisMessage{}, false
+	}
+	tag, ok := s.opts.UpdateAvailable()
+	if !ok {
+		return DiagnosisMessage{}, false
+	}
+	return DiagnosisMessage{Severity: "info", Source: "updates", Reason: "UpdateAvailable", Object: "Release/" + tag,
+		Message: fmt.Sprintf("kudurru %s is available; this node runs %s", tag, s.opts.Version.Version),
+		Hint:    "Read the release notes and make a backup before you upgrade. To stop this check, turn off updateCheck.enabled."}, true
 }
 
 // centralUnreachableAfter is how long the central database may be away

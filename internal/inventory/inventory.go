@@ -52,6 +52,7 @@ type Snapshot struct {
 	generation uint64
 	clients    []*Client
 	byIP       map[netip.Addr]claim
+	byMAC      map[string][]*Client
 }
 
 // Generation identifies one complete published snapshot on this process.
@@ -73,6 +74,33 @@ func (s *Snapshot) Lookup(ip netip.Addr, at time.Time) *Client {
 		return nil
 	}
 	return c.client
+}
+
+// IPv4s returns the IPv4 addresses that mac has now: those of its devices that
+// Lookup assigns to the same device. mac is in the form of Client.MACs.
+func (s *Snapshot) IPv4s(mac string, at time.Time) []netip.Addr {
+	if s == nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, c := range s.byMAC[mac] {
+		for _, ip := range c.IPs {
+			if ip.Is4() && s.Lookup(ip, at) == c {
+				out = append(out, ip)
+			}
+		}
+	}
+	return out
+}
+
+// indexMACs completes a snapshot before its publication.
+func (s *Snapshot) indexMACs() {
+	s.byMAC = make(map[string][]*Client, len(s.clients))
+	for _, c := range s.clients {
+		for _, mac := range c.MACs {
+			s.byMAC[mac] = append(s.byMAC[mac], c)
+		}
+	}
 }
 
 // Clients returns private copies, including stale devices, for diagnostics.
@@ -217,6 +245,7 @@ func (h *Holder) Replace(source string, revision uint64, records []Client) error
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+	snap.indexMACs()
 	snap.generation++
 	h.sources[source] = batch{revision: revision, clients: clients}
 	h.current.Store(snap)

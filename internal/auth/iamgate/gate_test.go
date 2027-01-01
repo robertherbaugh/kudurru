@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,13 +96,85 @@ func TestAdmissionWorkIsBoundedAndDoesNotRunHandlerWhileClosed(t *testing.T) {
 	for range 8 {
 		<-entered
 	}
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	// The ninth caller waits for its turn, but no longer than its deadline.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil).WithContext(ctx)
 	w := httptest.NewRecorder()
 	g.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("overloaded gate ran login") })).ServeHTTP(w, r)
 	close(release)
 	wg.Wait()
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "iam_migration_required") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("gate response: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// One page of the dashboard sends more requests at once than maxChecks. None is
+// refused, and those above the limit share one check that starts after them.
+func TestAdmissionBurstWaitsForOneFreshCheck(t *testing.T) {
+	entered, release := make(chan struct{}, 100), make(chan struct{})
+	var allowed atomic.Bool
+	var calls atomic.Int32
+	g := New(sourceFunc(func(ctx context.Context) (iammigrate.Status, *iammigrate.Bindings, error) {
+		calls.Add(1)
+		st := iammigrate.Status{State: iammigrate.Native, RemoteAllowed: allowed.Load()}
+		entered <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return st, nil, nil
+	}))
+	var first, burst sync.WaitGroup
+	for range maxChecks {
+		first.Go(func() {
+			if _, _, err := g.Capture(t.Context()); !errors.Is(err, ErrClosed) {
+				t.Error("a check that saw closed admission let its caller in")
+			}
+		})
+	}
+	for range maxChecks {
+		<-entered
+	}
+	var waiting atomic.Int32
+	for range 40 {
+		burst.Go(func() {
+			waiting.Add(1)
+			if _, _, err := g.Capture(t.Context()); err != nil {
+				t.Error("burst refused:", err)
+			}
+		})
+	}
+	// A caller that gives up does not end the check of the others.
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := g.Capture(gone); !errors.Is(err, ErrClosed) {
+		t.Fatal("canceled caller admitted")
+	}
+	for waiting.Load() < 40 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond) // from the counter into the queue
+	allowed.Store(true)
+	close(release)
+	first.Wait()
+	burst.Wait()
+	if n := calls.Load(); n != maxChecks+1 {
+		t.Fatalf("%d checks, want %d", n, maxChecks+1)
+	}
+	if _, _, err := g.Capture(t.Context()); err != nil || g.active != 0 {
+		t.Fatalf("gate did not drain: active=%d %v", g.active, err)
+	}
+}
+
+func TestAdmissionSharedCheckPanicStaysClosed(t *testing.T) {
+	g := New(sourceFunc(func(context.Context) (iammigrate.Status, *iammigrate.Bindings, error) { panic("source") }))
+	g.active = maxChecks
+	c := &sharedCheck{done: make(chan struct{})}
+	g.runShared(c)
+	<-c.done
+	if !errors.Is(c.err, ErrClosed) || g.active != maxChecks-1 {
+		t.Fatalf("panic: %v active=%d", c.err, g.active)
 	}
 }
 

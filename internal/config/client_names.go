@@ -4,6 +4,7 @@ import "github.com/robertherbaugh/kudurru/internal/clientnames"
 
 // ClientNames configures optional local observations, not authentication.
 type ClientNames struct {
+	LinkIPv6   bool       `koanf:"linkIPv6" json:"linkIPv6"`
 	ReversePTR ReversePTR `koanf:"reversePTR" json:"reversePTR"`
 }
 

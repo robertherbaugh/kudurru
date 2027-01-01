@@ -1078,9 +1078,16 @@ The connected socket determines the actual local IP and authority IP/port.
 A random 64-bit client cookie and the authority's opaque server cookie are
 scoped to that address pair. Echoes must match exactly; malformed cookies,
 incorrect echoes and missing cookies from established cookie peers refuse the
-response. Only the authority can verify its server-cookie MAC; the resolver
-checks response correlation, the connected peer, echo and length. Later COOKIE
-options are ignored as specified by RFC 7873.
+response. A COOKIE option of an illegal length (not 16–40 bytes) is always
+discarded (RFC 7873 section 5.3). If its first 8 bytes still echo the client
+cookie, the reply came from the authority, which does not implement cookies
+correctly; the `pool.ntp.org` servers, for example, echo only the client
+cookie. The resolver then treats it as an authority without cookies: it drops
+the learned server cookie, replaces the client cookie, sends no cookie for five
+minutes and asks the same question again once, without a cookie. Only the
+authority can verify its server-cookie MAC; the resolver checks response
+correlation, the connected peer, echo and length. Later COOKIE options are
+ignored as specified by RFC 7873.
 
 The transport cache holds at most 4,096 address pairs and is memory only.
 Server cookies expire after one hour without renewal by an identical echo;
@@ -1089,7 +1096,8 @@ changed cookies replace them. Client cookies rotate after a separately jittered
 pair. Authorities without cookies remain usable: probes stop for five minutes,
 then retry with a fresh client cookie, never the previously exposed value.
 
-A valid BADCOOKIE response permits one UDP retry with its new server cookie.
+A valid BADCOOKIE response permits one UDP retry with its new server cookie
+(a BADCOOKIE with an illegal length follows the rule above instead).
 A second BADCOOKIE falls back once to TCP; BADCOOKIE on TCP fails. Truncated
 UDP answers also use the existing TCP fallback. Each packet exchange, including
 cookie recovery and lowercase fallback, consumes the original query budget.

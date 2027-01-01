@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/netip"
 	"sync"
 	"time"
@@ -21,6 +22,11 @@ const (
 )
 
 var errCookie = errors.New("recursor: invalid authority DNS cookie")
+
+// errCookieIllegal is an errCookie for a reply whose echo was correct but
+// whose COOKIE option had an illegal length. Cookies are then off for that
+// peer, and the exchange may be sent again once without a cookie.
+var errCookieIllegal = fmt.Errorf("%w: illegal length", errCookie)
 
 // Cookies belong to a connected local IP and remote endpoint, not an NS name,
 // DNS question, client-supplied option, or validation/response cache entry.
@@ -97,8 +103,18 @@ func (j *cookieJar) prepare(m *dns.Msg, peer cookiePeer) cookieRequest {
 }
 
 // accept checks only the first COOKIE option per RFC7873 section5.3. Replies
-// have an 8-byte echo plus an 8..32-byte opaque server cookie. Even BADCOOKIE
-// must authenticate the echo before it can change state or trigger a retry.
+// have an 8-byte echo plus an 8..32-byte opaque server cookie (section5.2.3:
+// a server that answers SHALL send both). Even BADCOOKIE must authenticate the
+// echo before it can change state or trigger a retry.
+//
+// A reply with an illegal length is discarded, as section5.3 requires. If its
+// first 8 bytes still echo the client cookie, it came from this peer (an
+// off-path attacker cannot know the cookie), and the peer does not implement
+// cookies correctly: some answer with the client cookie only (all of
+// pool.ntp.org's since 2026-12-30). Cookies are then off for that peer as for
+// one without cookies (section5.1 permits disabled cookies, section7
+// interoperation): the learned server cookie is dropped, the client cookie is
+// replaced, and errCookieIllegal lets the caller ask again without a cookie.
 func (j *cookieJar) accept(m *dns.Msg, r cookieRequest) error {
 	var cookie *dns.EDNS0_COOKIE
 	var opt *dns.OPT
@@ -125,8 +141,9 @@ func (j *cookieJar) accept(m *dns.Msg, r cookieRequest) error {
 		}
 	}
 	var data []byte
+	illegal := false
 	if cookie != nil {
-		if !r.sent || len(cookie.Cookie) < 32 || len(cookie.Cookie) > 80 {
+		if !r.sent || len(cookie.Cookie) < 16 {
 			return errCookie
 		}
 		var err error
@@ -134,6 +151,7 @@ func (j *cookieJar) accept(m *dns.Msg, r cookieRequest) error {
 		if err != nil || subtle.ConstantTimeCompare(data[:8], r.client[:]) != 1 {
 			return errCookie
 		}
+		illegal = len(data) < 16 || len(data) > 40
 	} else if r.known || m.Rcode == dns.RcodeBadCookie {
 		return errCookie
 	}
@@ -144,7 +162,16 @@ func (j *cookieJar) accept(m *dns.Msg, r cookieRequest) error {
 	// A rotated/evicted in-flight request can finish, but cannot repopulate or
 	// overwrite current transport authority with its older cookie pair.
 	if p == nil || p.client != r.client || now.Before(p.created) || !now.Before(p.expires) {
+		if illegal {
+			return errCookieIllegal
+		}
 		return nil
+	}
+	if illegal {
+		p = freshCookie(now)
+		p.probeAfter = now.Add(cookieProbeDelay)
+		j.peers[r.peer] = p
+		return errCookieIllegal
 	}
 	if cookie != nil {
 		if !bytes.Equal(p.server, data[8:]) {

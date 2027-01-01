@@ -8,6 +8,7 @@ import (
 
 	"github.com/robertherbaugh/kudurru/api/v1alpha1"
 	"github.com/robertherbaugh/kudurru/internal/blocking"
+	"github.com/robertherbaugh/kudurru/internal/blocking/parser"
 	"github.com/robertherbaugh/kudurru/internal/listdata/catalogue"
 )
 
@@ -88,6 +89,18 @@ func TestBlockedServices(t *testing.T) {
 	if reasons[ReasonNotLoaded] != 2 || reasons[ReasonUnknownService] != 1 {
 		t.Errorf("diagnoses = %v", ix.Diagnoses())
 	}
+	// A service list that failed to compile is not loading (#332).
+	failed, _ := blocking.Rebuild(nil, []blocking.Spec{{Name: "service:youtube", Mode: blocking.ModeBlock,
+		Sources: []blocking.Source{blocking.BytesSource("s", parser.FormatAuto, []byte("PK\x03\x04\x00"))}}}, blocking.CompileOptions{})
+	in.Lists = failed
+	ix = Build(in, Options{Services: catalogue.NewHolder(nil)})
+	if nl, f := ix.NotLoaded(), ix.Failed(); !slices.Equal(nl, []string{"default/allow", "service:tiktok"}) || !slices.Equal(f, []string{"service:youtube"}) {
+		t.Errorf("NotLoaded = %v, Failed = %v", nl, f)
+	}
+	if !hasDiag(ix, "Policy", "default/kids", ReasonLoadFailed, `blockedServices "youtube"`) {
+		t.Errorf("no LoadFailed diagnosis: %v", ix.Diagnoses())
+	}
+	in.Lists = allow
 	// Safe search alone makes a decision filter.
 	d = ix.SelectPolicy(client("192.0.2.10"), time.Now())
 	if !d.Filters() || len(d.Selection.BlockLists()) != 0 {

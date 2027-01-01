@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { CatalogueService } from '../api/types';
-import { contentList, contentListName, ensureContentLists, missingContentLists } from './contentCategories';
+import { CONTENT_CATEGORIES, contentList, contentListName, ensureContentLists, missingContentLists } from './contentCategories';
 import { CURATED_LISTS } from './lists';
 import {
   categoryCounts,
@@ -84,18 +84,36 @@ describe('service selection', () => {
 });
 
 describe('content categories', () => {
-  it('are offered as well-known lists with their licence', () => {
+  it('are offered as well-known lists with their license', () => {
     const gambling = CURATED_LISTS.find((c) => c.id === 'blp-gambling');
     expect(gambling).toMatchObject({ publisher: 'Block List Project', format: 'domains', url: 'https://blocklistproject.github.io/Lists/alt-version/gambling-nl.txt', group: 'blp' });
-    expect(gambling?.licence).toContain('GPL-3.0');
-    expect(CURATED_LISTS.find((c) => c.id === 'blp-phishing')?.licence).toBe('Unlicense');
+    expect(gambling?.license).toContain('GPL-3.0');
+    expect(CURATED_LISTS.find((c) => c.id === 'blp-phishing')?.license).toBe('Unlicense');
     // OISD is GPL-3.0 (oisd.nl FAQ, the repository's LICENSE).
-    expect(CURATED_LISTS.find((c) => c.id === 'oisd-big')?.licence).toBe('GPL-3.0');
+    expect(CURATED_LISTS.find((c) => c.id === 'oisd-big')?.license).toBe('GPL-3.0');
+  });
+
+  it('offers the lists of HaGeZi, each with a name, a list name and a URL of its own', () => {
+    expect(CURATED_LISTS.find((c) => c.id === 'hagezi-doh-vpn-proxy-bypass')).toMatchObject({
+      publisher: 'HaGeZi',
+      format: 'adblock',
+      license: 'GPL-3.0',
+      url: 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh-vpn-proxy-bypass.txt',
+      group: 'hagezi',
+    });
+    expect(new Set(CURATED_LISTS.map((c) => c.id)).size).toBe(CURATED_LISTS.length);
+    expect(new Set(CURATED_LISTS.map((c) => c.url)).size).toBe(CURATED_LISTS.length);
+    for (const c of CONTENT_CATEGORIES) expect(contentListName(c)).toMatch(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])$/);
+    const bypass = CONTENT_CATEGORIES.find((c) => c.id === 'doh-vpn-proxy-bypass')!;
+    expect(contentList(bypass, 'home')).toMatchObject({
+      metadata: { name: 'hagezi-doh-vpn-proxy-bypass', namespace: 'home' },
+      spec: { mode: 'block', sources: [{ name: 'hagezi', format: 'adblock' }] },
+    });
   });
 
   it('creates the missing BlockLists of a policy, tolerating a concurrent create', async () => {
-    const existing = [contentList({ id: 'gambling', name: 'Gambling', group: 'content', description: '', file: 'gambling', size: '' }, 'home')];
-    const refs = ['ads-list', contentListName('gambling'), contentListName('porn'), contentListName('malware')];
+    const existing = [contentList({ publisher: 'blp', id: 'gambling', name: 'Gambling', group: 'content', description: '', file: 'gambling', size: '' }, 'home')];
+    const refs = ['ads-list', 'blp-gambling', 'blp-porn', 'blp-malware'];
     expect(missingContentLists(refs, existing, 'home').map((c) => c.id)).toEqual(['porn', 'malware']);
     const create = vi.fn((_k: 'blocklists', obj: { metadata: { name: string } }) =>
       obj.metadata.name === 'blp-malware' ? Promise.reject(new ApiError(409, 'conflict', 'exists')) : Promise.resolve(obj),

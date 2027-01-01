@@ -573,6 +573,41 @@ func (f stageFunc) Serve(req *pipeline.Request, _ pipeline.Next) (*pipeline.Resp
 	return f(req)
 }
 
+// TestUpdateMessage: both forms of GET /info/messages report a newer release.
+func TestUpdateMessage(t *testing.T) {
+	for name, captured := range map[string]bool{"live": false, "captured": true} {
+		t.Run(name, func(t *testing.T) {
+			available := true
+			h := newHarness(t, func(o *Options) {
+				o.Version.Version = "v0.2.0"
+				o.UpdateAvailable = func() (string, bool) { return "v0.3.0", available }
+				if captured {
+					o.InfoMessageReads = infoReadFunc(func(context.Context, time.Time, func(string, string, string, string, string, string) error) error {
+						return nil
+					})
+				}
+			})
+			find := func() (DiagnosisMessage, bool) {
+				var out List[DiagnosisMessage]
+				h.do(http.MethodGet, "/api/v1/info/messages", "viewer", nil).want(http.StatusOK).json(&out)
+				i := slices.IndexFunc(out.Items, func(m DiagnosisMessage) bool { return m.Reason == "UpdateAvailable" })
+				if i < 0 {
+					return DiagnosisMessage{}, false
+				}
+				return out.Items[i], true
+			}
+			m, ok := find()
+			if !ok || m.Severity != "info" || m.Object != "Release/v0.3.0" || m.Message != "kudurru v0.3.0 is available; this node runs v0.2.0" || m.Node == "" {
+				t.Fatalf("%v %+v", ok, m)
+			}
+			available = false
+			if m, ok := find(); ok {
+				t.Fatalf("up to date, still %+v", m)
+			}
+		})
+	}
+}
+
 // TestDeviceMessages: both forms of GET /info/messages show what the node says about its
 // devices.
 func TestDeviceMessages(t *testing.T) {

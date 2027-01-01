@@ -8,7 +8,10 @@
 //                                   oidc_logins row, 302 to the IdP; a page
 //                                   load that cannot start gets a 302 to
 //                                   /login?error=<key>&next= instead of the
-//                                   JSON error (the button is a plain link)
+//                                   JSON error (the button is a plain link).
+//                                   With signup=1 and an invite as next: the
+//                                   302 goes to the IdP's registration
+//                                   (auth/signup.ts), for up to an hour
 //   GET  /api/v1/auth/callback      single-use state bound to the cookie,
 //                                   code exchange, user, roles, session,
 //                                   audit auth.login, 302 to next; every
@@ -30,6 +33,7 @@ import { autoLinkOnSignIn } from '../auth/linking';
 import { isPageLoad, loginErrorRedirect, type LoginErrorKey } from '../auth/loginErrors';
 import { consumePendingLogin, countPendingLogins, describeError, insertPendingLogin, LOGIN_TTL_MS, LoginError, MAX_PENDING_LOGINS, oidcClientFor } from '../auth/oidc';
 import { locationOf, safeNext } from '../auth/safeNext';
+import { invitedEmail, SIGNUP_TTL_MS, signupClientFor } from '../auth/signup';
 import { clearSessionCookie, createSession, deleteSession, loginCookieName, serializeSessionCookie, sessionCookieName } from '../auth/sessions';
 import type { Config } from '../config';
 import { hashSecret, isSecretShaped, newSecret } from '../db/ids';
@@ -38,14 +42,14 @@ import type { PartialHandlerMap, RequestContext } from '../http/types';
 import { auditCtx } from '../services/audit';
 import { actorFromCtx, inTransaction, userLabel, type Actor } from '../services/types';
 
-/** The binding cookie of the sign-in: HttpOnly, SameSite=Lax, Path=/, Secure and __Host- on https, 10 minutes. */
+/** The binding cookie of the sign-in: HttpOnly, SameSite=Lax, Path=/, Secure and __Host- on https. One cookie serves every sign-in in flight, so it lives as long as the longest (a sign-up); expires_at of the oidc_logins row limits each one. */
 export function serializeLoginCookie(config: Pick<Config, 'secureCookies'>, value: string): string {
   return new Cookie(loginCookieName(config), value, {
     httpOnly: true,
     secure: config.secureCookies,
     sameSite: 'lax',
     path: '/',
-    maxAge: LOGIN_TTL_MS / 1000,
+    maxAge: SIGNUP_TTL_MS / 1000,
   }).serialize();
 }
 
@@ -120,11 +124,14 @@ async function startSignIn(ctx: RequestContext<'authLogin'>, next: string): Prom
   const nonce = newSecret();
   const codeVerifier = newSecret();
   // Discovery first (503 idp_unavailable), so nothing is stored for an IdP that is down.
-  const url = await client.authorizationUrl(ctx.log, { state, nonce, codeVerifier });
+  const authorizeUrl = await client.authorizationUrl(ctx.log, { state, nonce, codeVerifier });
+  const email = ctx.config.signup.flow !== null && ctx.query.get('signup') === '1' ? await invitedEmail(ctx.db, next, ctx.now) : null;
+  const signupExpiresAt = new Date(ctx.now.getTime() + SIGNUP_TTL_MS);
+  const signupUrl = email === null ? null : await signupClientFor(ctx.config).enrollmentUrl(ctx.log, authorizeUrl, email, signupExpiresAt);
   const existing = ctx.cookies.get(loginCookieName(ctx.config));
   const binding = isSecretShaped(existing) ? existing : newSecret();
-  await insertPendingLogin(ctx.db, { state, bindingHash: hashSecret(binding), nonce, codeVerifier, next, expiresAt: new Date(ctx.now.getTime() + LOGIN_TTL_MS) }, ctx.now);
-  return redirect(url.href, 302, [
+  await insertPendingLogin(ctx.db, { state, bindingHash: hashSecret(binding), nonce, codeVerifier, next, expiresAt: signupUrl ? signupExpiresAt : new Date(ctx.now.getTime() + LOGIN_TTL_MS) }, ctx.now);
+  return redirect((signupUrl ?? authorizeUrl).href, 302, [
     ['Set-Cookie', serializeLoginCookie(ctx.config, binding)],
     ['Cache-Control', 'no-store'],
   ]);
@@ -138,7 +145,7 @@ function startRefusalKey(e: unknown): LoginErrorKey {
 
 export const authHandlers: PartialHandlerMap = {
   authConfig: (ctx) => {
-    const body: AuthConfig = { displayName: ctx.config.oidc.displayName, devMode: ctx.config.devMode };
+    const body: AuthConfig = { displayName: ctx.config.oidc.displayName, devMode: ctx.config.devMode, signUp: ctx.config.signup.flow !== null };
     return Promise.resolve(json(body));
   },
 

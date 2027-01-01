@@ -677,7 +677,7 @@ export function memberInviteMail(m: MemberInviteMail): MailMessage {
     text: paragraphs(
       'Hello,',
       m.expiresAt
-        ? `You have been given access to the kudurru licenses of ${m.customerName} in the ${PRODUCT_NAME}. Sign in and accept the invite to see the licenses and download their keys:`
+        ? `You have been given access to the kudurru licenses of ${m.customerName} in the ${PRODUCT_NAME}. Open the link and accept the invite to see the licenses and download their keys:`
         : `You have been given access to the kudurru licenses of ${m.customerName} in the ${PRODUCT_NAME}. Sign in to see the licenses and download their keys:`,
       m.url,
       m.expiresAt && `The link works until ${m.expiresAt.toISOString().slice(0, 16).replace('T', ' ')} (UTC). Anyone who signs in with it gets access, so do not forward it.`,

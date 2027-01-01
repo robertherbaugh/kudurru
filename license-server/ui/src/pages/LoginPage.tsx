@@ -2,7 +2,8 @@
 // button that starts the OIDC flow on the server (GET /api/v1/auth/login
 // with next=, a full page load), the reason a sign-in failed (?error= from
 // the callback, a short fixed code) and the way to a free personal key
-// without an account. A visitor who is already signed in goes on to next.
+// without an account. A visitor who comes from an invite link can also
+// create an account when the server offers it (AuthConfig.signUp). A visitor who is already signed in goes on to next.
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -72,6 +73,11 @@ export function safeNext(raw: string | null): string {
   return raw;
 }
 
+/** Whether `next` is the page of an invite (/invites/<token>). */
+export function isInvitePath(next: string): boolean {
+  return /^\/invites\/[^/?#]+$/.test(next);
+}
+
 export default function LoginPage() {
   const client = useApi();
   const loc = useLocation();
@@ -87,6 +93,7 @@ export default function LoginPage() {
   }, [signedIn, next, navigate]);
 
   if (session.isPending || signedIn) return <FullPageSpinner label="Connecting to the license portal" />;
+  const signUp = Boolean(config.data?.signUp) && isInvitePath(next);
   const failed = error ? signInError(error) : null;
   return (
     <Center role="main" minHeight="100dvh" padding={4}>
@@ -101,7 +108,13 @@ export default function LoginPage() {
           </VStack>
           {failed ? <Banner status="error" title={failed.title} description={failed.description} /> : null}
           {config.data?.devMode ? <Banner status="warning" title="Development mode" description="This portal signs keys with a test key that no kudurru release trusts." /> : null}
-          <Button label={config.data?.displayName || 'Sign in'} variant="primary" width="100%" href={client.href('authLogin', {}, { next })} />
+          {signUp ? (
+            <VStack gap={2}>
+              <Text as="p">You have an invite. Create an account to accept it, or sign in if you already have one.</Text>
+              <Button label="Create account" variant="primary" width="100%" href={client.href('authLogin', {}, { next, signup: '1' })} />
+            </VStack>
+          ) : null}
+          <Button label={config.data?.displayName || 'Sign in'} variant={signUp ? 'secondary' : 'primary'} width="100%" href={client.href('authLogin', {}, { next })} />
           <Text as="p" type="supporting">
             <Link href={LICENSE_PAGE_URL} isExternalLink>
               Request a free personal key without an account

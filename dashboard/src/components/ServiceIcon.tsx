@@ -1,13 +1,13 @@
 // The one logo/monogram component (services, safe-search engines and,
-// through ProviderIcon, upstream providers): the SVG the catalogue names (`icon`, a public API path served from the binary,
-// ux-plan C4, from homarr-labs/dashboard-icons; `iconOnDark` replaces it
+// through ProviderIcon, upstream providers): the SVG the catalog names (`icon`, a public API path served from the binary,
+// ux-plan C4, see icons/PROVENANCE.md in the catalog; `iconOnDark` replaces it
 // on dark backgrounds, switched in CSS like the brand logo) or, when there
 // is none or it fails to load, a monogram on a theme hue picked from the ID.
 // The name is always text next to it, so the image is decorative.
 //
 // A logo and a monogram take the same size × size square: the artwork
-// (most dashboard-icons SVGs are not square: Netflix is 282 × 512, Hulu
-// 512 × 169) is contained and centred in it.
+// (many of the SVGs are not square: Netflix is 282 × 512, Hulu
+// 512 × 169) is contained and centered in it.
 import { Text } from '@astryxdesign/core/Text';
 import { useState } from 'react';
 import { useApi } from '../api/context';
