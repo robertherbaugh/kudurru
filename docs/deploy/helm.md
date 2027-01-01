@@ -266,7 +266,7 @@ For clients that use the Service directly, set `service.api.sessionAffinity: Cli
 - Let the proxy replace the `X-Forwarded-For` header that clients send.
 - Set `externalTrafficPolicy: Local` on the Service of the Ingress controller. If not, the proxy can get the address of a Kubernetes node.
 
-To check this, send one login with a wrong password:
+To check this, send one login with a wrong password from a client network:
 
 ```sh
 curl -H 'X-Forwarded-For: 203.0.113.1' -H 'Content-Type: application/json' \
@@ -275,7 +275,13 @@ kubectl -n kudurru-system logs -l app.kubernetes.io/name=kudurru --prefix --tail
 ```
 
 `client` must be your address. If it is `203.0.113.1`, the configuration is wrong.
-Without Kubernetes, set `log.level` to `debug` and read `client` in the line `api request`.
+With `mode=standalone` or without Kubernetes, set `log.level` to `debug` and read `client` in the line `api request`.
+
+`kudurru doctor` warns about a range that is too wide. In a pod, give it the configuration file:
+
+```sh
+kubectl -n kudurru-system exec deployment/kudurru -- kudurru doctor --config /etc/kudurru/node/kudurru.yaml
+```
 
 ### Storage
 

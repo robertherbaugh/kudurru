@@ -114,8 +114,8 @@ by scopes, and can never mint a broader or longer-lived token.
 ## Hardening checklist for operators
 
 - Serve the API over TLS (a certificate, `tls.auto: selfsigned`, or a
-  TLS-terminating proxy listed in `listeners.api.trustedProxies`). List
-  only the proxy there ([rules and a check](docs/deploy/helm.md#trusted-proxies)).
+  TLS-terminating proxy listed in `listeners.api.trustedProxies`:
+  [rules and a check](docs/deploy/helm.md#trusted-proxies)).
 - Set `KUDURRU_ENCRYPTION_KEY` from a secret store and rotate it with
   `KUDURRU_ENCRYPTION_KEY_PREVIOUS`.
 - Change the generated first-boot admin password; prefer OIDC for people
