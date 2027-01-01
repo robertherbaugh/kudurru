@@ -163,14 +163,14 @@ func TestCatalogueIcons(t *testing.T) {
 	if icons["twitter"] != (IconRef{Icon: "/api/v1/catalogue/icons/x.svg", IconOnDark: "/api/v1/catalogue/icons/x-light.svg"}) {
 		t.Errorf("twitter icon = %+v", icons["twitter"])
 	}
-	if icons["roblox"] != (IconRef{}) {
-		t.Errorf("roblox has no logo, got %+v", icons["roblox"])
+	if icons["bet365"] != (IconRef{}) {
+		t.Errorf("bet365 has no logo, got %+v", icons["bet365"])
 	}
 	var engines List[SafeSearchEngine]
 	h.do(http.MethodGet, "/api/v1/catalogue/safesearch", "viewer", nil).want(http.StatusOK).json(&engines)
 	for _, e := range engines.Items {
-		if (e.ID == "pixabay") != (e.Icon == "") {
-			t.Errorf("engine %s icon %q", e.ID, e.Icon)
+		if e.Icon == "" {
+			t.Errorf("engine %s has no icon", e.ID)
 		}
 	}
 
@@ -196,7 +196,7 @@ func TestCatalogueIcons(t *testing.T) {
 	if r.Body.Len() != 0 || r.Header().Get("ETag") != ic.ETag {
 		t.Errorf("304 with %d bytes, ETag %q", r.Body.Len(), r.Header().Get("ETag"))
 	}
-	h.do(http.MethodGet, "/api/v1/catalogue/icons/roblox.svg", "", nil).want(http.StatusNotFound)
+	h.do(http.MethodGet, "/api/v1/catalogue/icons/bet365.svg", "", nil).want(http.StatusNotFound)
 	h.do(http.MethodGet, "/api/v1/catalogue/icons/cloudflare", "", nil).want(http.StatusNotFound)
 	h.do(http.MethodGet, "/api/v1/catalogue/icons/..%2fcatalogue.json", "", nil).want(http.StatusNotFound)
 }

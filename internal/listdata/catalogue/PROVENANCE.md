@@ -7,9 +7,9 @@ SPDX-License-Identifier: Apache-2.0
 | File | `catalogue.json` (this directory), embedded into the kudurru binary by `internal/listdata/catalogue` (`go:embed`) |
 | Purpose | `Policy.spec.blockedServices` and `Policy.spec.safeSearch` (dev-docs/design-record.md §7, D60) |
 | Schema version | 2 |
-| Catalogue version | `2026.10.12` |
-| SHA-256 | `110d1368d6f2d6c38d23c0555f54b9ea195d3f74c95abb79edfa9caefe0a300f` |
-| Size | 73,250 bytes, 15 categories, 150 services, 7 safe-search engines (74 services name a logo, `icon`: see `icons/PROVENANCE.md`) |
+| Catalogue version | `2027.01.01` |
+| SHA-256 | `2a44c123c6f319655302305d255a0fbe4255d581a5d710313c17d9794128d851` |
+| Size | 75,840 bytes, 16 categories, 152 services, 7 safe-search engines (126 services name a logo, `icon`: see `icons/PROVENANCE.md`) |
 | License | Apache-2.0, Copyright 2026 Robert Herbaugh and the kudurru contributors (`LICENSE` in this directory). Core code uses the Kudurru Community License; other folders have their own notices; this data stays Apache-2.0 on purpose (D164), so it can be published and reused on its own |
 | Author | kudurru; every entry written by hand for kudurru from the sources in the tables below |
 | Not used | AdGuard Home's blocked-services and safe-search tables (GPL-3.0) and any other copyleft source: they were neither copied nor consulted |
@@ -48,6 +48,7 @@ kudurru-authored names, descriptions and sort order; the icons name
 | category | forums | Forums and Q&A | 110 | `messages-square` | 3 |
 | category | productivity | Productivity and cloud storage | 120 | `cloud` | 11 |
 | category | vpn | VPN and proxy | 130 | `shield` | 11 |
+| category | browser-dns | Browser encrypted DNS | 135 | `globe-lock` | 2 |
 | category | crypto | Cryptocurrency exchanges | 140 | `bitcoin` | 7 |
 | category | other | Other | 1000 | `shapes` | 0 |
 
@@ -98,6 +99,7 @@ kudurru-authored names, descriptions and sort order; the icons name
 | service | expressvpn | ExpressVPN | vpn | 1 | first-party domains of the service |
 | service | facebook | Facebook | social | 8 | first-party domains of the service; host names from http://web.archive.org/web/20250616231514/https://www.workplace.com/resources/tech/it-configuration/networking and the other pages under Domain citations |
 | service | fanduel | FanDuel | gambling | 2 | first-party domains of the service; licensed domains from https://www.gamblingcommission.gov.uk/public-register/business/detail/domain-names/43990 and https://igamingontario.ca/en/player/regulated-igaming-market |
+| service | firefox-doh | Firefox DNS over HTTPS | browser-dns | 1 | https://support.mozilla.org/en-US/kb/canary-domain-use-application-dnsnet |
 | service | fortnite | Fortnite | gaming | 1 | first-party domains of the service |
 | service | foxnews | Fox News | news | 1 | first-party domains of the service |
 | service | gemini | Google Gemini | ai | 6 | first-party domains of the service; host names from https://knowledge.workspace.google.com/admin/gemini/gemini-app-firewall-settings and the other pages under Domain citations |
@@ -111,6 +113,7 @@ kudurru-authored names, descriptions and sort order; the icons name
 | service | huggingface | Hugging Face | ai | 3 | first-party domains of the service; host names from https://huggingface.co/docs/hub/models-downloading and https://huggingface.co/docs/hub/spaces-embed |
 | service | hulu | Hulu | video | 3 | first-party domains of the service |
 | service | icloud | iCloud | productivity | 4 | first-party domains of the service; iCloud host names from https://support.apple.com/en-us/101555 |
+| service | icloud-private-relay | iCloud Private Relay | browser-dns | 2 | https://developer.apple.com/support/prepare-your-network-for-icloud-private-relay/ |
 | service | imgur | Imgur | social | 2 | first-party domains of the service |
 | service | instagram | Instagram | social | 3 | first-party domains of the service; host names from https://developers.facebook.com/documentation/business-messaging/instagram-messaging/features/ig-me-links and https://developers.facebook.com/documentation/threads/threads-profiles |
 | service | itchio | itch.io | gaming | 2 | first-party domains of the service; host names from https://itch.io/ |

@@ -16,7 +16,7 @@ import (
 // Icon size limits: the binary carries every icon (D75 size budget).
 const (
 	maxIconBytes  = 16 << 10
-	maxIconsBytes = 256 << 10
+	maxIconsBytes = 320 << 10
 )
 
 // safeElements are the SVG elements an icon may use: shapes, paint
@@ -165,28 +165,50 @@ func TestCheckSVG(t *testing.T) {
 	}
 }
 
-// TestIconProvenance: every embedded icon has its row with its SHA-256,
-// the licence is Apache-2.0 and the commit is recorded.
+// TestIconProvenance: every embedded icon has its row with its SHA-256 in
+// the section of exactly one source, and every source records its commit,
+// its license and the digest of the license text that is here.
 func TestIconProvenance(t *testing.T) {
-	prov := IconProvenance()
-	if !strings.Contains(prov, "SPDX-License-Identifier: Apache-2.0") || !strings.Contains(IconLicense(), "Version 2.0, January 2004") {
-		t.Error("icons licence: PROVENANCE.md or LICENSE is not Apache-2.0")
+	phrases := map[string]string{
+		"Apache-2.0": "Version 2.0, January 2004", "CC0-1.0": "CC0 1.0 Universal",
+		"MIT": "Copyright (c) 2023 LobeHub", "CC-BY-4.0": "Attribution 4.0 International",
 	}
-	if !regexp.MustCompile("Upstream commit \\| `[0-9a-f]{40}`").MatchString(prov) {
-		t.Error("PROVENANCE.md records no upstream commit")
+	sections := map[string]string{}
+	for _, part := range strings.Split(IconProvenance(), "\n## ")[1:] {
+		name, body, _ := strings.Cut(part, "\n")
+		sections[name] = body
+	}
+	commit := regexp.MustCompile("Upstream commit \\| `[0-9a-f]{40}`")
+	row := regexp.MustCompile("(?m)^\\| `([^`]+)` \\| `[^`]+\\.svg` \\| (\\d+) \\| [^|]+ \\| `([0-9a-f]{64})` \\| [^|]+ \\|$")
+	rows := map[string]string{}
+	for _, src := range IconSources() {
+		sec := sections[src.Name]
+		if !strings.Contains(sec, "SPDX-License-Identifier: "+src.License+"\n") || !commit.MatchString(sec) {
+			t.Errorf("%s: PROVENANCE.md has no section with license %s and a commit", src.Name, src.License)
+		}
+		text := src.Text()
+		if want := phrases[src.License]; want == "" || !strings.Contains(text, want) {
+			t.Errorf("%s: %s is not the text of %s", src.Name, src.LicenseFile, src.License)
+		}
+		if sum := sha256.Sum256([]byte(text)); !strings.Contains(sec, hex.EncodeToString(sum[:])) {
+			t.Errorf("%s: PROVENANCE.md does not record the SHA-256 %x of %s", src.Name, sum, src.LicenseFile)
+		}
+		for _, m := range row.FindAllStringSubmatch(sec, -1) {
+			if rows[m[1]] != "" {
+				t.Errorf("PROVENANCE.md has two rows for %s", m[1])
+			}
+			rows[m[1]] = m[2] + " " + m[3]
+		}
 	}
 	for _, s := range IconSlugs() {
 		ic, _ := Icon(s)
-		sum := sha256.Sum256(ic.SVG)
-		row := fmt.Sprintf("| `%s` | `svg/%s.svg` | %d | ", s, s, len(ic.SVG))
-		i := strings.Index(prov, row)
-		if i < 0 {
-			t.Errorf("PROVENANCE.md has no row %q", row)
-			continue
+		if want := fmt.Sprintf("%d %x", len(ic.SVG), sha256.Sum256(ic.SVG)); rows[s] != want {
+			t.Errorf("PROVENANCE.md row of %s records %q, want %q", s, rows[s], want)
 		}
-		if line := prov[i : strings.IndexByte(prov[i:], '\n')+i]; !strings.Contains(line, "`"+hex.EncodeToString(sum[:])+"`") {
-			t.Errorf("row of %s does not record SHA-256 %x", s, sum)
-		}
+		delete(rows, s)
+	}
+	for s := range rows {
+		t.Errorf("PROVENANCE.md has a row for %s, which is not embedded", s)
 	}
 }
 
@@ -214,8 +236,8 @@ func TestCatalogueIcons(t *testing.T) {
 	if svc, _ := c.Service("twitter"); svc.IconSlug() != "x" {
 		t.Errorf("twitter icon = %q", svc.IconSlug())
 	}
-	if svc, _ := c.Service("roblox"); svc.IconSlug() != "" {
-		t.Errorf("roblox icon = %q, want none", svc.IconSlug())
+	if svc, _ := c.Service("bet365"); svc.IconSlug() != "" {
+		t.Errorf("bet365 icon = %q, want none", svc.IconSlug())
 	}
 	byID := Service{ID: "netflix"}
 	if byID.IconSlug() != "netflix" {

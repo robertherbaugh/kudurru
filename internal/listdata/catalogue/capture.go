@@ -123,7 +123,7 @@ func boundedServices(services []Service, limit int, remaining *int) bool {
 		if len(s.Rules) > maxRules || len(s.Requires) > maxHints || len(s.Related) > maxHints {
 			return false
 		}
-		if !takeStrings(remaining, s.ID, s.Name, s.Category, s.Source, s.Icon, s.Note, s.origin) ||
+		if !takeStrings(remaining, s.ID, s.Name, s.Category, s.Source, s.Icon, s.Note, s.Response, s.origin) ||
 			!takeStrings(remaining, s.Rules...) || !takeStrings(remaining, s.Requires...) || !takeStrings(remaining, s.Related...) {
 			return false
 		}

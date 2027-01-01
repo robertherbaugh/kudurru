@@ -1,6 +1,7 @@
 package blocking
 
 import (
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -196,6 +197,64 @@ func TestSafeSearchAndBlockedServicesEndToEnd(t *testing.T) {
 	resp, err := chain.Serve(&pipeline.Request{Msg: query("www.google.com.", dns.TypeA, false), Client: pipeline.Client{Addr: addrPort("10.0.90.5")}})
 	if err != nil || resp.Status != pipeline.StatusForwarded {
 		t.Errorf("disabled: %v %v", resp, err)
+	}
+}
+
+// TestBrowserOptOutNames: a blocked name of the category browser-dns is
+// NXDOMAIN under every block response and whichever list blocks it, and the
+// answers of other names do not change.
+func TestBrowserOptOutNames(t *testing.T) {
+	svc, _ := engine.Rebuild(nil, catalogue.Embedded().Specs(), engine.CompileOptions{})
+	own := compileLists(t, map[string][]string{"default/own": {"||use-application-dns.net^", "||ads.example^"}}, map[string]engine.Mode{"default/own": engine.ModeBlock})
+	lists, err := engine.NewSnapshot(3, append(svc.Lists(), own.Lists()...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := bl("own", "block", urlSource)
+	custom.Spec.Response, custom.Spec.CustomIP = "customIP", &v1alpha1.CustomIP{V4: "203.0.113.9"}
+	for name, spec := range map[string]v1alpha1.PolicySpec{
+		"zeroIP":     {BlockedCategories: []string{"browser-dns"}},
+		"refused":    {BlockedCategories: []string{"browser-dns"}, BlockMode: "refused"},
+		"block page": {BlockedCategories: []string{"browser-dns"}, BlockMode: "blockPage"},
+		"own list":   {BlockListRefs: []string{"own"}},
+		"allow only": {AllowOnly: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec.ClientGroupRefs = []string{"default"}
+			ix := policy.Build(policy.Input{
+				ClientGroups: []*v1alpha1.ClientGroup{cg("default", v1alpha1.ClientMatcher{CIDR: "10.0.0.0/8"})},
+				Policies:     []*v1alpha1.Policy{{ObjectMeta: meta("default"), Spec: spec}},
+				BlockLists:   []*v1alpha1.BlockList{custom},
+				Lists:        lists,
+			}, policy.Options{Services: catalogue.NewHolder(nil)})
+			st, err := New(Options{Index: policy.Static{Idx: ix}, BlockPageV4: netip.MustParseAddr("192.0.2.7")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			chain := pipeline.MustNew(identify.New(policy.Static{Idx: ix}, nil), st, safeUpstream())
+			ask := func(q string) *pipeline.Response {
+				t.Helper()
+				resp, err := chain.Serve(&pipeline.Request{Msg: query(q, dns.TypeA, true), Client: pipeline.Client{Addr: addrPort("10.0.0.5")}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return resp
+			}
+			names := []string{"use-application-dns.net."}
+			if name != "own list" {
+				names = append(names, "mask.icloud.com.", "mask-h2.icloud.com.")
+			}
+			for _, q := range names {
+				if r := ask(q); r.Status.Class() != pipeline.ClassBlocked || r.Msg.Rcode != dns.RcodeNameError || len(r.Msg.Answer) != 0 {
+					t.Errorf("%s: %s %s %v, want a blocked NXDOMAIN", q, r.Status, dns.RcodeToString[r.Msg.Rcode], r.Msg.Answer)
+				}
+			}
+			if name == "own list" {
+				if got := answers(ask("ads.example.").Msg); !slices.Equal(got, []string{"ads.example.\t600\tIN\tA\t203.0.113.9"}) {
+					t.Errorf("another name of the list: %q", got)
+				}
+			}
+		})
 	}
 }
 

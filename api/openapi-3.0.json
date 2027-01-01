@@ -1006,7 +1006,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "description": "The icon slug (the homarr-labs/dashboard-icons file name).",
+            "description": "The icon slug (the file name without .svg).",
             "type": "string"
           },
           "onDark": {
@@ -19843,7 +19843,7 @@
     },
     "/catalogue/icons/{file}": {
       "get": {
-        "description": "{file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with \u003cimg\u003e; the logos are trademarks of their owners and identify the service only.",
+        "description": "{file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with \u003cimg\u003e; the logos are trademarks of their owners and identify the service only.",
         "operationId": "getCatalogueIcon",
         "parameters": [
           {

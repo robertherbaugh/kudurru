@@ -8,6 +8,16 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- **Lists of HaGeZi as content categories.** A policy can turn on 27 topic lists of HaGeZi, which are updated
+  daily: gambling, adult content, threat feeds, trackers of devices and more. One blocks the servers of encrypted
+  DNS, VPN, Tor and proxy services. The New list wizard has them too, with Multi NORMAL, PRO++ and ULTIMATE. The
+  lists of the Block List Project stay, and the dashboard now says that the project has not updated
+  them since July 2026 (D466).
+- **The category Browser encrypted DNS** in the blocked services keeps Firefox from turning on DNS over HTTPS
+  by itself and turns off iCloud Private Relay. kudurru now answers these names with NXDOMAIN when anything blocks them,
+  whatever the block response is, because Mozilla and Apple specify that answer (D466).
+- Logos for 50 more blocked services, Pixabay, Quad9 and OpenDNS, from Simple Icons, Lobe Icons, selfh.st Icons and
+  Dashboard Icons (D467).
 - **Accounts for invited people in the license portal.** A person who opens an invite link
   without an account can now choose **Create account** on the sign-in page. It opens a flow in
   authentik that works only with an invitation, asks for a passkey, a password or both, and comes
