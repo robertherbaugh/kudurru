@@ -97,6 +97,35 @@ func TestNeighborsDoNotAskOrWaitForARemoteAddress(t *testing.T) {
 	}
 }
 
+// Clients behind a router do not use the tries of the local network.
+func TestNeighborsRemoteClientsLeaveTheTries(t *testing.T) {
+	k := &kernel{now: t0, entries: []neighbor{entry("192.0.2.5", 5, 0)}, answers: map[netip.Addr]byte{ip("fd00::5"): 5}}
+	n := k.neighbors()
+	for i := range 10 * maxDemand {
+		n.Lookup(ip(fmt.Sprintf("2001:db8::%x", i+1)), t0)
+	}
+	if k.reads != 0 {
+		t.Errorf("remote clients made %d reads of the kernel table", k.reads)
+	}
+	if mac, v4 := n.Lookup(ip("fd00::5"), t0); mac == "" || len(v4) != 1 {
+		t.Errorf("local device after many remote clients: %q %v", mac, v4)
+	}
+}
+
+func TestNetworkCache(t *testing.T) {
+	now, reads := t0, 0
+	c := networkCache{now: func() time.Time { return now }, read: func() *networks {
+		reads++
+		return newNetworks(nil, nil, []network{{netip.MustParsePrefix(fmt.Sprintf("fd00:%d::/64", reads)), true}})
+	}}
+	if !c.contains(ip("fd00:1::5")) || c.contains(ip("fd00:2::5")) || reads != 1 {
+		t.Errorf("first networks, %d reads", reads)
+	}
+	if now = now.Add(pollInterval); !c.contains(ip("fd00:2::5")) || reads != 2 {
+		t.Errorf("networks not read again, %d reads", reads)
+	}
+}
+
 func TestNeighborsSilentDevice(t *testing.T) {
 	k := &kernel{now: t0}
 	n := k.neighbors()
@@ -150,6 +179,25 @@ func TestNeighborsBoundRequests(t *testing.T) {
 	}
 }
 
+// A list longer than the bound is asked for in parts, so each address has its
+// turn.
+func TestNeighborsResolveALongList(t *testing.T) {
+	k := &kernel{now: t0, answers: map[netip.Addr]byte{ip("192.0.2.200"): 5}}
+	n := k.neighbors()
+	var all []netip.Addr
+	for i := range 254 {
+		all = append(all, ip(fmt.Sprintf("192.0.2.%d", i+1)))
+	}
+	var got []netip.Addr
+	for s := range 3 {
+		k.now = t0.Add(time.Duration(s) * minRetry)
+		got = n.Resolve("02:00:00:00:00:05", all, k.now)
+	}
+	if !slices.Equal(got, ips("192.0.2.200")) {
+		t.Errorf("got %v after asking for %d addresses", got, len(k.asked))
+	}
+}
+
 // Queries that arrive together share one try, and none of them hangs.
 func TestNeighborsShareATry(t *testing.T) {
 	for range 200 {
@@ -186,24 +234,24 @@ func TestNeighborsFirstQueryReadsTheKernel(t *testing.T) {
 	}
 }
 
-func TestNeighborsBoundKernelReads(t *testing.T) {
+func TestNeighborsBoundTries(t *testing.T) {
 	k := &kernel{now: t0}
 	n := k.neighbors()
 	for range 50 {
-		n.Lookup(ip("2001:db8::1"), t0)
+		n.Lookup(ip("fd00::1"), t0)
 	}
-	if k.reads != 1 {
-		t.Fatalf("one unknown address made %d reads in a second", k.reads)
+	if len(k.asked) != 1 {
+		t.Fatalf("one unknown address made %d requests in a second", len(k.asked))
 	}
 	for i := range 500 {
-		n.Lookup(ip(fmt.Sprintf("2001:db8::1:%x", i)), t0)
+		n.Lookup(ip(fmt.Sprintf("fd00::1:%x", i)), t0)
 	}
-	if k.reads != maxDemand {
-		t.Fatalf("a flood made %d reads in a second, want %d", k.reads, maxDemand)
+	if len(k.asked) != maxDemand {
+		t.Fatalf("a flood made %d requests in a second, want %d", len(k.asked), maxDemand)
 	}
 	// The next second finds a device that appeared.
-	k.now, k.entries = t0.Add(time.Second), []neighbor{entry("2001:db8::1", 1, 0)}
-	if mac, _ := n.Lookup(ip("2001:db8::1"), k.now); mac == "" {
+	k.now, k.entries = t0.Add(time.Second), []neighbor{entry("fd00::1", 1, 0)}
+	if mac, _ := n.Lookup(ip("fd00::1"), k.now); mac == "" {
 		t.Fatal("not retried")
 	}
 }

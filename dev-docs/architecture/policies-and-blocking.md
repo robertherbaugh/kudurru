@@ -390,9 +390,11 @@ flowchart TD
   hop limit of 1, which makes the kernel ask. The answer to the query needs the
   same resolution. A device answers in a few milliseconds.
 - Only addresses on a connected network with MAC addresses are asked for. A
-  query from behind a router never waits.
+  query from behind a router never waits and uses no try.
+- A query waits 100 ms at most for the answer of its IPv6 address, and then 100 ms
+  at most for its IPv4 address. A later answer counts for the next try.
 - Bounds: 20 tries and 128 requests per second for the process, one try at a
-  time for a device, and a delay from 1 second that doubles to 10 minutes for a
+  time for a device (a longer list of IPv4 matchers is asked for in parts), and a delay from 1 second that doubles to 10 minutes for a
   device that stays unknown. Requests without an answer occupy the kernel table,
   which has 1,024 entries by default. During a flood from forged addresses, a
   new address can be identified by its own address only.

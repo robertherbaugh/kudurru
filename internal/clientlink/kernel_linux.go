@@ -84,52 +84,44 @@ func parseNeighbor(b []byte) (neighbor, bool) {
 	return neighbor{ip: ip, mac: [6]byte(mac), age: age}, true
 }
 
-// onLink reports whether addr is on a directly connected network whose
-// interface has MAC addresses, so that a neighbor request can find it.
-func onLink(addr netip.Addr) bool {
-	if addr.Is6() && addr.IsLinkLocalUnicast() {
-		link, err := net.InterfaceByName(addr.Zone())
-		if index, e := strconv.Atoi(addr.Zone()); e == nil {
-			link, err = net.InterfaceByIndex(index)
-		}
-		return err == nil && hasMACs(*link)
-	}
+// readNetworks returns the networks of the interfaces with MAC addresses. A
+// host with a /128 address has its IPv6 network in the routes only.
+func readNetworks() *networks {
+	zones, own, all := map[string]bool{}, map[netip.Addr]bool{}, []network(nil)
 	links, err := net.Interfaces()
 	if err != nil {
-		return false
+		return newNetworks(nil, nil, nil)
 	}
-	usable := map[string]bool{}
 	for _, link := range links {
 		if !hasMACs(link) {
 			continue
 		}
-		usable[link.Name] = true
+		zones[link.Name], zones[strconv.Itoa(link.Index)] = true, true
 		addrs, err := link.Addrs()
 		if err != nil {
 			continue
 		}
 		for _, a := range addrs {
-			if p, err := netip.ParsePrefix(a.String()); err == nil && p.Masked().Contains(addr) {
-				return p.Addr() != addr
+			if p, err := netip.ParsePrefix(a.String()); err == nil {
+				own[p.Addr()] = true
+				all = append(all, network{prefix: p.Masked(), direct: true})
 			}
 		}
 	}
-	if !addr.Is6() {
-		return false
+	if routes, err := os.ReadFile("/proc/net/ipv6_route"); err == nil {
+		all = append(all, parseRoutes(routes, zones)...)
 	}
-	// A host with a /128 address has the network in its routes only.
-	routes, err := os.ReadFile("/proc/net/ipv6_route")
-	return err == nil && connected(routes, usable, addr)
+	return newNetworks(zones, own, all)
 }
 
 func hasMACs(link net.Interface) bool {
 	return len(link.HardwareAddr) == 6 && link.Flags&net.FlagUp != 0 && link.Flags&(net.FlagLoopback|net.FlagPointToPoint) == 0
 }
 
-// connected reports whether the most specific route of /proc/net/ipv6_route
-// for addr has no gateway and uses one of links.
-func connected(routes []byte, links map[string]bool, addr netip.Addr) bool {
-	best, direct := -1, false
+// parseRoutes reads the format of /proc/net/ipv6_route. links has the names of
+// the links with MAC addresses.
+func parseRoutes(routes []byte, links map[string]bool) []network {
+	var out []network
 	for lines := bufio.NewScanner(bytes.NewReader(routes)); lines.Scan(); {
 		f := strings.Fields(lines.Text())
 		if len(f) != 10 {
@@ -139,14 +131,14 @@ func connected(routes []byte, links map[string]bool, addr netip.Addr) bool {
 		bits, err2 := strconv.ParseUint(f[1], 16, 8)
 		flags, err3 := strconv.ParseUint(f[8], 16, 32)
 		dst, ok := netip.AddrFromSlice(raw)
-		if err != nil || err2 != nil || err3 != nil || !ok || int(bits) <= best || flags&unix.RTF_UP == 0 {
+		if err != nil || err2 != nil || err3 != nil || !ok || flags&unix.RTF_UP == 0 {
 			continue
 		}
-		if p, err := dst.Prefix(int(bits)); err != nil || !p.Contains(addr) {
+		p, err := dst.Prefix(int(bits))
+		if err != nil {
 			continue
 		}
-		best = int(bits)
-		direct = bits > 0 && links[f[9]] && flags&(unix.RTF_GATEWAY|unix.RTF_REJECT|unix.RTF_LOCAL) == 0
+		out = append(out, network{prefix: p, direct: bits > 0 && links[f[9]] && flags&(unix.RTF_GATEWAY|unix.RTF_REJECT|unix.RTF_LOCAL) == 0})
 	}
-	return direct
+	return out
 }

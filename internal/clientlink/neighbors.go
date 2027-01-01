@@ -43,7 +43,7 @@ const (
 )
 
 // answerSteps are the waits for the answer to a neighbor request, 100 ms in
-// total. A device that has just sent a query answers in a few milliseconds.
+// total. A query can wait for two: its IPv6 address, then its IPv4 address. A device that has just sent a query answers in a few milliseconds.
 var answerSteps = []time.Duration{2 * time.Millisecond, 5 * time.Millisecond, 13 * time.Millisecond, 30 * time.Millisecond, 50 * time.Millisecond}
 
 // neighbor is one usable entry of the kernel table.
@@ -86,6 +86,7 @@ type Neighbors struct {
 	window      time.Time
 	demand      int
 	asked       int
+	lastAsked   netip.Addr // where a part of a long list ended
 }
 
 // attemptKey is an IPv6 address or a MAC address.
@@ -105,7 +106,7 @@ func NewNeighbors(logger *slog.Logger) *Neighbors {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Neighbors{read: readNeighbors, onLink: onLink, probe: probe, sleep: time.Sleep, now: time.Now, logger: logger, attempts: map[attemptKey]*attempt{}}
+	return &Neighbors{read: readNeighbors, onLink: (&networkCache{read: readNetworks, now: time.Now}).contains, probe: probe, sleep: time.Sleep, now: time.Now, logger: logger, attempts: map[attemptKey]*attempt{}}
 }
 
 // Run refreshes the table until ctx ends.
@@ -133,9 +134,14 @@ func (n *Neighbors) Lookup(addr netip.Addr, at time.Time) (mac string, ipv4 []ne
 	if read() && len(ipv4) > 0 {
 		return mac, ipv4
 	}
+	if mac == "" && !n.onLink(target) {
+		// Behind a router: never in the table, and the tries are for devices
+		// that can be found.
+		return "", nil
+	}
 	n.try(attemptKey{addr: addr}, func() bool {
 		n.refresh()
-		if !read() && n.onLink(target) {
+		if !read() {
 			// The kernel resolves a new address only when it sends the answer.
 			n.ask([]netip.Addr{target}, read)
 		}
@@ -180,9 +186,17 @@ func (n *Neighbors) Resolve(mac string, candidates []netip.Addr, at time.Time) (
 }
 
 // ask makes the kernel resolve addrs and waits until found or the last step.
+// When it can ask for a part of addrs only, the next call continues after it.
+// addrs is sorted.
 func (n *Neighbors) ask(addrs []netip.Addr, found func() bool) {
 	n.mu.Lock()
-	addrs = addrs[:min(len(addrs), maxAsked-n.asked)]
+	if room := maxAsked - n.asked; len(addrs) > room {
+		next := max(0, slices.IndexFunc(addrs, n.lastAsked.Less))
+		addrs = slices.Concat(addrs[next:], addrs[:next])[:room]
+		if room > 0 {
+			n.lastAsked = addrs[room-1]
+		}
+	}
 	n.asked += len(addrs)
 	n.mu.Unlock()
 	if len(addrs) == 0 {

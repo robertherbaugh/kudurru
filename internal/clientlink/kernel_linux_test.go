@@ -74,25 +74,33 @@ func TestConnected(t *testing.T) {
 fd000000000000000000000000000001 80 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000002 00000000 80200001     eth0
 fd000000000000010000000000000000 40 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003     eth0
 fd000000000000020000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001      wg0
+fd000000000000000000000000010000 70 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003     eth0
 00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003     eth0
 `
+	links := map[string]bool{"eth0": true}
+	n := newNetworks(links, nil, parseRoutes([]byte(routes), links))
+	if len(n.list) != 3 {
+		t.Errorf("kept %d routes, want the network and the two inside it: %v", len(n.list), n.list)
+	}
 	for addr, want := range map[string]bool{
 		"fd00::5":       true,
 		"fd00::1":       false, // this host
+		"fd00::1:5":     false, // a part of the network is behind a gateway
 		"fd00:0:0:1::5": false, // through a gateway
 		"fd00:0:0:2::5": false, // a tunnel
 		"2001:db8::1":   false, // the default route
 	} {
-		if got := connected([]byte(routes), map[string]bool{"eth0": true}, netip.MustParseAddr(addr)); got != want {
+		if got := n.contains(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("%s: %v", addr, got)
 		}
 	}
 }
 
-// probe and onLink on the real system: no privilege, no panic, no answer.
+// probe and readNetworks on the real system: no privilege, no panic, no answer.
 func TestProbeLoopback(t *testing.T) {
 	addrs := []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")}
 	probe(addrs)
+	onLink := readNetworks().contains
 	for _, a := range append(addrs, netip.MustParseAddr("fe80::1"), netip.MustParseAddr("fe80::1%none")) {
 		if onLink(a) {
 			t.Errorf("%s is on a link", a)

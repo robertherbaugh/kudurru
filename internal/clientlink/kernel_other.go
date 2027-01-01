@@ -2,11 +2,8 @@
 
 package clientlink
 
-import (
-	"errors"
-	"net/netip"
-)
+import "errors"
 
 func readNeighbors() ([]neighbor, error) { return nil, errors.ErrUnsupported }
 
-func onLink(netip.Addr) bool { return false }
+func readNetworks() *networks { return &networks{} }
