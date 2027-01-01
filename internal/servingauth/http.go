@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/robertherbaugh/kudurru/internal/auth"
+	"github.com/robertherbaugh/kudurru/internal/auth/users"
 	"github.com/robertherbaugh/kudurru/internal/rbac"
 	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/sqlite"
@@ -34,6 +35,16 @@ func (v *View) Objects(kind store.Kind) ([]store.Object, error) {
 		return strings.Compare(a.GetNamespace()+"/"+a.GetName(), b.GetNamespace()+"/"+b.GetName())
 	})
 	return out, nil
+}
+
+// HasLocalUser reports whether the captured objects hold the local account of a
+// login name. It is for log lines: no HTTP answer may depend on it.
+func (v *View) HasLocalUser(name string) bool {
+	if v == nil || v.cut == nil || v.released.Load() {
+		return false
+	}
+	_, ok := v.cut.objects[store.Key{Kind: "LocalUser", Name: users.NormalizeUsername(name)}]
+	return ok
 }
 
 // SessionRecords returns detached enrollments for trusted safe projections.

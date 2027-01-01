@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -379,6 +381,53 @@ func TestCacheFollowsStore(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	})
+}
+
+// TestLoginLog: each answered attempt writes one line with the same keys, and
+// never the password (#349). The SQLite route calls the same LogLogin.
+func TestLoginLog(t *testing.T) {
+	ctx := context.Background()
+	c := &clock{t: time.Now()}
+	u := newUsers(t, authtest.Memory(t), c)
+	var out bytes.Buffer
+	u.log = slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		if a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}}))
+	if _, err := u.Create(ctx, CreateOptions{Name: "alice", Password: "alice-password"}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	attempt := func(username, password, ip, want string) {
+		t.Helper()
+		_, _ = u.Login(ctx, username, password, ip)
+		if got := out.String(); got != want+"\n" {
+			t.Fatalf("log of %s from %s:\n%swant:\n%s", username, ip, got, want)
+		}
+		out.Reset()
+	}
+	attempt(" Alice ", "alice-password", "192.0.2.1", `level=INFO msg="local login" username=alice client=192.0.2.1 known=true`)
+	attempt("alice", "wrong-password", "2001:db8::1", `level=WARN msg="local login failed" username=alice client=2001:db8::1 known=true`)
+	for i := range 5 {
+		attempt(fmt.Sprintf("nobody\n%d", i), "wrong-password", "192.0.2.2", fmt.Sprintf(`level=WARN msg="local login failed" username=nobody?%d client=192.0.2.2 known=false`, i))
+	}
+	attempt("alice", "alice-password", "192.0.2.2", `level=WARN msg="local login refused by the login limit" username=alice client=192.0.2.2 known=true`)
+	for i := range 9 {
+		attempt("alice", "wrong-password", fmt.Sprintf("203.0.113.%d", i), fmt.Sprintf(`level=WARN msg="local login failed" username=alice client=203.0.113.%d known=true`, i))
+	}
+	attempt("alice", "alice-password", "203.0.113.200", `level=WARN msg="local login refused by the login limit" username=alice client=203.0.113.200 known=true`)
+	c.add(16 * time.Minute)
+	if err := u.SetDisabled(ctx, "alice", true); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	attempt("alice", "alice-password", "192.0.2.3", `level=WARN msg="local login to a disabled account" username=alice client=192.0.2.3 known=true`)
+	LogLogin(ctx, u.log, "alice", "192.0.2.3", true, errors.New("store unavailable"))
+	if out.Len() != 0 {
+		t.Fatalf("a fault of the server is not an answer about the account: %s", out.String())
+	}
 }
 
 func TestSanitizeForLog(t *testing.T) {

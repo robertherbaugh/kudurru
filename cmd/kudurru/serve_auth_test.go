@@ -325,6 +325,28 @@ func TestLoginLockoutCountsClientsBehindTrustedProxy(t *testing.T) {
 	}
 }
 
+// TestLoginAnswerHidesIfTheAccountExists: on the identity route of Kubernetes,
+// only the log line says if the account exists (#349).
+func TestLoginAnswerHidesIfTheAccountExists(t *testing.T) {
+	ts, _ := authAPI(t, nil)
+	answer := func(username string) string {
+		t.Helper()
+		res, err := ts.Client().Post(ts.URL+"/api/v1/auth/login", "application/json", strings.NewReader(`{"username":"`+username+`","password":"wrong-password"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		var body struct{ Error json.RawMessage }
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil || res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("sign-in of %s: %d, %v", username, res.StatusCode, err)
+		}
+		return string(body.Error)
+	}
+	if known, unknown := answer("admin"), answer("nobody"); known != unknown {
+		t.Fatalf("the answer tells if the account exists:\n%s\n%s", known, unknown)
+	}
+}
+
 // TestLoginLimitsWithForgedForwardedFor pins which limit stops password
 // guessing when the client sends its own X-Forwarded-For (#315). A trusted
 // proxy appends the address it sees, 10.20.30.9. A trustedProxies range that

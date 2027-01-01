@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -27,6 +28,8 @@ type servingHTTPOptions struct {
 	Hasher      *users.Hasher
 	RoutePrefix string
 	MaxDuration time.Duration
+	// Logger receives the line of each local sign-in; default discards.
+	Logger *slog.Logger
 	// ProviderHandler is an explicitly captured provider/browser adapter, never
 	// the legacy live Stack. Missing capability is reported as unavailable.
 	ProviderHandler http.Handler
@@ -54,6 +57,9 @@ func newServingHTTP(o servingHTTPOptions) (*servingHTTP, error) {
 	}
 	if err := o.Cookie.Validate(); err != nil {
 		return nil, err
+	}
+	if o.Logger == nil {
+		o.Logger = slog.New(slog.DiscardHandler)
 	}
 	if o.CrossOrigin == nil {
 		o.CrossOrigin = new(http.CrossOriginProtection)

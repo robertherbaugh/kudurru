@@ -137,7 +137,13 @@ func (v *View) passwordAccount(ctx context.Context, name, password string) (*int
 		phc = user.Spec.PasswordHash
 	}
 	match, err := v.hasher.Verify(ctx, phc, password)
-	if err != nil || !match || !ok || inactive(user) || user.Spec.PasswordHash == "" {
+	if err != nil || !match || !ok || user.Spec.PasswordHash == "" {
+		return nil, ErrCredentials
+	}
+	if user.Spec.Disabled {
+		return nil, errDisabledAccount
+	}
+	if inactive(user) {
 		return nil, ErrCredentials
 	}
 	return user, nil

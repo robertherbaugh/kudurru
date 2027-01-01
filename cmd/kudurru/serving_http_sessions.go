@@ -102,10 +102,13 @@ func (h *servingHTTP) login(w http.ResponseWriter, r *http.Request) error {
 	if req.Username == "" || len(req.Username) > 253 || req.Password == "" || len(req.Password) > users.MaxPasswordLen {
 		return servingHTTPInvalid("username and password are required and must fit their limits")
 	}
+	logResult := h.loginLog(r, req.Username)
 	if err := h.checkLoginLimit(r, req.Username); err != nil {
+		logResult(err)
 		return err
 	}
 	if err := h.factorAdmission(req.Username, req.TOTPCode); err != nil {
+		logResult(err)
 		return err
 	}
 	cfg, err := h.opts.Runtime.Settings(r.Context())
@@ -115,7 +118,7 @@ func (h *servingHTTP) login(w http.ResponseWriter, r *http.Request) error {
 	if cfg.Auth.LocalLogin == config.LocalLoginDisabled {
 		return &auth.Error{Status: 403, Key: "local_login_disabled", Message: "local password login is disabled"}
 	}
-	if handled, err := h.forwardLogin(w, r, req); handled {
+	if handled, err := h.forwardLogin(w, r, req, logResult); handled {
 		return err
 	}
 	var enrollment security.Enrollment
@@ -154,11 +157,13 @@ func (h *servingHTTP) login(w http.ResponseWriter, r *http.Request) error {
 	if refused != nil {
 		var locked *loginlimit.Locked
 		if errors.As(refused, &locked) {
-			return &auth.Error{Status: 429, Key: "rate_limited", Message: "too many failed attempts; try again later", RetryAfter: locked.RetryAfter}
+			refused = &auth.Error{Status: 429, Key: "rate_limited", Message: "too many failed attempts; try again later", RetryAfter: locked.RetryAfter}
 		}
+		logResult(refused)
 		h.loginResult(r, req.Username, refused)
 		return refused
 	}
+	logResult(nil)
 	h.loginResult(r, req.Username, nil)
 	return h.sealEnrollment(w, r, enrollment)
 }

@@ -12,6 +12,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   `listeners.api.trustedProxies` that is wider than `/16` (IPv4) or `/48` (IPv6). Each address in this list can choose
   the client address that login limits and the audit log use, so the list must contain only the proxies. kudurru still
   accepts the entry ([guide](docs/deploy/helm.md#trusted-proxies)).
+- **Log lines for local sign-ins on SQLite, and for attempts that the login limit refuses.** With accounts in SQLite, kudurru
+  did not log a sign-in with a wrong password. It now writes the same lines as with accounts in Kubernetes:
+  `local login`, `local login failed` and `local login to a disabled account`. `local login refused by the login limit`
+  is new on both. Each line has the keys `username`, `client` and `known` (the account exists). A follower writes the
+  line of a sign-in that it receives; for a disabled account, this line is `local login failed` (#349).
 
 ## [0.2.1] - unreleased
 

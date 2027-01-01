@@ -243,6 +243,30 @@ func SanitizeForLog(s string) string {
 	return b.String()
 }
 
+// LogLogin writes the one log line of a local sign-in attempt (#349). Every
+// route that signs a local user in calls it, so the messages and the keys
+// username, client and known are the same on every deployment shape. err is the
+// result of the attempt: nil, ErrInvalidCredentials, ErrDisabled or a
+// *LockedError. Another error is not an answer about the account and writes
+// nothing. known says if the account exists; only the log may tell it.
+func LogLogin(ctx context.Context, log *slog.Logger, username, client string, known bool, err error) {
+	level, msg := slog.LevelWarn, ""
+	var locked *LockedError
+	switch {
+	case err == nil:
+		level, msg = slog.LevelInfo, "local login"
+	case errors.As(err, &locked):
+		msg = "local login refused by the login limit"
+	case errors.Is(err, ErrDisabled):
+		msg = "local login to a disabled account"
+	case errors.Is(err, ErrInvalidCredentials):
+		msg = "local login failed"
+	default:
+		return
+	}
+	log.Log(ctx, level, msg, "username", SanitizeForLog(NormalizeUsername(username)), "client", client, "known", known)
+}
+
 // dummyHash is verified for unknown users so a login for a missing
 // account costs the same Argon2id work as one for an existing account.
 func (u *Users) dummyHash(ctx context.Context) string {
@@ -266,6 +290,13 @@ func (u *Users) dummyHash(ctx context.Context) string {
 // hashing; completion must persist before success. Pending attempts count toward
 // capacity, and unavailable or unknown shared completion cannot issue a login.
 func (u *Users) Login(ctx context.Context, username, password, clientIP string) (*internalv1.LocalUser, error) {
+	_, known := u.Get(username)
+	usr, err := u.login(ctx, username, password, clientIP)
+	LogLogin(ctx, u.log, username, clientIP, known, err)
+	return usr, err
+}
+
+func (u *Users) login(ctx context.Context, username, password, clientIP string) (*internalv1.LocalUser, error) {
 	name := NormalizeUsername(username)
 	ipKey := limiterIPKey(clientIP)
 	var ticket loginlimit.Ticket
@@ -319,21 +350,18 @@ func (u *Users) Login(ctx context.Context, username, password, clientIP string) 
 			u.ipLim.Fail(ipKey)
 			u.usrLim.Fail(name)
 		}
-		u.log.WarnContext(ctx, "local login failed", "username", SanitizeForLog(username), "client", clientIP, "known", known)
 		return nil, ErrInvalidCredentials
 	}
 	if usr.Spec.Disabled {
 		if limitErr := finish(false); limitErr != nil {
 			return nil, limitErr
 		}
-		u.log.WarnContext(ctx, "local login to a disabled account", "username", usr.Name, "client", clientIP)
 		return nil, ErrDisabled
 	}
 	if limitErr := finish(true); limitErr != nil {
 		return nil, limitErr
 	}
 	u.usrLim.Reset(name)
-	u.log.InfoContext(ctx, "local login", "username", usr.Name, "client", clientIP)
 	go u.recordLogin(context.WithoutCancel(ctx), usr.Name) //nolint:gosec // G118: detached on purpose; bounded by the timeout inside
 	return usr, nil
 }

@@ -1257,7 +1257,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		reg.MustRegister(newServingZoneCollector(zoneReads), listfetcher.NewFailedCollector(servedObjects(zoneReads)))
 		httpAuth, err := newServingHTTP(servingHTTPOptions{
 			Runtime: complete, Cookie: ids.Cookie(), CrossOrigin: crossOrigin,
-			ClientIP: apiClientIP, Hasher: users.NewHasher(0),
+			ClientIP: apiClientIP, Hasher: users.NewHasher(0), Logger: logger,
 		})
 		if err != nil {
 			return err

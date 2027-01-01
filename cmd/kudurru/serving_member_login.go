@@ -60,7 +60,9 @@ type memberLoginResult struct {
 // primary checks the shared counters, password, factor and policy and enrolls
 // the session in one command; this node then waits for its own pull to install
 // that session before sealing the cookie. handled=false means run locally.
-func (h *servingHTTP) forwardLogin(w http.ResponseWriter, r *http.Request, req api.LoginRequest) (bool, error) {
+// This node writes the line of the attempt, because only it knows the full
+// client address; the primary writes none.
+func (h *servingHTTP) forwardLogin(w http.ResponseWriter, r *http.Request, req api.LoginRequest, logResult func(error)) (bool, error) {
 	token, err := servinghttp.SourceToken(r.Context())
 	if err != nil || token.Authority().Mode != replication.Follower {
 		return false, nil
@@ -112,14 +114,19 @@ func (h *servingHTTP) forwardLogin(w http.ResponseWriter, r *http.Request, req a
 		return true, &auth.Error{Status: http.StatusServiceUnavailable, Key: "unavailable", Message: "the enrolled primary is unavailable; the login was not attempted"}
 	}
 	if !result.Committed {
+		refused := &auth.Error{Status: result.Status, Key: result.Key, Message: result.Message, RetryAfter: time.Duration(result.RetryAfterMS) * time.Millisecond}
 		if result.Credentials {
 			h.loginResult(r, username, servingauth.ErrCredentials)
+			logResult(servingauth.ErrCredentials)
+		} else {
+			logResult(refused)
 		}
-		return true, &auth.Error{Status: result.Status, Key: result.Key, Message: result.Message, RetryAfter: time.Duration(result.RetryAfterMS) * time.Millisecond}
+		return true, refused
 	}
 	// The primary committed the session; serve it once this node installs it.
 	// The scheduled worker would install it too; an explicit pull shortens the
 	// wait without replaying anything.
+	logResult(nil)
 	h.pullMemberSelf(ctx)
 	h.loginResult(r, username, nil)
 	return true, h.sealEnrollmentWithin(w, r, enrollment, time.Until(deadline))
