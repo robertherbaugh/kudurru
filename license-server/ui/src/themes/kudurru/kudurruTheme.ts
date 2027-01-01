@@ -100,5 +100,6 @@ export const kudurruTheme = defineTheme({
     // Borders: Stone dividers; input borders keep 3:1 against their surface.
     '--color-border': [sand.light[85], withAlpha(paper, '1F')],
     '--color-border-emphasized': [sand.light[60], ink.dark[50]],
+    '--color-border-control': [sand.light[55], ink.dark[50]],
   },
 });
