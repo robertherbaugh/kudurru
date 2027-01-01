@@ -3145,11 +3145,12 @@
     },
     {
       "default": [
-        "0.0.0.0"
+        "0.0.0.0",
+        "::"
       ],
       "envLocked": false,
       "group": "Edge",
-      "help": "IP addresses every frontend binds.",
+      "help": "IP addresses every frontend binds. The default is every IPv4 and IPv6 address; dnsdist needs one entry for each family. On a host without IPv6, edge run leaves out ::.",
       "hostOnly": true,
       "items": {
         "format": "ip",

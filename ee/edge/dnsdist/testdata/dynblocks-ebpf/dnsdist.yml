@@ -40,6 +40,10 @@ binds:
     protocol: Do53
     reuseport: true
     threads: 4
+  - listen_address: '[::]:53'
+    protocol: Do53
+    reuseport: true
+    threads: 4
 packet_caches:
   - name: resolver-cache
     size: 200000

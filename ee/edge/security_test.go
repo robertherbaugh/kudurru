@@ -61,5 +61,6 @@ func TestValidateRefusesUnsafeRenderedStrings(t *testing.T) {
 		if err := top.Validate(); err == nil {
 			t.Fatal("Validate accepted an unsafe DoH path")
 		}
+		top.Binds[i].DoHPaths = b.DoHPaths
 	}
 }

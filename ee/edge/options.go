@@ -16,7 +16,7 @@ import (
 type Options struct {
 	// ServerID is general.server_id; default the host name.
 	ServerID string
-	// Listen are the hosts every frontend binds; default 0.0.0.0.
+	// Listen are the hosts every frontend binds; default DefaultListen.
 	Listen []string
 	// Protocols are the frontends; default Do53 plus every TLS protocol
 	// when a certificate is configured.
@@ -61,6 +61,44 @@ type Options struct {
 	Devices DeviceMode
 }
 
+// DefaultListen returns every address of both families. dnsdist binds an IPv6
+// wildcard with IPV6_V6ONLY and "0.0.0.0" as an IPv4 socket, so neither one
+// alone reaches the clients of the other family.
+func DefaultListen() []string { return []string{"0.0.0.0", "::"} }
+
+// UsableListen returns listen without the IPv6 wildcard when this host has no
+// IPv6 and the IPv4 wildcard is there too: a kernel without IPv6 fails the
+// bind, which stops dnsdist, and the check of a rotated certificate needs ::1.
+// An IPv6 address on its own stays, so a wrong configuration still fails.
+func UsableListen(listen []string) (usable []string, dropped bool) {
+	return usableListen(listen, hasIPv6)
+}
+
+func usableListen(listen []string, ipv6 func() bool) ([]string, bool) {
+	is := func(want netip.Addr) func(string) bool {
+		return func(host string) bool {
+			a, err := netip.ParseAddr(host)
+			return err == nil && a == want
+		}
+	}
+	any6 := is(netip.IPv6Unspecified())
+	if !slices.ContainsFunc(listen, any6) || !slices.ContainsFunc(listen, is(netip.IPv4Unspecified())) || ipv6() {
+		return listen, false
+	}
+	return slices.DeleteFunc(slices.Clone(listen), any6), true
+}
+
+// hasIPv6 reports whether this network namespace has the IPv6 loopback
+// address, which it has whenever IPv6 is on.
+func hasIPv6() bool {
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
+}
+
 // Build returns the Topology for o, the given backends and credentials.
 // The result is normalized and validated.
 func Build(o Options, backends []Backend, creds Credentials) (*Topology, error) {
@@ -68,7 +106,7 @@ func Build(o Options, backends []Backend, creds Credentials) (*Topology, error) 
 		o.ServerID, _ = os.Hostname()
 	}
 	if len(o.Listen) == 0 {
-		o.Listen = []string{"0.0.0.0"}
+		o.Listen = DefaultListen()
 	}
 	for _, host := range o.Listen {
 		if _, err := netip.ParseAddr(host); err != nil {
