@@ -178,6 +178,13 @@ policy's `blockMode`, else `blocking.defaultResponse`:
 A [managed device](devices.md) gets `zeroIP` in place of `blockPage`: the page has an
 address of the home network, and it knows its visitors by their address.
 
+A catalog service can set `response: nxdomain` (the category `browser-dns`:
+`use-application-dns.net`, `mask.icloud.com`, `mask-h2.icloud.com`). When the
+blocked question name belongs to such a service, `Catalogue.ResponseFor` makes
+the answer NXDOMAIN after the mode is chosen, whichever list blocked it. A
+block that comes from the answer (a CNAME target or an address) keeps the
+chosen mode.
+
 The TTL is the policy's `blockTTL`, else `blocking.blockTTL`, else 10
 minutes. When the client sent EDNS, the answer carries EDE 15 (or 17 for
 allow-only) with the list name as extra text. The query log records the
@@ -217,7 +224,7 @@ not claim SQLite's same-transaction identity and audit guarantees.
 
 ## Blocked services and safe search
 
-The blocked-services catalogue is a kudurru-authored JSON document embedded
+The blocked-services catalog is a kudurru-authored JSON document embedded
 in the binary (and optionally replaced from `blocking.catalogue.url`, which
 the leader downloads and the other nodes pull over `:8082`, like a list).
 

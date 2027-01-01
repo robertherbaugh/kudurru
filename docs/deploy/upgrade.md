@@ -2,6 +2,16 @@
 
 Install a new version of kudurru on each type of deployment, and go back if it is necessary.
 
+## Find out about a new version
+
+Each node asks GitHub once a day for the latest release. If it is newer than the node, **Diagnosis** shows the message `UpdateAvailable` with a link to the release notes.
+Release candidates do not cause a message. kudurru does not download or install the new version.
+
+The request goes to `api.github.com` on port 443. It does not contain the version or a name, but GitHub sees your public IP address.
+A node without internet access shows no message, and no error.
+
+To stop the requests, turn off **System** > **Settings** > **Expert** > **Updates** > **Check for new versions**, or set `updateCheck.enabled: false`.
+
 ## Before you start
 
 1. Read the [changelog](../../CHANGELOG.md) of the new version.

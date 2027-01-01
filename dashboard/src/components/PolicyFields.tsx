@@ -8,6 +8,7 @@
 import { Card } from '@astryxdesign/core/Card';
 import { Code } from '@astryxdesign/core/Code';
 import { Grid } from '@astryxdesign/core/Grid';
+import { Heading } from '@astryxdesign/core/Heading';
 import { VStack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useQuery } from '@tanstack/react-query';
@@ -15,7 +16,7 @@ import { qk, useApi } from '../api/context';
 import type { AnyObject, BlockList, ClientGroup, Policy, PolicySpec } from '../api/types';
 import { formatExact } from '../lib/format';
 import { BLOCK_RESPONSES, SAFE_SEARCH_MODES, scheduleError, sortByPriority } from '../lib/policies';
-import { BLP_LICENCE_NOTE, CONTENT_CATEGORIES, CONTENT_GROUPS, contentListName } from '../lib/contentCategories';
+import { CONTENT_CATEGORIES, CONTENT_GROUPS, CONTENT_PUBLISHERS, contentListName } from '../lib/contentCategories';
 import { durationError } from '../lib/objectSchemas';
 import { selectionOf, withSelection } from '../lib/serviceCatalogue';
 import { DurationField, type DurationPreset } from './fields/DurationField';
@@ -176,7 +177,7 @@ export function ServicesFields({ spec, onChange, isDisabled, isLabelHidden }: Po
     <ServiceGrid
       label="Blocked services"
       isLabelHidden={isLabelHidden}
-      description="Block every domain of these services, like a block list. A blocked category also covers services later catalogue updates add to it. Allow lists still win; the query log names the service."
+      description="Block every domain of these services, like a block list. A blocked category also covers services later catalog updates add to it. Allow lists still win; the query log names the service."
       value={selectionOf(spec)}
       onChange={(sel) => onChange(withSelection(spec, sel))}
       isDisabled={isDisabled}
@@ -186,35 +187,49 @@ export function ServicesFields({ spec, onChange, isDisabled, isLabelHidden }: Po
 
 // -- Content categories -------------------------------------------------------
 
-/** Content categories (Block List Project lists, fetched by URL): a view over blockListRefs. */
+/** Content categories (topic lists of HaGeZi and the Block List Project, fetched by URL): a view over blockListRefs. */
 export function ContentCategoryFields({ spec, onChange, isDisabled }: PolicyFieldsProps) {
   const refs = spec.blockListRefs ?? [];
+  const toggle = (name: string, on: boolean) => {
+    const rest = refs.filter((r) => r !== name);
+    onChange({ ...spec, blockListRefs: on ? [...rest, name] : rest });
+  };
   return (
-    <VStack gap={2}>
+    <VStack gap={5}>
       <Text type="supporting" display="block">
-        Large community lists of sites by topic from the Block List Project, downloaded by kudurru from their URL and refreshed like any list. Turning one on creates the
-        block list <Text type="code">blp-…</Text> in this namespace if it does not exist yet. {BLP_LICENCE_NOTE}
+        Large community lists of sites by topic, downloaded by kudurru from their URL and refreshed like any list. Turning one on creates its block list, for example{' '}
+        <Text type="code">hagezi-gambling</Text>, in this namespace if it does not exist yet.
       </Text>
-      {CONTENT_GROUPS.map((g) => (
-        <Card key={g.id} padding={3}>
-          <VStack as="fieldset" gap={3} style={FIELDSET_RESET}>
-            <legend>
-              <Text type="label">{g.name}</Text>
-            </legend>
-            <Grid columns={{ minWidth: 260 }} gap={3}>
-              {CONTENT_CATEGORIES.filter((c) => c.group === g.id).map((c) => (
-                <CheckboxField
-                  key={c.id}
-                  label={c.name}
-                  help={`${c.description} ${c.size}.`}
-                  value={refs.includes(contentListName(c.id))}
-                  isDisabled={isDisabled}
-                  onChange={(on) => onChange({ ...spec, blockListRefs: on ? [...refs.filter((r) => r !== contentListName(c.id)), contentListName(c.id)] : refs.filter((r) => r !== contentListName(c.id)) })}
-                />
-              ))}
-            </Grid>
-          </VStack>
-        </Card>
+      {CONTENT_PUBLISHERS.map((p) => (
+        <VStack key={p.id} gap={2} data-testid={`content-${p.id}`}>
+          <Heading level={4}>{p.name}</Heading>
+          <Text type="supporting" display="block">
+            {p.note}
+          </Text>
+          {CONTENT_GROUPS.map((g) => ({ ...g, items: CONTENT_CATEGORIES.filter((c) => c.publisher === p.id && c.group === g.id) }))
+            .filter((g) => g.items.length)
+            .map((g) => (
+              <Card key={g.id} padding={3}>
+                <VStack as="fieldset" gap={3} style={FIELDSET_RESET}>
+                  <legend>
+                    <Text type="label">{`${p.name}: ${g.name}`}</Text>
+                  </legend>
+                  <Grid columns={{ minWidth: 260 }} gap={3}>
+                    {g.items.map((c) => (
+                      <CheckboxField
+                        key={c.id}
+                        label={c.name}
+                        help={`${c.description} ${c.size}.`}
+                        value={refs.includes(contentListName(c))}
+                        isDisabled={isDisabled}
+                        onChange={(on) => toggle(contentListName(c), on)}
+                      />
+                    ))}
+                  </Grid>
+                </VStack>
+              </Card>
+            ))}
+        </VStack>
       ))}
     </VStack>
   );

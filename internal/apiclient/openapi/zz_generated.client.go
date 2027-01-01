@@ -3034,7 +3034,7 @@ type CatalogueCategory struct {
 
 // CatalogueIcon defines model for CatalogueIcon.
 type CatalogueIcon struct {
-	// Id The icon slug (the homarr-labs/dashboard-icons file name).
+	// Id The icon slug (the file name without .svg).
 	Id string `json:"id"`
 
 	// OnDark Path of the variant for dark backgrounds, when one exists.
@@ -9209,7 +9209,7 @@ type ClientInterface interface {
 
 	// GetCatalogueIcon One embedded logo (image/svg+xml)
 	//
-	// {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+	// {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
 	//
 	// Corresponds with GET /catalogue/icons/{file} (the `GetCatalogueIcon` operationId).
 	GetCatalogueIcon(ctx context.Context, file string, params *GetCatalogueIconParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -12161,7 +12161,7 @@ func (c *Client) ListCatalogueIcons(ctx context.Context, reqEditors ...RequestEd
 
 // GetCatalogueIcon One embedded logo (image/svg+xml)
 //
-// {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+// {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
 //
 // Corresponds with GET /catalogue/icons/{file} (the `GetCatalogueIcon` operationId).
 func (c *Client) GetCatalogueIcon(ctx context.Context, file string, params *GetCatalogueIconParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -29220,7 +29220,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetCatalogueIconWithResponse One embedded logo (image/svg+xml)
 	//
-	// {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+	// {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -54183,7 +54183,7 @@ func (c *ClientWithResponses) ListCatalogueIconsWithResponse(ctx context.Context
 
 // GetCatalogueIconWithResponse One embedded logo (image/svg+xml)
 //
-// {file} is {slug}.svg. The SVGs come from homarr-labs/dashboard-icons (Apache-2.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
+// {file} is {slug}.svg. The SVGs come from Dashboard Icons (Apache-2.0), Simple Icons (CC0-1.0), Lobe Icons (MIT) and selfh.st Icons (CC-BY-4.0) and carry no script, event handler or external reference. Strong ETag; If-None-Match answers 304. Show them with <img>; the logos are trademarks of their owners and identify the service only.
 //
 // Returns a wrapper object for the known response body format(s).
 //

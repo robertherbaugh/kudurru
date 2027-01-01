@@ -495,6 +495,14 @@ func (s *Stage) block(req *pipeline.Request, d *policy.Decision, bd engine.Decis
 	if mode == "" {
 		mode = live.response
 	}
+	// By name and not by list: another list, or allow-only, can be the one
+	// that blocks the name, and the client understands no other answer. Not
+	// for a block of the answer, which says nothing about the question.
+	if !bd.Response {
+		if r := s.view(req).catalogue.ResponseFor(req.Question().Name); r != "" {
+			mode = v1alpha1.BlockResponse(r)
+		}
+	}
 	if mode == "blockPage" {
 		v4, v6 = live.pageV4, live.pageV6
 		// The page has a LAN address and knows its visitors by address: a

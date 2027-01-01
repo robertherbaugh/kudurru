@@ -54,6 +54,7 @@ const SECTION_GROUPS: Record<string, string> = {
   externalDNS: 'Integrations',
   log: 'Logging',
   devices: 'Devices',
+  updateCheck: 'Updates',
 };
 
 /** The order sections appear in: config.Groups of internal/config/schema.go; others follow alphabetically. */
@@ -73,6 +74,7 @@ export const GROUP_ORDER = [
   'Integrations',
   'Logging',
   'Devices',
+  'Updates',
 ];
 
 /** "maxDBBytes" → "max DB bytes", "customIP" → "custom IP". */

@@ -111,12 +111,13 @@ const (
 	GroupVIP          = "VIP"
 	GroupClientNames  = "Client names"
 	GroupDevices      = "Devices"
+	GroupUpdates      = "Updates"
 )
 
 // Groups lists the UI sections in display order.
 var Groups = []string{
 	GroupNode, GroupListeners, GroupDHCP, GroupUpstreams, GroupControl, GroupDNSSEC, GroupResponse, GroupCache, GroupBlocking, GroupBlockPage, GroupBranding, GroupQuerylog, GroupDatabase,
-	GroupRateLimit, GroupSecurity, GroupZones, GroupIntegrations, GroupLogging, GroupEdge, GroupVIP, GroupClientNames, GroupDevices,
+	GroupRateLimit, GroupSecurity, GroupZones, GroupIntegrations, GroupLogging, GroupEdge, GroupVIP, GroupClientNames, GroupDevices, GroupUpdates,
 }
 
 // Closed sets shared by several keys.
@@ -719,6 +720,7 @@ var Schema = []Key{
 	{Path: "vip.observation.interval", Type: TypeDuration, Scope: ScopeNode, Default: "5s", HostOnly: true, RestartRequired: true, Label: "VIP observation interval", Group: GroupVIP, Help: "Read-only polling interval, 1s-1m. Polling does not renew a provider heartbeat."},
 	{Path: "vip.observation.timeout", Type: TypeDuration, Scope: ScopeNode, Default: "2s", HostOnly: true, RestartRequired: true, Label: "VIP acquisition timeout", Group: GroupVIP, Help: "Deadline for the entire acquisition, 100ms-5s. Failed reads replace previous ownership with unknown."},
 	{Path: "vip.observation.maxAge", Type: TypeDuration, Scope: ScopeNode, Default: "15s", HostOnly: true, RestartRequired: true, Label: "VIP observation maximum age", Group: GroupVIP, Help: "Local acquisition expiry measured from its original start; at least interval+timeout, at most 1m. Provider Lease or Node heartbeat expiry can shorten this; a fresh L2 status read never invents a provider heartbeat."},
+	{Path: "updateCheck.enabled", Type: TypeBool, Scope: ScopeCluster, Default: true, Help: "Ask GitHub once a day for the latest release of kudurru, and show a message on the Diagnosis page when it is newer than the version of the node. kudurru never downloads or installs it. Each node sends one request to api.github.com, without its version or a name; GitHub sees the public IP address. Turn it off for a network without internet access or when you do not want the request. Changes take effect without restart.", Label: "Check for new versions", Group: GroupUpdates},
 	{Path: "clientNames.linkIPv6", Type: TypeBool, Scope: ScopeNode, Default: true, HostOnly: true, RestartRequired: true, Label: "Link IPv6 to the device", Group: GroupClientNames, Help: "Give an IPv6 client the group and the name of its IPv4 address. kudurru finds the device with its MAC address, from the neighbor table of this host, DHCP leases and integrations. Off matches IPv6 clients by their own address only."},
 	{Path: "clientNames.reversePTR.enabled", Type: TypeBool, Scope: ScopeNode, Default: false, HostOnly: true, RestartRequired: true, Label: "Enable reverse PTR", Group: GroupClientNames, Help: "Acquire client names asynchronously from explicit DNS sources. Untrusted fallback only when inventory and DHCP have no name."},
 	{Path: "clientNames.reversePTR.servers", Type: TypeStringList, Scope: ScopeNode, Default: []string{}, HostOnly: true, RestartRequired: true, Label: "PTR DNS servers", Group: GroupClientNames, Help: "One to four explicit unicast IP:port sources. UDP only; no system resolver, DNS search, TCP fallback or CNAME chasing.", Items: &Shape{Type: TypeString, Format: FormatHostPort}},

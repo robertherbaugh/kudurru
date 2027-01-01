@@ -124,9 +124,13 @@ describe('PolicyDetailPage', () => {
     const sec = await screen.findByTestId('section-content');
     expect(await within(sec).findByText(/None: no topic list applies/)).toBeInTheDocument();
     await clickWhenEnabled('Edit Content categories');
-    fireEvent.click(within(sec).getByRole('checkbox', { name: 'Gambling' }));
+    // Both publishers have a list for the topic.
+    fireEvent.click(within(within(sec).getByTestId('content-hagezi')).getByRole('checkbox', { name: 'Gambling' }));
+    fireEvent.click(within(within(sec).getByTestId('content-blp')).getByRole('checkbox', { name: 'Gambling' }));
     fireEvent.click(within(sec).getByRole('button', { name: 'Save Content categories' }));
-    await waitFor(() => expect(policy('social-media')?.spec.blockListRefs).toContain('blp-gambling'));
+    await waitFor(() => expect(policy('social-media')?.spec.blockListRefs).toEqual(expect.arrayContaining(['hagezi-gambling', 'blp-gambling'])));
+    expect(await within(sec).findByText('Gambling (HaGeZi)')).toBeInTheDocument();
+    expect(mockDB().lists.find((l) => l.metadata.name === 'hagezi-gambling')?.spec.sources[0]).toMatchObject({ format: 'adblock' });
     const list = mockDB().lists.find((l) => l.metadata.name === 'blp-gambling');
     expect(list?.spec.sources[0]).toMatchObject({ url: 'https://blocklistproject.github.io/Lists/alt-version/gambling-nl.txt', format: 'domains' });
   });

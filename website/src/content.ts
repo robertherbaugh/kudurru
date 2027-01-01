@@ -497,7 +497,7 @@ export const REGISTERS: Register[] = [
     lead: "A clean-room parser compiles hosts, domain, adblock and regex lists into one matcher chain, and RPZ feeds come in by zone transfer. Allow wins, @@ exceptions apply, and answers are checked through their CNAME chain.",
     points: [
       "Client groups by IP, CIDR, MAC address, name or client ID, with merged policies and weekday schedules (a policy beyond the default needs a license key, free for eligible personal use)",
-      "150 blocked services in 14 categories, and safe search for the search engines and video sites that document it",
+      "150+ blocked services in 10+ categories, and safe search for the search engines and video sites that document it",
       "A block page that says which list blocked a site, with a request-access form that reaches an admin",
       "Answers with zeroIP, NXDOMAIN, a custom IP or REFUSED, tagged with EDE 15 or 17",
     ],

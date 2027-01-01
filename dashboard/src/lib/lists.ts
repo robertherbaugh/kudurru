@@ -5,7 +5,7 @@
 // wizard offers.
 import type { BlockList, ListFormat, ListSource, SourceStatus } from '../api/types';
 import type { EnumOption } from '../components/fields/EnumSelect';
-import { CONTENT_CATEGORIES, contentListName, contentURL } from './contentCategories';
+import { CONTENT_CATEGORIES, contentFormat, contentLicense, contentListName, contentPublisher, contentURL, type ContentPublisher } from './contentCategories';
 import { formatExact } from './format';
 import { listEntryError } from './objectSchemas';
 
@@ -181,14 +181,14 @@ export interface CuratedList {
   publisher: string;
   url: string;
   format: ListFormat;
-  licence: string;
+  license: string;
   description: string;
   /** Rough size, for the choice. */
   size: string;
   /** Suggested source name. */
   source: string;
-  /** The wizard's group: general lists, or the Block List Project's topic lists (content categories). */
-  group?: 'blp';
+  /** The wizard's group: general lists, or a publisher's topic lists (content categories). */
+  group?: ContentPublisher;
 }
 
 export const CURATED_LISTS: CuratedList[] = [
@@ -198,9 +198,9 @@ export const CURATED_LISTS: CuratedList[] = [
     publisher: 'Steven Black',
     url: 'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts',
     format: 'hosts',
-    licence: 'MIT',
+    license: 'MIT',
     description: 'Adware and malware hosts merged from several curated sources. Conservative; rarely breaks sites.',
-    size: '~80k names',
+    size: '~85k names',
     source: 'stevenblack',
   },
   {
@@ -209,9 +209,9 @@ export const CURATED_LISTS: CuratedList[] = [
     publisher: 'Steven Black',
     url: 'https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/fakenews-gambling-porn/hosts',
     format: 'hosts',
-    licence: 'MIT',
+    license: 'MIT',
     description: 'The unified list plus the fake news, gambling and adult extensions; a family-network starting point.',
-    size: '~200k names',
+    size: '~170k names',
     source: 'stevenblack-family',
   },
   {
@@ -220,9 +220,9 @@ export const CURATED_LISTS: CuratedList[] = [
     publisher: 'oisd.nl',
     url: 'https://small.oisd.nl/',
     format: 'adblock',
-    licence: 'GPL-3.0',
+    license: 'GPL-3.0',
     description: 'Ads, tracking and malware with very few false positives. Good for shared networks.',
-    size: '~50k rules',
+    size: '~70k rules',
     source: 'oisd-small',
   },
   {
@@ -231,9 +231,9 @@ export const CURATED_LISTS: CuratedList[] = [
     publisher: 'oisd.nl',
     url: 'https://big.oisd.nl/',
     format: 'adblock',
-    licence: 'GPL-3.0',
+    license: 'GPL-3.0',
     description: 'The full OISD list: broader coverage of ads, tracking, malware and phishing.',
-    size: '~250k rules',
+    size: '~220k rules',
     source: 'oisd-big',
   },
   {
@@ -242,10 +242,21 @@ export const CURATED_LISTS: CuratedList[] = [
     publisher: 'HaGeZi',
     url: 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt',
     format: 'adblock',
-    licence: 'GPL-3.0',
+    license: 'GPL-3.0',
     description: 'Basic protection against ads, tracking and malware; for networks where nothing may break.',
     size: '~100k rules',
     source: 'hagezi-light',
+  },
+  {
+    id: 'hagezi-normal',
+    name: 'Multi NORMAL',
+    publisher: 'HaGeZi',
+    url: 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/multi.txt',
+    format: 'adblock',
+    license: 'GPL-3.0',
+    description: 'All-round protection against ads, tracking and malware, between LIGHT and PRO.',
+    size: '~200k rules',
+    source: 'hagezi-normal',
   },
   {
     id: 'hagezi-pro',
@@ -253,21 +264,32 @@ export const CURATED_LISTS: CuratedList[] = [
     publisher: 'HaGeZi',
     url: 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt',
     format: 'adblock',
-    licence: 'GPL-3.0',
+    license: 'GPL-3.0',
     description: 'Extended protection; blocks more trackers and may need an allow entry now and then.',
-    size: '~300k rules',
+    size: '~240k rules',
     source: 'hagezi-pro',
   },
   {
-    id: 'hagezi-tif',
-    name: 'Threat Intelligence Feeds',
+    id: 'hagezi-pro-plus',
+    name: 'Multi PRO++',
     publisher: 'HaGeZi',
-    url: 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt',
+    url: 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.txt',
     format: 'adblock',
-    licence: 'GPL-3.0',
-    description: 'Malware, phishing, scam and command-and-control domains from public threat feeds.',
-    size: '~600k rules',
-    source: 'hagezi-tif',
+    license: 'GPL-3.0',
+    description: 'More aggressive than PRO; expect to add allow entries for some sites and apps.',
+    size: '~285k rules',
+    source: 'hagezi-pro-plus',
+  },
+  {
+    id: 'hagezi-ultimate',
+    name: 'Multi ULTIMATE',
+    publisher: 'HaGeZi',
+    url: 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/ultimate.txt',
+    format: 'adblock',
+    license: 'GPL-3.0',
+    description: 'The most aggressive version. It breaks some sites and apps, so use it only when you can add allow entries.',
+    size: '~310k rules',
+    source: 'hagezi-ultimate',
   },
   {
     id: 'adguard-dns',
@@ -275,28 +297,28 @@ export const CURATED_LISTS: CuratedList[] = [
     publisher: 'AdGuard',
     url: 'https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt',
     format: 'adblock',
-    licence: 'GPL-3.0',
+    license: 'GPL-3.0',
     description: "The filter of AdGuard's public DNS: EasyList, EasyPrivacy and AdGuard rules reduced to DNS-level blocking.",
-    size: '~60k rules',
+    size: '~210k rules',
     source: 'adguard-dns',
   },
 ];
 
-// The Block List Project's topic lists (the content categories policies
-// can turn on, lib/contentCategories.ts), as well-known lists too.
+// The topic lists (the content categories policies can turn on,
+// lib/contentCategories.ts), as well-known lists too.
 CURATED_LISTS.push(
   ...CONTENT_CATEGORIES.map(
     (c): CuratedList => ({
-      id: contentListName(c.id),
+      id: contentListName(c),
       name: c.name,
-      publisher: 'Block List Project',
+      publisher: contentPublisher(c.publisher).name,
       url: contentURL(c),
-      format: 'domains',
-      licence: c.merges?.includes('GPL') ? 'Unlicense, merges GPL-3.0' : 'Unlicense',
+      format: contentFormat(c),
+      license: contentLicense(c),
       description: `${c.description}${c.merges ? ` Merges ${c.merges}.` : ''}`,
       size: c.size,
-      source: contentListName(c.id),
-      group: 'blp',
+      source: contentListName(c),
+      group: c.publisher,
     }),
   ),
 );

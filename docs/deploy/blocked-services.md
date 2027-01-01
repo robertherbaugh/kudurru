@@ -43,7 +43,7 @@ The [query log](../guide/dashboard/query-log.md) shows the same values.
 
 ## Categories
 
-The catalog in kudurru contains 150 services in these categories. The last category, `other`, is for imported services.
+The catalog in kudurru contains 152 services in these categories. The last category, `other`, is for imported services.
 
 | ID | Services | Examples |
 |---|---|---|
@@ -60,25 +60,51 @@ The catalog in kudurru contains 150 services in these categories. The last categ
 | `forums` | 3 | Quora, 4chan |
 | `productivity` | 11 | Dropbox, Slack, Zoom |
 | `vpn` | 11 | NordVPN, Tor Project |
+| `browser-dns` | 2 | Firefox DNS over HTTPS, iCloud Private Relay |
 | `crypto` | 7 | Binance, Coinbase |
 
 The catalog has no adult sites. Use the content category **Adult content** for them.
 
+## Keep browsers on this DNS server
+
+Firefox and Apple devices can send queries to a different encrypted DNS service. Your block lists then have no effect.
+Before they do this, they ask for a name that a network can refuse. The category **Browser encrypted DNS** refuses these names:
+
+| Service | Names | Effect |
+|---|---|---|
+| **Firefox DNS over HTTPS** | `use-application-dns.net` | Firefox does not turn on DNS over HTTPS automatically. |
+| **iCloud Private Relay** | `mask.icloud.com`, `mask-h2.icloud.com` | The device tells the user that Private Relay is not available on this network. |
+
+Turn on **Block the whole category** in **Blocked services**, or click one service.
+
+kudurru always answers these names with NXDOMAIN when a policy or a list blocks them. The **Block response** has no effect on them,
+because [Mozilla](https://support.mozilla.org/en-US/kb/canary-domain-use-application-dnsnet) and
+[Apple](https://developer.apple.com/support/prepare-your-network-for-icloud-private-relay/) specify this answer.
+
+This does not change Firefox when the user turned on DNS over HTTPS in its settings. To block the servers of
+encrypted DNS and VPN services too, use the content category **Encrypted DNS, VPN, Tor and proxies**.
+
 ## Content categories
 
-A content category is a large block list about one topic, from the
-[Block List Project](https://github.com/blocklistproject/Lists). Examples are **Gambling**, **Adult content**,
-**Malware**, **Phishing** and **Ads**.
+A content category is a large block list about one topic. Examples are **Gambling**, **Adult content**
+and **Encrypted DNS, VPN, Tor and proxies**. The lists come from 2 projects:
+
+| Project | Updates | License |
+|---|---|---|
+| [HaGeZi](https://github.com/hagezi/dns-blocklists) | Each day | GPL-3.0 |
+| [Block List Project](https://github.com/blocklistproject/Lists) | None since July 2026. The project is archived. | Unlicense. Some lists contain lists with other licenses. |
+
+If both projects have a topic, use the list of HaGeZi. A list that gets no updates does not contain new sites.
 
 1. Open the policy.
 2. Click **Edit** in **Content categories**.
 3. Select the categories and save the change.
 
-kudurru makes a list with a name such as `blp-gambling`, downloads it and adds it to the policy.
+kudurru makes a list with a name such as `hagezi-gambling` or `blp-gambling`, downloads it and adds it to the policy.
 When you clear the category, the list stays for other policies.
 
-CAUTION: Large lists use much memory on each node. **Malware** has about 2.6 million names and
-needs several hundred MB.
+CAUTION: Large lists use much memory on each node. **Malware** has about 2.6 million names and **Threat Intelligence Feeds**
+about 1 million. Each needs several hundred MB.
 
 ## Safe search
 
@@ -177,6 +203,8 @@ To refuse `http` URLs, use [HTTPS-only downloads](download-policy.md).
 
 - An `id` has lower-case letters, digits and dashes. `name` and `source` are necessary.
 - `rules` has 1 to 1,000 Adblock rules that block a name. Exceptions and modifiers are not permitted.
+- `response` is optional. The value `nxdomain` gives that answer for the names of the service, whatever the block response is.
+  Each rule then has the form `||domain^`.
 - `requires` and `related` name other services of the document. `note` is a short text for the dashboard.
 - A search engine has a `target` name or a list of `addresses`. `moderateTarget` is the second level.
 - A document has 4 MiB, 1,000 services and 100 categories at most.

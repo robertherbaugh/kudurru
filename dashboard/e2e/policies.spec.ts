@@ -227,3 +227,31 @@ test('a policy blocks the whole AI category; the grid searches and filters', asy
     await api.del(`/objects/policies/default/${name}`);
   }
 });
+
+test('the category of browser opt-out names answers NXDOMAIN', async ({ page }) => {
+  const name = `e2e-browser-dns-${unique()}`;
+  const api = await adminApi(page);
+  const dns = env('KUDURRU_E2E_DNS');
+  const names = ['use-application-dns.net', 'mask.icloud.com', 'mask-h2.icloud.com'];
+  const NXDOMAIN = 3;
+  // Before: the stub upstream answers.
+  for (const host of names) expect((await query(dns, host)).rcode).toBe(0);
+  // REFUSED does not tell Firefox or an Apple device to stay on this server.
+  await api.put(`/objects/policies/default/${name}`, object('Policy', name, { clientGroupRefs: ['default'], priority: 100, blockMode: 'refused' }));
+  try {
+    await page.goto(`/policies/default/${name}`);
+    await settle(page);
+    const sec = main(page).getByTestId('section-services');
+    await sec.getByRole('tab', { name: /^Browser encrypted DNS · \d+$/ }).click();
+    const category = sec.getByTestId('category-browser-dns');
+    await category.getByRole('switch', { name: 'Block the whole category' }).click();
+    await expect(category.getByRole('button', { name: /^iCloud Private Relay/ })).toHaveAttribute('aria-pressed', 'true');
+    await sec.getByRole('button', { name: 'Save services' }).click();
+    await expect(sec.getByRole('button', { name: 'Save services' })).toHaveCount(0);
+    for (const host of names) {
+      await expect.poll(async () => (await query(dns, host)).rcode, { message: `${host} is NXDOMAIN`, timeout: 20_000 }).toBe(NXDOMAIN);
+    }
+  } finally {
+    await api.del(`/objects/policies/default/${name}`);
+  }
+});

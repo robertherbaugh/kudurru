@@ -1,7 +1,7 @@
 // A provider's logo (upstream presets) by icon id: the first of `ids` the
 // server's icon index (C4: the public GET /catalogue/icons, with an
-// optional dark-background variant; homarr-labs/dashboard-icons,
-// Apache-2.0) has, drawn by ServiceIcon, the one logo/monogram component;
+// optional dark-background variant; the sources are in
+// internal/listdata/catalogue/icons/PROVENANCE.md) has, drawn by ServiceIcon, the one logo/monogram component;
 // a monogram when the server has none. Decorative: the provider's name is
 // always next to it.
 import { useQuery } from '@tanstack/react-query';

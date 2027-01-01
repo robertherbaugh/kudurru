@@ -2076,7 +2076,7 @@ const MOCK_CATEGORIES = [
   { id: 'other', name: 'Other', description: 'Services without a matching category, such as imported ones.', icon: 'shapes', order: 1000 },
 ];
 
-/** Entries of the embedded catalogue for GET /catalogue/services (roblox, fortnite and 9gag have no logo; example-tool is an AdGuard import). */
+/** Entries of the embedded catalog for GET /catalogue/services (here roblox, fortnite and 9gag have no logo; example-tool is an AdGuard import). */
 const MOCK_SERVICES = [
   svc('youtube', 'YouTube', 'video', ['youtube.com', 'ytimg.com']),
   svc('netflix', 'Netflix', 'video', ['netflix.com']),
@@ -2098,7 +2098,7 @@ const MOCK_SERVICES = [
   svc('example-tool', 'Example Tool', 'other', ['tool.example'], { origin: 'adguard' }),
 ];
 
-/** GET /catalogue/safesearch (pixabay has no logo). */
+/** GET /catalogue/safesearch (here pixabay has no logo). */
 const MOCK_ENGINES = [
   { id: 'google', name: 'Google Search', list: 'safesearch:google', target: 'forcesafesearch.google.com', domains: 187, source: 'https://support.google.com/websearch/answer/186669', ...icon('google') },
   { id: 'youtube', name: 'YouTube', list: 'safesearch:youtube', target: 'restrict.youtube.com', moderateTarget: 'restrictmoderate.youtube.com', domains: 5, source: 'https://knowledge.workspace.google.com/admin/youtube/control-youtube-content-available-to-users', ...icon('youtube') },

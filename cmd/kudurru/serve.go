@@ -104,6 +104,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/stub"
 	"github.com/robertherbaugh/kudurru/internal/tsigkeys"
 	"github.com/robertherbaugh/kudurru/internal/unblock"
+	"github.com/robertherbaugh/kudurru/internal/updatecheck"
 	"github.com/robertherbaugh/kudurru/internal/upstream"
 	"github.com/robertherbaugh/kudurru/internal/version"
 	"github.com/robertherbaugh/kudurru/internal/zonecache"
@@ -1536,6 +1537,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	if kubeFeeds != nil {
 		kubeRPZPolicyListState = kubeFeeds.policyListState
 	}
+	updates := updatecheck.New(updatecheck.Options{Current: info.Version, Enabled: cfg.UpdateCheck.Enabled, Logger: logger})
 	apiSrv, err := api.New(api.Options{
 		DHCP:            dhcpServer,
 		DHCPKube:        dhcpCluster,
@@ -1569,7 +1571,8 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		BlockPage:        blockPagePreview,
 		Unblock:          unblockBook,
 		Devices:          deviceNode.api(), DevicesInUse: deviceNode.inUse, DeviceMessages: deviceNode.messages, DeviceIdentity: deviceIdentity,
-		AgentHandler: deviceNode.agent, LicenseInstaller: licenseKeys,
+		UpdateAvailable: updates.Available,
+		AgentHandler:    deviceNode.agent, LicenseInstaller: licenseKeys,
 	})
 	if err != nil {
 		return err
@@ -1820,6 +1823,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		{"identity", false, ids.Run},
 		{"api", false, apiSrv.Run},
 		{"unblock", false, unblockBook.Run},
+		{"updatecheck", false, updates.Run},
 		{"unblock-janitor", true, func(ctx context.Context) error {
 			if complete != nil {
 				return unblockBook.RunCurrentJanitor(ctx, func(ctx context.Context) (unblock.SweepResult, error) {
@@ -1848,7 +1852,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 		listFetcher: fetcher, listResolver: listResolver,
 		logger: logger, level: logLevel, upstreams: fwd, upOpts: upOpts, cache: rc, cacheStg: cs,
 		control: controlStage, blocking: bs, blockPage: blockPage, edgeFlush: edgeFlush, limiter: limiter, qlOwner: qlLogs, postprocess: post,
-		devices: deviceNode,
+		devices: deviceNode, updates: updates,
 	}
 	if complete != nil {
 		// Complete requests use immutable settings and resource owners. Legacy

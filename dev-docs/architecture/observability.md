@@ -61,7 +61,8 @@ owners do not invent transfer-attempt history. Missing or inconsistent owners
 return 503 rather than consulting live policy, cache or transfer managers.
 The diagnoses entry in `/doctor` uses that same request context.
 
-Loader failures, node health, read-only process mode and central-database
+Loader failures, node health, read-only process mode, a newer release
+(`internal/updatecheck`) and central-database
 reachability are separately labeled current operational observations. They do
 not identify which configuration is serving. The combined response has bounded
 fields, count and aggregate size; overflow fails instead of silently omitting

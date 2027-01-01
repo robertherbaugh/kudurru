@@ -34,6 +34,7 @@ import {
   Cloud,
   Dices,
   Gamepad2,
+  GlobeLock,
   Heart,
   MessageCircle,
   MessagesSquare,
@@ -103,6 +104,7 @@ const CATEGORY_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
   'messages-square': MessagesSquare,
   cloud: Cloud,
   shield: Shield,
+  'globe-lock': GlobeLock,
   bitcoin: Bitcoin,
   shapes: Shapes,
 };

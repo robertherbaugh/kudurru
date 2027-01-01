@@ -112,7 +112,7 @@ func TestPolicyState(t *testing.T) {
 		&v1alpha1.BlockList{ObjectMeta: meta("school"), Spec: v1alpha1.BlockListSpec{Mode: "allow", Sources: []v1alpha1.ListSource{{Inline: []string{"school.example"}}}}},
 		&v1alpha1.Policy{ObjectMeta: meta("kids"), Spec: v1alpha1.PolicySpec{
 			ClientGroupRefs: []string{"kids", "off", "missing"}, BlockListRefs: []string{"games", "nolist"}, AllowListRefs: []string{"school"},
-			BlockedServices: []string{"youtube", "twitter", "roblox", "from-the-future"}, SafeSearch: &on, SafeSearchMode: "moderate",
+			BlockedServices: []string{"youtube", "twitter", "bet365", "from-the-future"}, SafeSearch: &on, SafeSearchMode: "moderate",
 			BlockedCategories: []string{"ai", "nope"}, AllowedServices: []string{"chatgpt"},
 			UpstreamGroup: "kids-dns", Priority: 10, BlockTTL: metav1.Duration{Duration: 5 * time.Minute},
 			Schedule: &v1alpha1.Schedule{Start: "00:00", End: "00:00"},
@@ -177,8 +177,8 @@ func TestPolicyState(t *testing.T) {
 	if x := svc["twitter"]; x.IconOnDark != "/api/v1/catalogue/icons/x-light.svg" {
 		t.Errorf("twitter %+v", x)
 	}
-	if r := svc["roblox"]; !r.Known || r.Icon != "" {
-		t.Errorf("roblox %+v", r)
+	if r := svc["bet365"]; !r.Known || r.Icon != "" {
+		t.Errorf("bet365 %+v", r)
 	}
 	if f := svc["from-the-future"]; f.Known || f.Name != "from-the-future" {
 		t.Errorf("unknown service %+v", f)

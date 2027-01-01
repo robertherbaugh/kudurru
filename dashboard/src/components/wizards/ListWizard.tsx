@@ -32,7 +32,7 @@ import { slugName, suggestName } from '../lists/SourceDialog';
 import { Wizard, WizardDialog } from '../Wizard';
 import { applyable } from '../YamlDialog';
 import { formatExact } from '../../lib/format';
-import { BLP_LICENCE_NOTE } from '../../lib/contentCategories';
+import { CONTENT_PUBLISHERS } from '../../lib/contentCategories';
 import { CURATED_LISTS, entriesProblem, FORMAT_OPTIONS, formatLabel, guessFormat, isHTTPURL, isRPZSource, listPath, parseEntries, RESPONSE_OPTIONS } from '../../lib/lists';
 import { EMPTY_RPZ, rpzDraftError, rpzSourceOf, rpzSummary, type RPZDraft } from '../../lib/rpz';
 import { COMMENT, ENABLED, objectOwnership } from '../../lib/managedBy';
@@ -270,8 +270,8 @@ function ListWizard({ onClose }: ListWizardProps) {
       {s.mode === 'block' ? (
         <VStack gap={4}>
           {([
-            ['Well-known lists', CURATED_LISTS.filter((c) => !c.group), 'Published by their maintainers under their own licences; kudurru only fetches the URL you opt into.'],
-            ['Block List Project topic lists', CURATED_LISTS.filter((c) => c.group === 'blp'), `One list per topic (also offered as content categories on a policy). ${BLP_LICENCE_NOTE}`],
+            ['Well-known lists', CURATED_LISTS.filter((c) => !c.group), 'Published by their maintainers under their own licenses; kudurru only fetches the URL you opt into.'],
+            ...CONTENT_PUBLISHERS.map((p) => [`${p.name} topic lists`, CURATED_LISTS.filter((c) => c.group === p.id), `One list per topic (also offered as content categories on a policy). ${p.note}`] as const),
           ] as const).map(([title, lists, help]) => (
             <ChoiceCards
               key={title}
@@ -284,7 +284,7 @@ function ListWizard({ onClose }: ListWizardProps) {
               choices={lists.map((c) => ({
                 value: c.id,
                 label: `${c.publisher} ${c.name}`,
-                endContent: <Badge variant="neutral" label={c.licence} />,
+                endContent: <Badge variant="neutral" label={c.license} />,
                 description: (
                   <VStack gap={0.5}>
                     <Text type="supporting">
