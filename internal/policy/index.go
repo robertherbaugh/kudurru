@@ -273,6 +273,7 @@ type Index struct {
 	groupExempt []bool
 
 	ip        map[netip.Addr]*Membership
+	exact4    []netip.Addr // the IPv4 keys of ip, sorted
 	mac       map[string]*Membership
 	macGrants map[string][]sourceMACGrant
 	v4, v6    cidrTable
@@ -941,7 +942,11 @@ func (b *builder) intern() {
 	for a, gs := range b.ip {
 		b.tie("ip "+a.String(), gs)
 		ix.ip[a] = b.membership(gs, TierIP)
+		if a.Is4() {
+			ix.exact4 = append(ix.exact4, a)
+		}
 	}
+	slices.SortFunc(ix.exact4, netip.Addr.Compare)
 	for m, gs := range b.mac {
 		b.tie("mac "+m, gs)
 		ix.mac[m] = b.membership(gs, TierMAC)
@@ -1043,6 +1048,16 @@ func (ix *Index) Identify(c pipeline.Client) *Membership { return ix.IdentifyAt(
 // IdentifyAt evaluates private inventory grants against the ORIGINAL request
 // time and captured inventory source. No live holder or clock is consulted.
 func (ix *Index) IdentifyAt(c pipeline.Client, at time.Time) *Membership {
+	return ix.IdentifyLinked(c, nil, at)
+}
+
+// IdentifyLinked is IdentifyAt for a client whose device also has the IPv4
+// addresses linked (D467). Such a client gets the group its IPv4 address would
+// get by an exact address or a range. Only an exact matcher of its own address
+// is stronger; a range with its own address is weaker than one with the IPv4
+// address, so that an IPv6 range for the whole network does not take a device
+// out of its group.
+func (ix *Index) IdentifyLinked(c pipeline.Client, linked []netip.Addr, at time.Time) *Membership {
 	if c.Device != nil {
 		return ix.deviceMembership(c.Device)
 	}
@@ -1054,10 +1069,17 @@ func (ix *Index) IdentifyAt(c pipeline.Client, at time.Time) *Membership {
 			return m
 		}
 	}
+	link := ix.byLinked(linked)
+	if link != nil && link.Tier == TierIP {
+		return link
+	}
 	if len(ix.mac) > 0 || len(ix.macGrants) > 0 {
 		if m := ix.byMACs(c, at); m != nil {
 			return m
 		}
+	}
+	if link != nil {
+		return link
 	}
 	if valid {
 		t := &ix.v6
@@ -1091,6 +1113,37 @@ func (ix *Index) IdentifyAt(c pipeline.Client, at time.Time) *Membership {
 		}
 	}
 	return ix.def
+}
+
+// LinkCandidates returns the IPv4 addresses with an exact matcher, which can
+// give a group to a client of addr with a linked address. It is empty when
+// addr has an exact matcher itself. The slice is shared: read it only.
+func (ix *Index) LinkCandidates(addr netip.Addr) []netip.Addr {
+	if _, own := ix.ip[addr.Unmap().WithZone("")]; own {
+		return nil
+	}
+	return ix.exact4
+}
+
+// byLinked returns the membership of the linked addresses in the exact address
+// and range tiers. It returns nil when the addresses do not agree, also when
+// only some of them have a group: behind a repeater, devices of different
+// people can show one MAC address.
+func (ix *Index) byLinked(linked []netip.Addr) *Membership {
+	var found *Membership
+	for i, a := range linked {
+		m := ix.ip[a]
+		if m == nil {
+			m = ix.v4.lookup(a)
+		}
+		if m == nil || i > 0 && !slices.Equal(m.GroupIDs, found.GroupIDs) {
+			return nil
+		}
+		if found == nil || m.Tier == TierIP {
+			found = m
+		}
+	}
+	return found
 }
 
 func (ix *Index) byMACs(c pipeline.Client, at time.Time) *Membership {

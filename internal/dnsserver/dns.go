@@ -107,8 +107,10 @@ func (l *dnsListener) Bind() error {
 		for i, pc := range pcs {
 			s := l.socketServer(srv)
 			s.PacketConn = pc
-			if l.env.handler.capturesTransport() {
-				s.PacketConn = preserveUDPSession(pc)
+			if proxied || l.env.handler.capturesTransport() {
+				if s.PacketConn, err = preserveUDPSession(pc); err != nil {
+					return errors.Join(err, closeAllFunc(pcs)())
+				}
 			}
 			if proxied {
 				s.PacketConn = &proxyproto.PacketConn{PacketConn: s.PacketConn, Policy: l.env.proxy}

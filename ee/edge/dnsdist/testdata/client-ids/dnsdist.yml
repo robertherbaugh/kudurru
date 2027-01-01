@@ -38,7 +38,18 @@ binds:
     protocol: Do53
     reuseport: true
     threads: 2
+  - listen_address: '[::]:53'
+    protocol: Do53
+    reuseport: true
+    threads: 2
   - listen_address: 0.0.0.0:853
+    protocol: DoT
+    tls:
+      certificates:
+        - certificate: /certs/tls.crt
+          key: /certs/tls.key
+      minimum_version: tls1.2
+  - listen_address: '[::]:853'
     protocol: DoT
     tls:
       certificates:
@@ -56,6 +67,17 @@ binds:
       paths:
         - /dns-query
       exact_path_matching: false
+  - listen_address: '[::]:443'
+    protocol: DoH
+    tls:
+      certificates:
+        - certificate: /certs/tls.crt
+          key: /certs/tls.key
+      minimum_version: tls1.2
+    doh:
+      paths:
+        - /dns-query
+      exact_path_matching: false
   - listen_address: 0.0.0.0:853
     protocol: DoQ
     tls:
@@ -63,7 +85,24 @@ binds:
         - certificate: /certs/tls.crt
           key: /certs/tls.key
       minimum_version: tls1.2
+  - listen_address: '[::]:853'
+    protocol: DoQ
+    tls:
+      certificates:
+        - certificate: /certs/tls.crt
+          key: /certs/tls.key
+      minimum_version: tls1.2
   - listen_address: 0.0.0.0:443
+    protocol: DoH3
+    tls:
+      certificates:
+        - certificate: /certs/tls.crt
+          key: /certs/tls.key
+      minimum_version: tls1.2
+    doh:
+      paths:
+        - /dns-query
+  - listen_address: '[::]:443'
     protocol: DoH3
     tls:
       certificates:

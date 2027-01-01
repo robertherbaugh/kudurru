@@ -20,8 +20,14 @@ func TestBuildDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(top.Binds) != 1 || top.Binds[0].Address != "0.0.0.0:53" || top.Binds[0].Protocol != Do53 || !top.Binds[0].ReusePort {
+	// Both families: dnsdist needs one bind for each.
+	if len(top.Binds) != 2 || top.Binds[0].Address != "0.0.0.0:53" || top.Binds[1].Address != "[::]:53" {
 		t.Errorf("binds %+v", top.Binds)
+	}
+	for _, b := range top.Binds {
+		if b.Protocol != Do53 || !b.ReusePort {
+			t.Errorf("bind %+v", b)
+		}
 	}
 	r, _ := top.Pool(PoolResolver)
 	a, _ := top.Pool(PoolAuthoritative)
@@ -42,6 +48,33 @@ func TestBuildDefaults(t *testing.T) {
 	top, _ = Build(Options{ServerID: "e"}, []Backend{{Address: "10.0.0.2:5353"}}, testCreds)
 	if top.Backends[0].ID != BackendID("10.0.0.2:5353") {
 		t.Error("anonymous backend id")
+	}
+}
+
+func TestUsableListen(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		listen  []string
+		ipv6    bool
+		want    []string
+		dropped bool
+	}{
+		{"default with IPv6", DefaultListen(), true, []string{"0.0.0.0", "::"}, false},
+		{"default without IPv6", DefaultListen(), false, []string{"0.0.0.0"}, true},
+		{"other spelling", []string{"0:0::0", "0.0.0.0"}, false, []string{"0.0.0.0"}, true},
+		{"IPv6 only is not silently emptied", []string{"::"}, false, []string{"::"}, false},
+		{"a specific address stays", []string{"0.0.0.0", "2001:db8::53"}, false, []string{"0.0.0.0", "2001:db8::53"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := slices.Clone(c.listen)
+			got, dropped := usableListen(c.listen, func() bool { return c.ipv6 })
+			if !slices.Equal(got, c.want) || dropped != c.dropped {
+				t.Errorf("got %v, %v; want %v, %v", got, dropped, c.want, c.dropped)
+			}
+			if !slices.Equal(c.listen, in) {
+				t.Errorf("input changed to %v", c.listen)
+			}
+		})
 	}
 }
 

@@ -82,7 +82,7 @@ func (f *edgeFlags) register(cmd *cobra.Command, run bool) {
 	fl.StringVar(&f.poolResolver, "pool-resolver", "chashed", "load-balancing policy of the resolver pool")
 	fl.StringVar(&f.poolAuthoritative, "pool-authoritative", "leastOutstanding", "load-balancing policy of the authoritative pool")
 	fl.StringVar(&f.tlsDir, "tls-dir", "", "directory with tls.crt+tls.key (or fullchain.pem+privkey.pem): enables DoT/DoH/DoQ/DoH3, watched for rotation")
-	fl.StringSliceVar(&f.listen, "listen", []string{"0.0.0.0"}, "addresses every frontend binds")
+	fl.StringSliceVar(&f.listen, "listen", edge.DefaultListen(), "addresses every frontend binds; run leaves out :: on a host without IPv6")
 	fl.StringSliceVar(&f.protocols, "protocols", nil, "frontends (do53,dot,doh,doq,doh3); default do53 plus all TLS ones when --tls-dir is set")
 	f.frontendAddrs = map[edge.Protocol]*string{}
 	for _, p := range []edge.Protocol{edge.DoT, edge.DoH, edge.DoQ, edge.DoH3} {
@@ -380,6 +380,10 @@ func runEdgeRun(c *cobra.Command, f *edgeFlags) error {
 	if err != nil {
 		return err
 	}
+	if listen, dropped := edge.UsableListen(o.Listen); dropped {
+		logger.Warn("this host has no IPv6: the frontends bind IPv4 only", "listen", listen)
+		o.Listen = listen
+	}
 	src, err := f.source()
 	if err != nil {
 		return err
@@ -501,7 +505,7 @@ func (f *edgeFlags) applyFrontendAddrs(o *edge.Options) error {
 		}
 		listen := o.Listen
 		if len(listen) == 0 {
-			listen = []string{"0.0.0.0"}
+			listen = edge.DefaultListen()
 		}
 		if host != "" && !slices.Contains(listen, host) {
 			return fmt.Errorf("--%s %q: host %s is not a --listen address (%s)", strings.ToLower(string(p)), *addr, host, strings.Join(listen, ","))

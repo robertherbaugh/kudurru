@@ -183,6 +183,7 @@ func RestoreState(s State, now func() time.Time) (*Holder, error) {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+	snap.indexMACs()
 	if s.Generation != 0 {
 		h.current.Store(snap)
 	} else if len(s.Watermarks) > 0 {

@@ -8,6 +8,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- **A device keeps its client group on IPv6.** kudurru finds the device behind an IPv6 address with its MAC
+  address and gives it the group, the name and the policies of its IPv4 address, also when the
+  IPv6 address changes. The node must be in the same network segment as the device. On by default;
+  `clientNames.linkIPv6: false` turns it off
+  ([guide](docs/deploy/client-identity.md#ipv6-clients), D467).
 - **Lists of HaGeZi as content categories.** A policy can turn on 27 topic lists of HaGeZi, which are updated
   daily: gambling, adult content, threat feeds, trackers of devices and more. One blocks the servers of encrypted
   DNS, VPN, Tor and proxy services. The New list wizard has them too, with Multi NORMAL, PRO++ and ULTIMATE. The
@@ -30,8 +35,25 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   `AUTHENTIK_API_TOKEN` for it
   ([setup](license-server/README.md#accounts-for-invited-people), D465).
 
+### Changed
+
+- A device in a group by its IPv4 address, IPv4 range or MAC address now gets that group on IPv6 too. Before, it
+  got the group of its IPv6 range or the group `default`. An exact IPv6 address in a group is still
+  stronger (D467).
+
 ### Fixed
 
+- A reply over UDP comes from the address that the client asked. On a host with more than one
+  address or network, for example with a VIP, v0.2.0 let the system select the source address. A
+  client then ignored the reply, and its queries failed over UDP but not over TCP. This occurred with
+  IPv4 and IPv6 when the DNS listener had the address `0.0.0.0` or `::`.
+- The dnsdist edge answers IPv6 clients. It listened on `0.0.0.0` only, which dnsdist binds for
+  IPv4 alone, so an IPv6 address of the DNS Service or a VIP gave no answer and nothing was
+  blocked or resolved there. `edge.listen` (`--listen`) is now `0.0.0.0` and `::` by default. On a host
+  without IPv6, `kudurru edge run` leaves out `::` and logs a warning. If another program uses
+  port 53 on IPv6, or for IPv4 only, set `edge.listen` to the addresses of the edge. By default the edge
+  answers only private IPv6 addresses. For clients with global addresses, add their prefix to
+  `edge.acl`, together with the private networks, because a value there replaces the default list.
 - Recursive groups resolve `pool.ntp.org` again. Since 2026-12-30 its name servers send a DNS
   cookie with only the client part, which RFC 7873 does not permit. The resolver discarded each
   answer, so the names under `pool.ntp.org` failed with SERVFAIL. It still discards such an answer,

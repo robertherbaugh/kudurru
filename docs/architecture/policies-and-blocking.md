@@ -29,6 +29,10 @@ at the same level, the client is in both.
 A [managed device](devices.md) does not use this order. Its credential selects
 one client group, on every network.
 
+A device that uses IPv6 keeps the group of its IPv4 address when the node is in
+the same network segment. Refer to
+[IPv6 clients](../deploy/client-identity.md#ipv6-clients).
+
 DNS does not contain a MAC address or a host name. These levels need a source,
 for example DHCP leases or a client inventory. Refer to
 [Client identity](../deploy/client-identity.md).

@@ -4,7 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"net/netip"
 	"path/filepath"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -81,11 +83,12 @@ const (
 // Reasons come from the query log (live tail, then querylog.db) and, when
 // it has none, from the client's current policy. ql is the query log's
 // collector (nil when it is off); it names the client's pseudonym.
+// linked (may be nil) finds the IPv4 addresses of an IPv6 visitor (D467).
 // requestsUnavailable (may be nil) returns a message while this node cannot
 // store an unblock request.
-func newBlockPage(cfg *config.Config, reload *config.Reloadable, src blockpage.IndexSource, tail *querylog.Tail, reader *sqlitelog.Reader,
+func newBlockPage(cfg *config.Config, reload *config.Reloadable, src blockpage.IndexSource, linked func(netip.Addr, time.Time) []netip.Addr, tail *querylog.Tail, reader *sqlitelog.Reader,
 	ql *querylog.Async, readerSource func() *sqlitelog.Reader, book *unblock.Service, lic *license.Manager, reg prometheus.Registerer, logger *slog.Logger, requestsUnavailable func() string, brandSource ...func(context.Context) (*blockpage.Branding, error)) (*blockpage.Server, error) {
-	pf := blockpage.PolicyFinder{Source: src}
+	pf := blockpage.PolicyFinder{Source: src, Linked: linked}
 	qf := &blockpage.QuerylogFinder{
 		Tail: tail, Reader: reader, ReaderSource: readerSource, Disabled: !cfg.Querylog.Enabled,
 		Privacy: querylogPrivacy(reload),

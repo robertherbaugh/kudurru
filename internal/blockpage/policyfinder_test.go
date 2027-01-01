@@ -72,3 +72,28 @@ func TestPolicyFinder(t *testing.T) {
 		t.Errorf("no source: %q", got)
 	}
 }
+
+// TestPolicyFinderLinksIPv6 shows a visitor on IPv6 the policy of its device,
+// which the DNS answer used (D467).
+func TestPolicyFinderLinksIPv6(t *testing.T) {
+	now, visitor := time.Now(), netip.MustParseAddr("fd00::5")
+	f := PolicyFinder{Source: policy.Static{Idx: testIndex(t)}}
+	if got := f.Policy(visitor, now); got != "" {
+		t.Errorf("not linked: %q", got)
+	}
+	f.Linked = func(client netip.Addr, at time.Time) []netip.Addr {
+		if client != visitor || !at.Equal(now) {
+			t.Errorf("asked for %s at %s", client, at)
+		}
+		return []netip.Addr{netip.MustParseAddr("10.0.20.5")}
+	}
+	if got := f.Policy(visitor, now); got != "default/kids" {
+		t.Errorf("Policy = %q", got)
+	}
+	if groups, policies := f.Membership(visitor, now); len(groups) != 1 || groups[0] != "default/kids" || len(policies) != 1 {
+		t.Errorf("Membership = %v %v", groups, policies)
+	}
+	if r, ok, _ := f.Find(context.Background(), visitor, "games.example", now); !ok || r.Policy != "default/kids" {
+		t.Errorf("Find = %+v %v", r, ok)
+	}
+}

@@ -1123,7 +1123,8 @@ Flags:
       --internal-port int                   kudurru internal listener port (zone serial
                                             polling and operator edge blocks); 0 disables
                                             (default 8082)
-      --listen strings                      addresses every frontend binds (default [0.0.0.0])
+      --listen strings                      addresses every frontend binds; run leaves out ::
+                                            on a host without IPv6 (default [0.0.0.0,::])
       --managed-cache-bypass[=true|false]   retain both packet-cache bypasses in config-dir
                                             across restarts; required before managed
                                             root-anchor backends activate
@@ -1246,7 +1247,8 @@ Flags:
                                              internal.kudurru.invalid)
       --internal-token-file string           bearer token of the kudurru internal listener
                                              (default derived from KUDURRU_ENCRYPTION_KEY)
-      --listen strings                       addresses every frontend binds (default [0.0.0.0])
+      --listen strings                       addresses every frontend binds; run leaves out ::
+                                             on a host without IPv6 (default [0.0.0.0,::])
       --log-format string                    json or text (default "json")
       --log-level string                     debug, info, warn or error (default "info")
       --managed-cache-bypass[=true|false]    retain both packet-cache bypasses in config-dir

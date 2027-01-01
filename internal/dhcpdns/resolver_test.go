@@ -327,6 +327,19 @@ func TestResolverLeaseMACsAndListing(t *testing.T) {
 	if mac, ok := both.LeaseMAC(l.Address, at); ok {
 		t.Fatalf("colliding leases filled %q", mac)
 	}
+	// The reverse direction follows the same rules (D467).
+	if got := r.LeaseAddresses("02:00:00:00:00:01", at); len(got) != 1 || got[0] != l.Address {
+		t.Fatalf("addresses of a leased MAC: %v", got)
+	}
+	if got := r.LeaseAddresses("02:00:00:00:00:01", l.ExpiresAt); got != nil {
+		t.Fatalf("addresses of an expired lease: %v", got)
+	}
+	if got := both.LeaseAddresses("02:00:00:00:00:01", at); got != nil {
+		t.Fatalf("addresses of colliding leases: %v", got)
+	}
+	if got := (*Resolver)(nil).LeaseAddresses("02:00:00:00:00:01", at); got != nil {
+		t.Fatalf("nil resolver: %v", got)
+	}
 	leases := both.Leases()
 	if len(leases) != 2 || leases[0].Scope != "lan" || leases[1].Scope != "shadow" || leases[1].Hostname != "shadow" {
 		t.Fatalf("lease listing: %+v", leases)

@@ -11,7 +11,7 @@ For all other clients, kudurru tries the matchers in this order and stops at the
 | Order | Matcher | Needs |
 |---|---|---|
 | 1 | `ip` | Nothing more |
-| 2 | `mac` | An integration that reports the device, or a lease of the kudurru DHCP server |
+| 2 | `mac` | An integration that reports the device, or a lease of the kudurru DHCP server. For an IPv6 client, a [direct connection](#ipv6-clients) is sufficient |
 | 3 | `cidr`, the smallest range first | Nothing more |
 | 4 | `hostname`, then `nameGlob` | A name from an integration, a DHCP lease or a reverse lookup |
 | 5 | `clientID` | An encrypted DNS connection that sends the ID |
@@ -28,6 +28,37 @@ Use a file or a Kubernetes resource for `hostname` and `nameGlob`.
 CAUTION: On a SQLite cluster, only the node that holds a DHCP lease knows its MAC address.
 The same client can get a different policy from a different node. Use `ip` or `cidr`, or an integration.
 On Kubernetes, all nodes know the leases.
+
+## IPv6 clients
+
+A device has one MAC address, but it can use many IPv6 addresses and change them each day.
+kudurru uses the MAC address to find the IPv4 address of the device. Thus the device keeps its group, its name and its policies on IPv6.
+You do not add IPv6 addresses to a group.
+
+kudurru gets the MAC address from the neighbor table of its host, and the IPv4 address from that table, DHCP leases and integrations.
+An IPv6 client gets the first match in this list:
+
+1. Its own IPv6 address in an `ip` matcher
+2. The IPv4 address of the device in an `ip` matcher
+3. The MAC address of the device
+4. The IPv4 address of the device in a `cidr` matcher
+5. Its own IPv6 address in a `cidr` matcher, then rows 4 to 6 of the table above
+
+This works when the node and the device are in the same network segment. These cases have limits:
+
+| Case | Result |
+|---|---|
+| A router is between the node and the device | The node cannot see the MAC address. Use a `cidr` matcher with the IPv6 network, a client ID or a [managed device](devices.md). |
+| kudurru runs in a container or a pod without the host network | The same as behind a router. |
+| The node is not on Linux | kudurru finds only devices whose IPv6 address an integration reports. |
+| The device has no IPv4 address, or does not use it now | Only the `mac` matcher and matchers for IPv6 apply. |
+| A repeater shows one MAC address for devices of different groups | kudurru does not use the IPv4 addresses. Use a `cidr` matcher or a client ID. |
+| A rule or a limit has an IPv4 address, for example `$client=192.0.2.5` or `control.allowedNetworks` | It does not apply to the IPv6 address. |
+
+For the best result, add the IPv4 address and the MAC address of a device to its group.
+To match IPv6 clients only by their own address, set [`clientNames.linkIPv6`](../../docs-site/content/reference/configuration.md#clientNames.linkIPv6) to `false`.
+
+NOTE: A device can change its MAC address. Do not use this as proof of identity.
 
 ## Client inventory
 
@@ -162,5 +193,5 @@ NOTE: The project tested this with dnsdist 2.1.4 and the agent in test networks,
 
 ## Limits
 
-- The block page and access requests know only the address of a client. They can show a different policy or group than the DNS answer used.
+- The block page and access requests know only the address of a client, and the IPv4 address of an IPv6 client. They can show a different policy or group than the DNS answer used.
 - Some DoQ and DoH3 clients get timeouts through the dnsdist 2.1.4 edge. The edge does not answer when a client sends the end of the stream in a separate, empty frame. Connect these clients directly to a DoQ or DoH3 listener of kudurru.
