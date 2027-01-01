@@ -3150,7 +3150,7 @@
       ],
       "envLocked": false,
       "group": "Edge",
-      "help": "IP addresses every frontend binds. The default is every IPv4 and IPv6 address; dnsdist needs one entry for each family. On a host without IPv6, edge run leaves out ::.",
+      "help": "IP addresses every frontend binds. The default is every IPv4 and IPv6 address; dnsdist needs one entry for each family. On a host without IPv6, edge run leaves out ::. edge.acl permits only private IPv6 networks by default: clients with global addresses need their prefix there.",
       "hostOnly": true,
       "items": {
         "format": "ip",

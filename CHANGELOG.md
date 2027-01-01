@@ -47,7 +47,9 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   IPv4 alone, so an IPv6 address of the DNS Service or a VIP gave no answer and nothing was
   blocked or resolved there. `edge.listen` (`--listen`) is now `0.0.0.0` and `::` by default. On a host
   without IPv6, `kudurru edge run` leaves out `::` and logs a warning. If another program uses
-  port 53 on IPv6, or for IPv4 only, set `edge.listen` to the addresses of the edge.
+  port 53 on IPv6, or for IPv4 only, set `edge.listen` to the addresses of the edge. By default the edge
+  answers only private IPv6 addresses. For clients with global addresses, add their prefix to
+  `edge.acl`, together with the private networks, because a value there replaces the default list.
 - Recursive groups resolve `pool.ntp.org` again. Since 2026-12-30 its name servers send a DNS
   cookie with only the client part, which RFC 7873 does not permit. The resolver discarded each
   answer, so the names under `pool.ntp.org` failed with SERVFAIL. It still discards such an answer,
