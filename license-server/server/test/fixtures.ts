@@ -81,6 +81,7 @@ export function testConfig(overrides: ConfigOverrides = {}): Config {
       defaultRole: 'customer',
       memberAutoLink: false,
     },
+    signup: { flow: null, invitationFlow: null, apiToken: null },
     signing: {
       keyFile: null,
       keyEnv: GOLDEN.seed,

@@ -278,12 +278,16 @@ export interface AuthConfig {
   /** OIDC_DISPLAY_NAME, the sign-in button's label. */
   displayName: string;
   devMode: boolean;
+  /** AUTHENTIK_ENROLLMENT_FLOW is set: an invited person can create an account (LoginQuery.signup). */
+  signUp: boolean;
 }
 
 /** GET /api/v1/auth/login query. */
 export interface LoginQuery {
   /** Where to go after signing in; SafeNext falls back to "/". */
   next?: string;
+  /** '1': start with a new account at the IdP. Only when AuthConfig.signUp and `next` is an invite that works; else an ordinary sign-in. */
+  signup?: '1';
 }
 
 /** GET /api/v1/auth/me: the signed-in person. */
@@ -1276,6 +1280,10 @@ export interface SystemInfo {
     adminClaimRules: { claim: string; value: string }[];
     defaultRole: 'customer' | 'none';
     memberAutoLink: boolean;
+    /** AUTHENTIK_ENROLLMENT_FLOW. */
+    signUpFlow: string | null;
+    /** AUTHENTIK_INVITATION_FLOW; signUpFlow is then the fallback. */
+    signUpInvitationFlow: string | null;
   };
   sessions: { idleTimeoutSeconds: number; lifetimeSeconds: number };
   /** adminNotify: ADMIN_NOTIFY_EMAIL, the list joined with ', ', or null. */

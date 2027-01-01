@@ -130,6 +130,8 @@ your machine to deploy.
    | `OIDC_CLIENT_ID` | Required: the confidential OIDC client's ID registered in step 3 |
    | `LICENSE_SIGNING_KID` | Required: `kudurru-2026-1`, or the kid of the committed public key matching `LICENSE_SIGNING_KEY` |
    | `CLIENT_IP_HEADER` | Set to `X-Client-IP`, the header the Worker sets from `CF-Connecting-IP` |
+   | `AUTHENTIK_ENROLLMENT_FLOW` | Optional: `kudurru-enrollment`, to offer "Create account" to invited people (`license-server/README.md`, "Accounts for invited people") |
+   | `AUTHENTIK_INVITATION_FLOW` | Optional: `kudurru-invited`, the flow for invited people; needs the secret `AUTHENTIK_API_TOKEN` |
    | `DATABASE_TLS` | Optional: `verify-full` (the server default) |
    | `MIGRATE_ON_START` | Optional: `false` (the deploy script's default and only supported value; CI migrates separately) |
    | `PUBLIC_FORM_ORIGINS` | Optional: `https://kudurru.io` (the server default) |
@@ -155,6 +157,7 @@ your machine to deploy.
    | `CLOUDFLARE_API_TOKEN` | A Cloudflare deployment token for this account and zone, allowed to deploy Workers and Containers, push to the managed container registry, and manage the Worker's custom domain |
    | `DATABASE_URL` | Your direct cloud Postgres URL, including the existing password and `?sslmode=verify-full` |
    | `OIDC_CLIENT_SECRET` | The identity provider's client secret |
+   | `AUTHENTIK_API_TOKEN` | Optional: the authentik token that creates invitations; needs `AUTHENTIK_INVITATION_FLOW` |
    | `LICENSE_SIGNING_KEY` | The real licensegen seed from Infisical: standard base64 of 32 bytes, matching `LICENSE_SIGNING_KID` and its committed `.pub` |
    | `SMTP_URL` | The SMTP URL from step 2, including its token/password |
 
@@ -292,7 +295,10 @@ deploys them.
 
 A running process keeps its startup environment. After the Worker deploys,
 the next cron tick (within 5 minutes) notices changed vars or secrets and
-restarts the container. Direct dashboard or `wrangler secret put` changes
+restarts the container. A deployment does not delete a secret from the
+Worker. After you remove `AUTHENTIK_API_TOKEN` and `AUTHENTIK_INVITATION_FLOW`,
+the portal no longer gets the token; delete it with
+`bunx wrangler secret delete AUTHENTIK_API_TOKEN` and in authentik. Direct dashboard or `wrangler secret put` changes
 are replaced by the values from GitHub on the next CI deployment.
 
 ## Logs and checks

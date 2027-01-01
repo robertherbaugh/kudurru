@@ -8,6 +8,12 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- **Accounts for invited people in the license portal.** A person who opens an invite link
+  without an account can now choose **Create account** on the sign-in page. It opens a flow in
+  authentik that works only with an invitation, asks for a passkey, a password or both, and comes
+  back to the invite. Set `AUTHENTIK_ENROLLMENT_FLOW`, `AUTHENTIK_INVITATION_FLOW` and
+  `AUTHENTIK_API_TOKEN` for it
+  ([setup](license-server/README.md#accounts-for-invited-people), D465).
 - **Sessions and provider accounts on Kubernetes.** kudurru now stores each browser session and each
   account that signs in through a provider in the namespace of the release. **Browser sessions**
   lists your sessions and ends one of them on every replica. **External accounts**

@@ -98,6 +98,9 @@ out; the admin fallback then is "Email key" from a license's page.
   person gets a one-time invite link (14 days, also mailed) and accepts it
   signed in. An IdP's `email_verified` alone never grants access, unless you
   set `MEMBER_AUTO_LINK=true` for an IdP that verifies every address itself.
+- **Accounts for invited people.** With authentik as the identity provider,
+  the sign-in page of an invite can offer "Create account"; see the next
+  section.
 - **The first superadmin.** Sign in once, then on any machine that reaches
   the database (only the database settings are needed):
 
@@ -108,6 +111,55 @@ out; the admin fallback then is "Email key" from a license's page.
   `--issuer` and `--subject` pick one user when an address is ambiguous;
   `--revoke` takes the role away. It also recovers access when the last
   superadmin is gone; the API never lets the last one lose the role.
+
+### Accounts for invited people
+
+An invite gives access in the portal, not an account at the identity
+provider. With authentik, set `AUTHENTIK_ENROLLMENT_FLOW` to the slug of the
+public enrollment flow (such as `kudurru-enrollment`). A person who opens an
+invite signed out then gets "Create account" next to the sign-in button. It
+opens the flow and comes back to the invite, which the person still accepts. The
+button appears only for an invite, and only a working invite starts a
+registration; it may take an hour instead of 10 minutes.
+
+Invited people can have a flow of their own, `kudurru-invited`. It opens only
+with an invitation, which the portal creates for the invited address and which
+works for an hour. The person enters a name and chooses a passkey, a password
+or both; the address is fixed and is also the username. If authentik does not
+create the invitation, the portal logs `authentik invitation not created` and
+the person gets the public flow instead.
+
+Set it up once:
+
+1. Import [deploy/authentik-invited.yaml](deploy/authentik-invited.yaml) as a
+   blueprint. It makes the flow and the service account
+   `kudurru-license-portal`, which may read that flow and create invitations,
+   nothing else. It does not change your other flows.
+2. In the admin interface, create a token for that user under Directory →
+   Tokens and App passwords, with the intent **API Token** and no expiry. Copy
+   it to `AUTHENTIK_API_TOKEN`, and set `AUTHENTIK_INVITATION_FLOW` to
+   `kudurru-invited`.
+3. Make sure that the sign-in flow offers a passkey (a passwordless flow on its
+   identification stage). A person without a password has no other way in.
+
+**The address is not confirmed.** Whoever holds the invite link gets the
+account, and the link can be forwarded. Thus the email mapping of the portal's
+provider must not send `email_verified: true` for these accounts. authentik's
+own mapping never does. If you use another one, exclude the path
+`users/kudurru-invited`:
+
+```python
+verified = request.user.path != "users/kudurru-invited"
+```
+
+The portal ignores an address that is not verified. These people see and
+download the licenses they were invited to, but cannot ask for a personal key
+in the portal; the kudurru.io form still works for them.
+
+A person who leaves at the passkey has an account without a way in. The invite
+link goes on with that account as long as it has neither passkey nor password.
+In the public flow, a person who confirms the address on another device has to
+open the invite link again there: a sign-in ends in the browser that started it.
 
 ## Keys
 
@@ -517,6 +569,9 @@ keys" above).
 | `ROLE_CUSTOMER_GROUPS` | empty | IdP groups mapped to customer (comma list) |
 | `DEFAULT_ROLE` | `customer` | `customer` or `none`: the role of a sign-in that maps to nothing |
 | `MEMBER_AUTO_LINK` | `false` | Also link member rows by IdP-verified email at sign-in |
+| `AUTHENTIK_ENROLLMENT_FLOW` | unset | Slug of the public authentik enrollment flow behind "Create account" on the sign-in page of an invite; unset: no such button ("Accounts for invited people") |
+| `AUTHENTIK_INVITATION_FLOW` | unset | Slug of the authentik flow that opens only with an invitation (`kudurru-invited`); needs `AUTHENTIK_API_TOKEN`. The public flow is then the fallback |
+| `AUTHENTIK_API_TOKEN` | unset | authentik API token that creates the invitations for `AUTHENTIK_INVITATION_FLOW` (secret) |
 | `LICENSE_SIGNING_KEY_FILE` | unset | File with the signing seed (licensegen format) |
 | `LICENSE_SIGNING_KID` | unset | Key id of the signing key (`<kid>.pub` in the trusted keys directory) |
 | `LICENSE_SIGNING_KEY` | unset | The signing seed itself, for platforms that pass secrets as environment variables only (secret) |

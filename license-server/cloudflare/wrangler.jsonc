@@ -10,6 +10,7 @@
 //                         (PlanetScale: port 5432), not a transaction pooler (README.md, "One-time setup");
 //                         ?sslmode=verify-full may stay in the URL
 //   OIDC_CLIENT_SECRET    the IdP's client secret for OIDC_CLIENT_ID
+//   AUTHENTIK_API_TOKEN   optional: creates authentik invitations for invited people
 //   LICENSE_SIGNING_KEY   the signing seed, licensegen format (std base64 of the 32-byte seed)
 //   SMTP_URL              smtps://api_token:<API token>@smtp.mx.cloudflare.net:465 (Cloudflare
 //                         Email Service) or any provider's smtps:// or smtp:// URL

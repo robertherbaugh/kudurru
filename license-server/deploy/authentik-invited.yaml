@@ -1,0 +1,381 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+#
+# The enrollment flow for people the license portal invites, and the service
+# account the portal creates invitations with (../README.md, "Accounts for
+# invited people"). Import it in authentik: Customization > Blueprints. It
+# makes new objects only; no existing flow, stage or user changes.
+#
+# The flow kudurru-invited:
+#   1. opens only with an invitation, which holds the invited address;
+#   2. stops when an account with that address exists (sign in instead);
+#   3. asks for the name and whether to sign in with a passkey, a password or
+#      both, and for the password when there is one. The address is fixed and
+#      is also the username;
+#   4. creates the account, then registers the passkey;
+#   5. signs the person in and goes on to the portal.
+#
+# Nobody confirms the address: whoever holds the invite link gets the account.
+# Thus no email mapping may send email_verified: true for these accounts. They
+# have the path users/kudurru-invited, so a mapping can tell them apart.
+#
+# A person who has only a passkey signs in with it, so the sign-in flow has
+# to offer that (a passwordless flow on its identification stage).
+version: 1
+metadata:
+  name: kudurru license portal - invited people
+entries:
+  # --- the portal's service account: read this one flow, create invitations ---
+  # Create its API token by hand (README): a token here would be a secret in a file.
+  - model: authentik_rbac.role
+    id: role
+    identifiers:
+      name: kudurru-license-portal
+    attrs:
+      permissions:
+        - authentik_stages_invitation.add_invitation
+  - model: authentik_core.group
+    id: group
+    identifiers:
+      name: kudurru-license-portal
+    attrs:
+      is_superuser: false
+      roles:
+        - !KeyOf role
+  - model: authentik_core.user
+    identifiers:
+      username: kudurru-license-portal
+    attrs:
+      name: kudurru license portal
+      type: service_account
+      path: goauthentik.io/service-accounts
+      groups:
+        - !KeyOf group
+
+  # --- the flow ---
+  - model: authentik_flows.flow
+    id: flow
+    identifiers:
+      slug: kudurru-invited
+    attrs:
+      name: kudurru invited people
+      title: Create your kudurru account
+      designation: enrollment
+      authentication: require_unauthenticated
+      # Somebody who is signed in already goes on to the invite.
+      denied_action: message_continue
+    permissions:
+      - permission: authentik_flows.view_flow
+        role: !KeyOf role
+
+  # 1. The invitation.
+  - model: authentik_stages_invitation.invitationstage
+    id: stage-invitation
+    identifiers:
+      name: kudurru-invited-invitation
+    attrs:
+      continue_flow_without_invitation: false
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf stage-invitation
+      order: 0
+
+  # 2. An account with the address exists. One that this flow began and that
+  # has no passkey and no password yet is not in the way: the person left at
+  # the passkey, and goes on with it.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-exists
+    identifiers:
+      name: kudurru-invited-account-exists
+    attrs:
+      expression: |
+        from authentik.core.models import User
+
+        plan = request.context["flow_plan"]
+        email = plan.context["invitation"].fixed_data["email"].strip().lower()
+
+        def has_password(user):
+            try:
+                from authentik.stages.password.models import PasswordDevice
+            except ImportError:
+                return bool(user.password) and user.has_usable_password()
+            return PasswordDevice.objects.filter(user=user).exclude(password__startswith="!").exists()
+
+        def unfinished(user):
+            return (
+                user.is_active
+                and user.last_login is None
+                and user.attributes.get("kudurru_invited_unfinished") is True
+                and not has_password(user)
+                and not any(ak_user_has_authenticator(user, kind) for kind in ("webauthn", "totp", "static"))
+            )
+
+        users = list(User.objects.filter(email__iexact=email))
+        if not users:
+            return False
+        if len(users) == 1 and unfinished(users[0]):
+            plan.context["pending_user"] = users[0]
+            return False
+        return True
+  - model: authentik_stages_deny.denystage
+    id: stage-exists
+    identifiers:
+      name: kudurru-invited-account-exists
+    attrs:
+      deny_message: You already have an account with this email address. Open the invite link again and choose the sign-in button.
+  - model: authentik_flows.flowstagebinding
+    id: binding-exists
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf stage-exists
+      order: 10
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf binding-exists
+      policy: !KeyOf policy-exists
+      order: 0
+    attrs:
+      failure_result: true
+
+  # 3. The form.
+  - model: authentik_stages_prompt.prompt
+    id: field-email
+    identifiers:
+      name: kudurru-invited-email
+    attrs:
+      field_key: email
+      label: Email
+      type: text_read_only
+      required: true
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: field-name
+    identifiers:
+      name: kudurru-invited-name
+    attrs:
+      field_key: name
+      label: Name
+      type: text
+      required: true
+      placeholder: Name
+      order: 1
+  - model: authentik_stages_prompt.prompt
+    id: field-method
+    identifiers:
+      name: kudurru-invited-sign-in-with
+    attrs:
+      field_key: sign_in_with
+      label: How do you want to sign in?
+      type: radio-button-group
+      required: true
+      placeholder_expression: true
+      placeholder: |
+        return [
+            {"value": "passkey", "label": "Passkey: fingerprint, face, screen lock or security key"},
+            {"value": "password", "label": "Password"},
+            {"value": "both", "label": "Passkey and password"},
+        ]
+      initial_value: passkey
+      order: 2
+  - model: authentik_stages_prompt.promptstage
+    id: stage-form
+    identifiers:
+      name: kudurru-invited-form
+    attrs:
+      fields:
+        - !KeyOf field-email
+        - !KeyOf field-name
+        - !KeyOf field-method
+      validation_policies: []
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf stage-form
+      order: 20
+
+  # The password has a page of its own: authentik takes no empty password
+  # field, also when the field is not required.
+  - model: authentik_stages_prompt.prompt
+    id: field-password
+    identifiers:
+      name: kudurru-invited-password
+    attrs:
+      field_key: password
+      label: Password
+      type: password
+      required: true
+      placeholder: Password
+      sub_text: At least 12 characters.
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: field-password-repeat
+    identifiers:
+      name: kudurru-invited-password-repeat
+    attrs:
+      field_key: password_repeat
+      label: Password (repeat)
+      type: password
+      required: true
+      placeholder: Password (repeat)
+      order: 1
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-password-length
+    identifiers:
+      name: kudurru-invited-password-length
+    attrs:
+      expression: |
+        if len(request.context["prompt_data"].get("password") or "") < 12:
+            ak_message("Use at least 12 characters for the password.")
+            return False
+        return True
+  - model: authentik_stages_prompt.promptstage
+    id: stage-password
+    identifiers:
+      name: kudurru-invited-password
+    attrs:
+      fields:
+        - !KeyOf field-password
+        - !KeyOf field-password-repeat
+      validation_policies:
+        - !KeyOf policy-password-length
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-wants-password
+    identifiers:
+      name: kudurru-invited-wants-password
+    attrs:
+      expression: return request.context["flow_plan"].context["prompt_data"]["sign_in_with"] in ("password", "both")
+  - model: authentik_flows.flowstagebinding
+    id: binding-password
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf stage-password
+      order: 25
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf binding-password
+      policy: !KeyOf policy-wants-password
+      order: 0
+
+  # 4. The account. No password unless the person chose one: the user write
+  # stage would store even an empty value as a password.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-prepare
+    identifiers:
+      name: kudurru-invited-prepare
+    attrs:
+      expression: |
+        from uuid import uuid4
+
+        from authentik.core.models import User
+
+        plan = request.context["flow_plan"]
+        form = plan.context["prompt_data"]
+        email = plan.context["invitation"].fixed_data["email"].strip().lower()
+        method = form["sign_in_with"]
+        password = form["password"] if method != "passkey" else ""
+        plan.context["create_passkey"] = method != "password"
+
+        data = {
+            "email": email,
+            "name": form["name"],
+            "attributes.kudurru_invited_unfinished": not password,
+        }
+        if password:
+            data["password"] = password
+        if "pending_user" not in plan.context:
+            # The public enrollment lets people choose any username, also this address.
+            taken = User.objects.filter(username__iexact=email).exists()
+            data["username"] = f"{email}-{uuid4().hex[:8]}" if taken else email
+        plan.context["prompt_data"] = data
+        return True
+  - model: authentik_stages_user_write.userwritestage
+    id: stage-write
+    identifiers:
+      name: kudurru-invited-write
+    attrs:
+      user_creation_mode: create_when_required
+      create_users_as_inactive: false
+      user_type: external
+      user_path_template: users/kudurru-invited
+  - model: authentik_flows.flowstagebinding
+    id: binding-write
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf stage-write
+      order: 30
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf binding-write
+      policy: !KeyOf policy-prepare
+      order: 0
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-passkey
+    identifiers:
+      name: kudurru-invited-wants-passkey
+    attrs:
+      expression: return request.context["flow_plan"].context.get("create_passkey", True)
+  - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
+    id: stage-passkey
+    identifiers:
+      name: kudurru-invited-passkey
+    attrs:
+      friendly_name: Passkey
+      # Both are needed to sign in with nothing but the passkey.
+      user_verification: required
+      resident_key_requirement: required
+  - model: authentik_flows.flowstagebinding
+    id: binding-passkey
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf stage-passkey
+      order: 40
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf binding-passkey
+      policy: !KeyOf policy-passkey
+      order: 0
+    attrs:
+      # An error asks for the passkey rather than leaving an account without one.
+      failure_result: true
+
+  # 5. The account is complete: no later invite may go on with it.
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-finish
+    identifiers:
+      name: kudurru-invited-finish
+    attrs:
+      expression: |
+        user = request.context["flow_plan"].context["pending_user"]
+        user.attributes.pop("kudurru_invited_unfinished", None)
+        user.save(update_fields=["attributes"])
+        return True
+  - model: authentik_stages_user_login.userloginstage
+    id: stage-login
+    identifiers:
+      name: kudurru-invited-login
+  - model: authentik_flows.flowstagebinding
+    id: binding-login
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf stage-login
+      order: 50
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf binding-login
+      policy: !KeyOf policy-finish
+      order: 0

@@ -72,6 +72,8 @@ export async function systemInfo(q: Queryable, config: Config, signing: SigningS
       adminClaimRules: config.oidc.adminClaimRules.map((r) => ({ claim: r.claim, value: r.value })),
       defaultRole: config.roles.defaultRole,
       memberAutoLink: config.roles.memberAutoLink,
+      signUpFlow: config.signup.flow,
+      signUpInvitationFlow: config.signup.invitationFlow,
     },
     sessions: { idleTimeoutSeconds: Math.round(config.session.idleTimeoutMs / 1000), lifetimeSeconds: Math.round(config.session.lifetimeMs / 1000) },
     mail: { configured: mailer.configured, from: config.mail.from, replyTo: config.mail.replyTo, adminNotify: config.mail.adminNotify.length > 0 ? config.mail.adminNotify.join(', ') : null },

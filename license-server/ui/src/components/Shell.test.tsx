@@ -100,11 +100,23 @@ test('the System page warns that nobody is mailed while mail is not configured',
 });
 
 test('a signed-out visitor to an invite goes to the sign-in page with the way back', async () => {
-  renderApp({ route: '/invites/tok_abc', me: null, handlers: { authConfig: () => ({ displayName: 'Sign in with Dex', devMode: false }) } });
+  renderApp({ route: '/invites/tok_abc', me: null, handlers: { authConfig: () => ({ displayName: 'Sign in with Dex', devMode: false, signUp: false }) } });
   const button = await screen.findByRole('link', { name: 'Sign in with Dex' });
   expect(window.location.pathname).toBe('/login');
   expect(new URLSearchParams(window.location.search).get('next')).toBe('/invites/tok_abc');
   expect(button).toHaveAttribute('href', '/api/v1/auth/login?next=%2Finvites%2Ftok_abc');
+});
+
+test('a signed-out visitor to an invite can create an account when the portal offers it', async () => {
+  renderApp({ route: '/invites/tok_abc', me: null, handlers: { authConfig: () => ({ displayName: 'Sign in with Dex', devMode: false, signUp: true }) } });
+  expect(await screen.findByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/api/v1/auth/login?next=%2Finvites%2Ftok_abc&signup=1');
+  expect(screen.getByRole('link', { name: 'Sign in with Dex' })).toHaveAttribute('href', '/api/v1/auth/login?next=%2Finvites%2Ftok_abc');
+});
+
+test('without an invite the sign-in page offers no new account', async () => {
+  renderApp({ route: '/my/licenses', me: null, handlers: { authConfig: () => ({ displayName: 'Sign in with Dex', devMode: false, signUp: true }) } });
+  expect(await screen.findByRole('link', { name: 'Sign in with Dex' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Create account' })).not.toBeInTheDocument();
 });
 
 test('the dev banner shows while the signer is a test key', async () => {

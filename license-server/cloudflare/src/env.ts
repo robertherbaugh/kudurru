@@ -36,6 +36,9 @@ export const SERVER_ENV = [
   'ROLE_CUSTOMER_GROUPS',
   'DEFAULT_ROLE',
   'MEMBER_AUTO_LINK',
+  'AUTHENTIK_ENROLLMENT_FLOW',
+  'AUTHENTIK_INVITATION_FLOW',
+  'AUTHENTIK_API_TOKEN',
   // Signing. The key arrives as LICENSE_SIGNING_KEY because Cloudflare
   // cannot mount it as a file (the server accepts the env form for this).
   'LICENSE_SIGNING_KEY',
@@ -70,7 +73,13 @@ export const NOT_FORWARDED: Readonly<Record<string, string>> = {
 /** Names in SERVER_ENV that the server does not read yet (none: CLIENT_IP_HEADER landed in the server). */
 export const AWAITING_SERVER: readonly string[] = [];
 
-/** The container environment: every SERVER_ENV name the Worker's env holds as a non-empty string. */
+/**
+ * The container environment: every SERVER_ENV name the Worker's env holds as
+ * a non-empty string. `wrangler deploy` replaces the vars but keeps a secret
+ * it is no longer given, so after the invitations are turned off their token
+ * is still here. It goes on only with its flow: the server refuses to start
+ * with the token alone.
+ */
 export function serverEnv(env: object): Record<string, string> {
   const source = env as Record<string, unknown>;
   const out: Record<string, string> = {};
@@ -78,6 +87,7 @@ export function serverEnv(env: object): Record<string, string> {
     const value = source[name];
     if (typeof value === 'string' && value !== '') out[name] = value;
   }
+  if (out.AUTHENTIK_INVITATION_FLOW === undefined) delete out.AUTHENTIK_API_TOKEN;
   return out;
 }
 

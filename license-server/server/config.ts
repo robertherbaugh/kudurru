@@ -84,6 +84,15 @@ export interface Config {
     /** MEMBER_AUTO_LINK: link member rows by IdP-verified email at sign-in. */
     memberAutoLink: boolean;
   };
+  /** "Create account" for invited people (server/auth/signup.ts); authentik only. */
+  signup: {
+    /** AUTHENTIK_ENROLLMENT_FLOW: the slug of the public enrollment flow; null: no sign-up button. */
+    flow: string | null;
+    /** AUTHENTIK_INVITATION_FLOW: the slug of the flow for invitations; null: always the public one. */
+    invitationFlow: string | null;
+    /** AUTHENTIK_API_TOKEN: creates the invitations; set exactly when invitationFlow is. Secret. */
+    apiToken: string | null;
+  };
   signing: {
     /** LICENSE_SIGNING_KEY_FILE: std base64 of the 32-byte seed (licensegen format). */
     keyFile: string | null;
@@ -181,6 +190,9 @@ export const CONFIG_VARS = [
   { name: 'ROLE_CUSTOMER_GROUPS', default: '', description: 'IdP groups mapped to customer (comma list)' },
   { name: 'DEFAULT_ROLE', default: 'customer', description: 'customer or none: the role of a sign-in that maps to nothing' },
   { name: 'MEMBER_AUTO_LINK', default: 'false', description: 'Also link member rows by IdP-verified email at sign-in' },
+  { name: 'AUTHENTIK_ENROLLMENT_FLOW', default: null, description: 'Slug of the public authentik enrollment flow behind "Create account" on the sign-in page of an invite. Unset: no such button' },
+  { name: 'AUTHENTIK_INVITATION_FLOW', default: null, description: 'Slug of the authentik flow that opens only with an invitation; needs AUTHENTIK_API_TOKEN. The public flow is then the fallback' },
+  { name: 'AUTHENTIK_API_TOKEN', default: null, file: true, secret: true, description: 'authentik API token that creates the invitations for AUTHENTIK_INVITATION_FLOW' },
   { name: 'LICENSE_SIGNING_KEY_FILE', default: null, description: 'File with the signing seed (licensegen format)' },
   { name: 'LICENSE_SIGNING_KID', default: null, description: 'Key id of the signing key (a plain file name: <kid>.pub in the trusted keys directory)' },
   // Not read from LICENSE_SIGNING_KEY_FILE: that is the file form above, the production one.
@@ -355,6 +367,11 @@ function databaseUrlProblem(name: string, url: string): string | null {
   return null;
 }
 
+/** Where authentik is served, from the issuer of one of its applications (https://host/application/o/<slug>/), without a trailing slash; null for any other issuer. */
+export function authentikBaseUrl(issuer: string): string | null {
+  return /^(https?:\/\/.+?)\/application\/o\/[^/]+\/?$/.exec(issuer)?.[1] ?? null;
+}
+
 /** What `server.js migrate` needs: the database settings and the log level, nothing about sign-in or the public URL. */
 export type DatabaseConfig = Pick<Config, 'database' | 'logLevel'>;
 
@@ -442,6 +459,11 @@ export function loadConfig(env: Env): Config {
       },
       defaultRole,
       memberAutoLink: bool('MEMBER_AUTO_LINK', need('MEMBER_AUTO_LINK')),
+    },
+    signup: {
+      flow: get('AUTHENTIK_ENROLLMENT_FLOW'),
+      invitationFlow: get('AUTHENTIK_INVITATION_FLOW'),
+      apiToken: get('AUTHENTIK_API_TOKEN'),
     },
     signing: {
       keyFile: get('LICENSE_SIGNING_KEY_FILE'),
@@ -549,6 +571,19 @@ export function validateConfig(config: Config): void {
     );
   }
 
+  // Sign-up.
+  const { flow, invitationFlow, apiToken } = config.signup;
+  if ((invitationFlow === null) !== (apiToken === null)) throw new ConfigError('AUTHENTIK_INVITATION_FLOW and AUTHENTIK_API_TOKEN go together: set both or neither');
+  if (flow === null && invitationFlow !== null) throw new ConfigError('AUTHENTIK_INVITATION_FLOW is set without AUTHENTIK_ENROLLMENT_FLOW, the public flow for when no invitation can be created');
+  for (const [name, slug] of [['AUTHENTIK_ENROLLMENT_FLOW', flow], ['AUTHENTIK_INVITATION_FLOW', invitationFlow]] as const) {
+    if (slug !== null && !/^[A-Za-z0-9_-]+$/.test(slug)) throw new ConfigError(`${name} must be the slug of a flow such as default-enrollment-flow, got ${JSON.stringify(slug)}`);
+  }
+  if (flow !== null) {
+    if (authentikBaseUrl(config.oidc.issuer) === null) {
+      throw new ConfigError('AUTHENTIK_ENROLLMENT_FLOW needs an authentik provider with an issuer of its own: OIDC_ISSUER must look like https://auth.example.org/application/o/<application>/');
+    }
+  }
+
   // Signing (the key itself is checked by licensing/keyring.ts).
   const s = config.signing;
   if (s.keyEnv !== null && s.keyFile !== null) throw new ConfigError('LICENSE_SIGNING_KEY and LICENSE_SIGNING_KEY_FILE are both set; set one');
@@ -596,6 +631,7 @@ export function redactedConfig(config: Config): Config {
     ...config,
     database: { ...config.database, url: '[redacted]', migrateUrl: hide(config.database.migrateUrl) },
     oidc: { ...config.oidc, clientSecret: '[redacted]' },
+    signup: { ...config.signup, apiToken: hide(config.signup.apiToken) },
     signing: { ...config.signing, keyEnv: hide(config.signing.keyEnv) },
     mail: { ...config.mail, smtpUrl: hide(config.mail.smtpUrl) },
   };
