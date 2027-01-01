@@ -258,6 +258,32 @@ func TestBrowserOptOutNames(t *testing.T) {
 	}
 }
 
+// A block that comes from the answer to an opt-out name keeps the configured
+// response: only a block of the question itself is NXDOMAIN.
+func TestBrowserOptOutNameBlockedByAnswer(t *testing.T) {
+	ix := policy.Build(policy.Input{
+		ClientGroups: []*v1alpha1.ClientGroup{cg("default", v1alpha1.ClientMatcher{CIDR: "10.0.0.0/8"})},
+		Policies:     []*v1alpha1.Policy{{ObjectMeta: meta("default"), Spec: v1alpha1.PolicySpec{ClientGroupRefs: []string{"default"}, BlockListRefs: []string{"own"}}}},
+		BlockLists:   []*v1alpha1.BlockList{bl("own", "block", urlSource)},
+		Lists:        compileLists(t, map[string][]string{"default/own": {"||target.example^"}}, map[string]engine.Mode{"default/own": engine.ModeBlock}),
+	}, policy.Options{Services: catalogue.NewHolder(nil)})
+	st, err := New(Options{Index: policy.Static{Idx: ix}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := &fakeUpstream{answers: map[string][]string{
+		"mask.icloud.com. A": {"mask.icloud.com. 300 IN CNAME target.example.", "target.example. 300 IN A 192.0.2.1"},
+	}}
+	chain := pipeline.MustNew(identify.New(policy.Static{Idx: ix}, nil), st, up)
+	r, err := chain.Serve(&pipeline.Request{Msg: query("mask.icloud.com.", dns.TypeA, true), Client: pipeline.Client{Addr: addrPort("10.0.0.5")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := answers(r.Msg); r.Status != pipeline.StatusBlockedCNAME || !slices.Equal(got, []string{"mask.icloud.com.\t600\tIN\tA\t0.0.0.0"}) {
+		t.Errorf("%s %s %q, want the configured zeroIP", r.Status, dns.RcodeToString[r.Msg.Rcode], got)
+	}
+}
+
 // A catalogue swapped in at runtime takes effect on the next query.
 func TestSafeSearchFollowsTheCatalogue(t *testing.T) {
 	ix := familyIndex(t)
