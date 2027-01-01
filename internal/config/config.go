@@ -79,6 +79,9 @@ type Config struct {
 	// Ingresses, Gateway API routes and LoadBalancer Services (D402).
 	ExternalZones ExternalZones `koanf:"externalZones" json:"externalZones"`
 
+	// UpdateCheck reports new releases of kudurru (internal/updatecheck).
+	UpdateCheck UpdateCheck `koanf:"updateCheck" json:"updateCheck"`
+
 	// Objects are inline CRD-shaped documents and ObjectsDir the directory
 	// of object files, both reconciled by internal/objects (§6.2).
 	Objects    []map[string]any `koanf:"objects" json:"objects,omitempty"`
@@ -98,6 +101,11 @@ type Config struct {
 	EnvLocked []string `koanf:"-" json:"-"`
 	// Source is the file the config was read from, or "" for defaults only.
 	Source string `koanf:"-" json:"-"`
+}
+
+// UpdateCheck configures the daily check for a new release.
+type UpdateCheck struct {
+	Enabled bool `koanf:"enabled" json:"enabled"`
 }
 
 // Node identifies this instance.

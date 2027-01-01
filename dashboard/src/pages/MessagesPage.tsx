@@ -27,7 +27,7 @@ export function parseObjectRef(ref: string | undefined): ObjectRef | null {
   return null;
 }
 
-/** The page an object reference in a message links to. */
+/** The page an object reference in a message links to; a release is on GitHub. */
 export function objectLink(o: ObjectRef): string {
   switch (o.kind) {
     case 'DNSZone':
@@ -38,6 +38,8 @@ export function objectLink(o: ObjectRef): string {
       return `/groups?q=${encodeURIComponent(o.name)}`;
     case 'Policy':
       return `/policies?q=${encodeURIComponent(o.name)}`;
+    case 'Release':
+      return `https://github.com/robertherbaugh/kudurru/releases/tag/${encodeURIComponent(o.name)}`;
     default:
       return '/nodes';
   }
@@ -89,7 +91,7 @@ export default function MessagesPage() {
                     ) : null}
                     {ref ? (
                       <Text type="supporting">
-                        <Link href={objectLink(ref)} hasUnderline>
+                        <Link href={objectLink(ref)} hasUnderline isExternalLink={ref.kind === 'Release'}>
                           {ref.kind} {ref.namespace ? `${ref.namespace}/` : ''}
                           {ref.name}
                         </Link>

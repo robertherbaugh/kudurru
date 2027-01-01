@@ -4340,6 +4340,19 @@
       "writeOnly": false,
       "label": "VIP observation directory",
       "group": "VIP"
+    },
+    {
+      "path": "updateCheck.enabled",
+      "type": "bool",
+      "scope": "cluster",
+      "default": true,
+      "help": "Ask GitHub once a day for the latest release of kudurru, and show a message on the Diagnosis page when it is newer than the version of the node. kudurru never downloads or installs it. Each node sends one request to api.github.com, without its version or a name; GitHub sees the public IP address. Turn it off for a network without internet access or when you do not want the request. Changes take effect without restart.",
+      "hostOnly": false,
+      "envLocked": false,
+      "restartRequired": false,
+      "writeOnly": false,
+      "label": "Check for new versions",
+      "group": "Updates"
     }
   ]
 }

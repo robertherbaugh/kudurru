@@ -285,6 +285,7 @@ func TestRestartRequired(t *testing.T) {
 		"devices.enrollment.browser", "devices.enrollment.dashboardURL", "devices.enrollment.group", "devices.enrollment.requireApproval",
 		"querylog.enabled", "querylog.sink", "querylog.privacy", "querylog.anonymize", "querylog.retention.raw", "querylog.retention.maxDBBytes",
 		"querylog.exclude.domains", "querylog.exclude.clients", "querylog.exclude.sudn", "querylog.sinks",
+		"updateCheck.enabled",
 		"ratelimit.enabled", "ratelimit.ipv4", "ratelimit.ipv6", "ratelimit.slip", "ratelimit.maxBuckets", "ratelimit.exempt",
 	} {
 		hot[p] = true
