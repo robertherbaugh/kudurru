@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -321,6 +322,57 @@ func TestLoginLockoutCountsClientsBehindTrustedProxy(t *testing.T) {
 	}
 	if code := login("198.51.100.8", "admin-password-1"); code != http.StatusOK {
 		t.Fatalf("another client behind the same proxy: %d, want 200", code)
+	}
+}
+
+// TestLoginLimitsWithForgedForwardedFor pins which limit stops password
+// guessing when the client sends its own X-Forwarded-For (#315). A trusted
+// proxy appends the address it sees, 10.20.30.9. A trustedProxies range that
+// also contains that address makes the forged entry the client address; the
+// limit per account then still holds.
+func TestLoginLimitsWithForgedForwardedFor(t *testing.T) {
+	proxy := []string{"127.0.0.1/32", "::1/128"}
+	wide := append([]string{"10.0.0.0/8"}, proxy...)
+	for _, tc := range []struct {
+		name     string
+		trusted  []string
+		rotate   bool // a new forged address for each attempt
+		proxied  bool // the proxy appends the client's address
+		admitted int  // attempts answered 401 before the first 429
+	}{
+		{"wide range, new forged address each time", wide, true, true, 10},
+		{"wide range, one forged address", wide, false, true, 5},
+		{"proxy only, new forged address each time", proxy, true, true, 5},
+		{"no trusted proxy, new forged address each time", nil, true, false, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts, _ := authAPI(t, func(cfg *config.Config) { cfg.Listeners.API.TrustedProxies = tc.trusted })
+			for i := range tc.admitted + 1 {
+				forwarded := "203.0.113.1"
+				if tc.rotate {
+					forwarded = fmt.Sprintf("203.0.113.%d", i+1)
+				}
+				if tc.proxied {
+					forwarded += ", 10.20.30.9"
+				}
+				req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/login",
+					bytes.NewBufferString(`{"username":"admin","password":"wrong-password"}`))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("X-Forwarded-For", forwarded)
+				res, err := ts.Client().Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = res.Body.Close()
+				want := http.StatusUnauthorized
+				if i == tc.admitted {
+					want = http.StatusTooManyRequests
+				}
+				if res.StatusCode != want {
+					t.Fatalf("attempt %d: %d, want %d", i+1, res.StatusCode, want)
+				}
+			}
+		})
 	}
 }
 

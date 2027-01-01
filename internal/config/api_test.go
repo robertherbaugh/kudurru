@@ -56,6 +56,19 @@ func TestAPIListenerValidation(t *testing.T) {
 	}
 }
 
+func TestWideTrustedProxies(t *testing.T) {
+	for entry, want := range map[string]bool{
+		"10.0.0.0/8": true, "0.0.0.0/0": true, "::/0": true, "172.16.0.0/15": true, "2001:db8::/47": true,
+		"10.244.0.0/16": false, "192.168.1.5": false, "fd00::/64": false, "2001:db8::/48": false, "2001:db8::1": false,
+	} {
+		l := APIListener{TrustedProxies: []string{"192.0.2.1", entry}}
+		got := l.WideTrustedProxies()
+		if want && (len(got) != 1 || got[0] != entry) || !want && len(got) != 0 {
+			t.Errorf("%s: wide entries %v, want wide=%t", entry, got, want)
+		}
+	}
+}
+
 func TestParsePrefixOrAddr(t *testing.T) {
 	for in, want := range map[string]string{"10.0.0.1": "10.0.0.1/32", "10.1.2.3/8": "10.0.0.0/8", "::ffff:10.0.0.1": "10.0.0.1/32", " 2001:db8::1 ": "2001:db8::1/128"} {
 		p, err := ParsePrefixOrAddr(in)

@@ -1099,7 +1099,7 @@
       "type": "string[]",
       "scope": "node",
       "default": [],
-      "help": "Reverse proxies in front of the dashboard, as addresses or CIDRs, e.g. 192.168.1.5 or 10.0.0.0/8. Only requests from them may report the real client address and scheme in X-Forwarded-For and X-Forwarded-Proto; empty trusts no proxy.",
+      "help": "Reverse proxies in front of the dashboard, as addresses or CIDRs, e.g. 192.168.1.5 or 10.244.0.0/16. List only proxies, never client networks: each address in the list can choose the client address that login limits and the audit log use. Only requests from them may report the real client address and scheme in X-Forwarded-For and X-Forwarded-Proto; empty trusts no proxy.",
       "hostOnly": true,
       "envLocked": false,
       "restartRequired": true,

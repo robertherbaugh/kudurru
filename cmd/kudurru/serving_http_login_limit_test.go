@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -127,5 +128,31 @@ func TestServingHTTPSharedPasswordCountersAcrossAdapters(t *testing.T) {
 	err = follower.Command(t.Context(), follower.Authority().Term, func(context.Context, *sqlite.CommandTx) error { entered = true; return nil })
 	if err == nil || entered {
 		t.Fatal("follower granted local login mutation", err)
+	}
+}
+
+// TestServingHTTPAccountLimitAcrossClientAddresses: on the SQLite route, a new
+// client address for each attempt does not escape the limit per account (#315).
+func TestServingHTTPAccountLimitAcrossClientAddresses(t *testing.T) {
+	f := newServingHTTPFixture(t, false)
+	server := f.h.Middleware(f.h.Handler())
+	for i := range 11 {
+		current, err := f.s.opts.Store.ReadGeneration(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitServingHTTPView(t, f.s, func(v *servingauth.View) bool { return v.Base().Same(current.Generation()) })
+		r := httptest.NewRequest(http.MethodPost, "http://kudurru.test/api/v1/auth/login", strings.NewReader(`{"username":"root-command","password":"incorrect"}`))
+		r.RemoteAddr = fmt.Sprintf("203.0.113.%d:1234", i+1)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, r)
+		want := http.StatusUnauthorized
+		if i == 10 {
+			want = http.StatusTooManyRequests
+		}
+		if w.Code != want {
+			t.Fatalf("attempt %d: %d, want %d: %s", i+1, w.Code, want, w.Body.String())
+		}
 	}
 }
