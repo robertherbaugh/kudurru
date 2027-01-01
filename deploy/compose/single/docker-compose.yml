@@ -6,7 +6,7 @@
 name: kudurru
 services:
   kudurru:
-    image: ghcr.io/robertherbaugh/kudurru:0.2.0
+    image: ghcr.io/robertherbaugh/kudurru:0.2.1
     # The image has no default command (ko sets only the entrypoint).
     command: [serve]
     restart: unless-stopped

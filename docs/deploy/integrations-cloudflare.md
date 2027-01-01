@@ -3,7 +3,7 @@
 This integration copies the records that you select from your kudurru zones to a Cloudflare zone.
 Read [Background integrations](integrations.md) first for the license, the permissions and the credentials.
 
-NOTE: This integration is a preview in v0.2.0. It was not tested with a real Cloudflare account.
+NOTE: This integration is a preview in v0.2. It was not tested with a real Cloudflare account.
 Use a test zone, not a production zone.
 
 ## Before you start

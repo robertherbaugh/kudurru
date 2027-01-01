@@ -21,7 +21,7 @@
 
 kudurru combines **Kubernetes CRDs as the source of truth in a cluster**, **OIDC sign-in and role-based access control** (viewer, auditor, operator, zone-admin and admin, with zone-scoped permissions), and **an integration framework with an external-dns webhook provider**. OIDC, scoped roles and integrations need a license key; eligible personal users can request one for free. The Cloudflare split-horizon sink and the UniFi inventory source are a preview in v0.2.0, not yet tested with the real services ([integrations](docs/deploy/integrations.md)). See [access](docs/architecture/access.md), [licensing](LICENSING.md) and the [roadmap](#roadmap).
 
-> **v0.2.0 — “clay copies” · 31 December 2026.** Read the [release notes](https://github.com/robertherbaugh/kudurru/releases/tag/v0.2.0) and [changelog](CHANGELOG.md) for the scope and known limitations of this release. To upgrade from 0.1.x, follow the [upgrade guide](docs/deploy/upgrade.md#upgrading-from-01x). The [architecture tour](docs/architecture/README.md#built-and-not-built) distinguishes implemented features from future plans.
+> **v0.2.0 — “clay copies” · 31 December 2026.** Read the [release notes](https://github.com/robertherbaugh/kudurru/releases/tag/v0.2.0) and [changelog](CHANGELOG.md) for the scope and known limitations of this release. The update v0.2.1 corrects DNS over UDP on hosts with more than one address, IPv6 on the dnsdist edge and the resolution of `pool.ntp.org`; the [changelog](CHANGELOG.md) lists all its changes. To upgrade from 0.1.x, follow the [upgrade guide](docs/deploy/upgrade.md#upgrading-from-01x). The [architecture tour](docs/architecture/README.md#built-and-not-built) distinguishes implemented features from future plans.
 
 > **Managed devices and the Kudurru Agent · new in v0.2.0.** A laptop with the agent keeps the DNS and the policy of your server on every network, at home, in a hotel or on a phone hotspot. It is tested in containers and virtual machines, not on laptops yet; Windows and macOS are previews. Adding devices needs a license key, and a free personal key covers 100. See [how it works](docs/architecture/devices.md) and the [deployment guide](docs/deploy/devices.md).
 
@@ -74,7 +74,7 @@ docker run -d --name kudurru --hostname dns1 --restart unless-stopped \
   -v "$PWD/secrets:/run/secrets:ro" \
   -e KUDURRU_ENCRYPTION_KEY_FILE=/run/secrets/encryption_key \
   -e KUDURRU_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
-  ghcr.io/robertherbaugh/kudurru:0.2.0 serve
+  ghcr.io/robertherbaugh/kudurru:0.2.1 serve
 dig @127.0.0.1 example.com
 ```
 
@@ -88,8 +88,8 @@ Kubernetes, starting with one replica and no license key:
 ```sh
 kubectl create namespace kudurru-system
 kubectl label namespace kudurru-system pod-security.kubernetes.io/enforce=restricted
-helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.0
-helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.0 \
+helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.1
+helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.1 \
   --namespace kudurru-system --set replicaCount=1
 kubectl get dnszones
 ```

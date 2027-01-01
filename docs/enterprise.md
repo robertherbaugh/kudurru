@@ -30,7 +30,7 @@ deployments.
 
 ## Preview: Cloudflare and UniFi
 
-The Cloudflare and UniFi integrations are a **preview** in v0.2.0.
+The Cloudflare and UniFi integrations are a **preview** in v0.2.
 They were not tested with a real Cloudflare account or a real UniFi controller, so do not use them in production.
 [Background integrations](deploy/integrations.md) shows what they do on each store.
 
@@ -39,7 +39,7 @@ They were not tested with a real Cloudflare account or a real UniFi controller, 
 ## Preview: Active Directory DNS
 
 AD DNS replacement remains **preview**. Implementation and Windows
-qualification are deferred to future work. v0.2.0 does not include it, and no supported Windows matrix is claimed.
+qualification are deferred to future work. v0.2 does not include it, and no supported Windows matrix is claimed.
 
 The target is an existing single-domain forest, including multiple domain controllers and AD sites.
 The goal is that kudurru is the authoritative source for the migrated zones, and that Windows DNS can remain stopped on every domain controller.

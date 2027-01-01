@@ -5,8 +5,8 @@ as CRDs, forwarding with a cache, blocklists, per-client policies, a query
 log and a UI. Install the `kudurru-crds` chart first.
 
 ```sh
-helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.0
-helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.0 \
+helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.1
+helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.1 \
   -n kudurru-system --create-namespace --set replicaCount=1
 ```
 

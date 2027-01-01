@@ -6,6 +6,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ## [Unreleased]
 
+## [0.2.1] - unreleased
+
+An update from 0.2.0 does not change the database. On Kubernetes, upgrade the chart with the CRDs first: the
+setting `updateCheck` is new in the CRD `Kudurru` ([guide](docs/deploy/upgrade.md#helm)).
+
 ### Added
 
 - **A device keeps its client group on IPv6.** kudurru finds the device behind an IPv6 address with its MAC
