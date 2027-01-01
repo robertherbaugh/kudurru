@@ -1,5 +1,5 @@
 // The diagnosis badge (§10 principle 8): the number of GET /info/messages
-// entries, coloured by the worst severity, linking to the Diagnosis page.
+// entries, colored by the worst severity, linking to the Diagnosis page.
 import { Badge } from '@astryxdesign/core/Badge';
 import { useMessages } from '../api/hooks';
 import { Link } from '@astryxdesign/core/Link';
@@ -13,7 +13,7 @@ export function MessagesBadge({ compact }: { compact?: boolean }) {
   if (compact) return <Badge variant={worst} label={String(items.length)} aria-label={label} />;
   return (
     <Link href="/messages" label={label}>
-      <Badge variant={worst} label={`${items.length} ${worst === 'info' ? 'notices' : worst === 'error' ? 'errors' : 'warnings'}`} />
+      <Badge variant={worst} label={`${items.length} ${worst === 'info' ? 'notice' : worst}${items.length === 1 ? '' : 's'}`} />
     </Link>
   );
 }

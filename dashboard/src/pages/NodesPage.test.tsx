@@ -92,6 +92,16 @@ describe('MessagesPage', () => {
     expect(objectLink({ kind: 'BlockList', namespace: 'default', name: 'ui-deny' })).toBe('/lists?q=ui-deny');
   });
 
+  it('links a new version to its release on GitHub', async () => {
+    server.use(http.get(`${API}/info/messages`, () => HttpResponse.json({
+      items: [{ severity: 'info', source: 'updates', reason: 'UpdateAvailable', object: 'Release/v0.3.0', message: 'kudurru v0.3.0 is available; this node runs v0.2.0', node: 'n' }],
+    })));
+    renderWithApp(<MessagesPage />, { route: '/messages' });
+    const link = await screen.findByRole('link', { name: /Release v0\.3\.0/ });
+    expect(link).toHaveAttribute('href', 'https://github.com/robertherbaugh/kudurru/releases/tag/v0.3.0');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
   it('gives identical messages distinct keys', () => {
     const m = { severity: 'info' as const, source: 'policy', reason: 'R', message: 'same', node: 'n' };
     const keys = messageKeys([m, m, { ...m, message: 'other' }]);

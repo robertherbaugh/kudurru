@@ -521,6 +521,12 @@ server runs. *write-only* keys are never returned by the API.
 | <a id="vip.observation.timeout"></a>`vip.observation.timeout` | `duration` | `2s` | node | **VIP acquisition timeout.** Deadline for the entire acquisition, 100ms-5s. Failed reads replace previous ownership with unknown.<br>*host-only, restart*<br>Environment: `KUDURRU_VIP__OBSERVATION__TIMEOUT` |
 | <a id="vip.observation.maxAge"></a>`vip.observation.maxAge` | `duration` | `15s` | node | **VIP observation maximum age.** Local acquisition expiry measured from its original start; at least interval+timeout, at most 1m. Provider Lease or Node heartbeat expiry can shorten this; a fresh L2 status read never invents a provider heartbeat.<br>*host-only, restart*<br>Environment: `KUDURRU_VIP__OBSERVATION__MAXAGE` |
 
+## updateCheck
+
+| Key | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| <a id="updateCheck.enabled"></a>`updateCheck.enabled` | `bool` | `true` | cluster | **Check for new versions.** Ask GitHub once a day for the latest release of kudurru, and show a message on the Diagnosis page when it is newer than the version of the node. kudurru never downloads or installs it. Each node sends one request to api.github.com, without its version or a name; GitHub sees the public IP address. Turn it off for a network without internet access or when you do not want the request. Changes take effect without restart.<br>Environment: `KUDURRU_UPDATECHECK__ENABLED` |
+
 ## clientNames
 
 | Key | Type | Default | Scope | Description |
