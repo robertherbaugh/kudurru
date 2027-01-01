@@ -4,7 +4,7 @@ This integration reads the clients of a UniFi controller. It can give them local
 It writes to the controller only when you run a command.
 Read [Background integrations](integrations.md) first for the license, the permissions and the credentials.
 
-NOTE: This integration is a preview in v0.2.0. It was not tested with a real UniFi controller.
+NOTE: This integration is a preview in v0.2. It was not tested with a real UniFi controller.
 Do not use it in production.
 
 ## Before you start

@@ -9,7 +9,7 @@ DNS answers never wait for it.
 | <a id="unifi-inventory"></a><a id="unifi-optional-writes"></a>[UniFi](integrations-unifi.md) (preview) | Reads clients for local names and client groups. Writes to the controller only on your command |
 | <a id="tier-b-webhook-clients-and-actions"></a><a id="hook-events"></a><a id="tier-b-webhook-records"></a><a id="external-dns-webhook-sidecar"></a><a id="check-an-external-webhook"></a>[Webhook](integrations-webhook.md) | Exchanges clients, records, actions and events with your own HTTPS service |
 
-NOTE: The Cloudflare and UniFi integrations are a preview in v0.2.0. They were not tested with the real services.
+NOTE: The Cloudflare and UniFi integrations are a preview in v0.2. They were not tested with the real services.
 Do not use them in production.
 
 The [external-dns webhook](integrations-webhook.md#receive-records-from-external-dns) is a separate listener that receives records.

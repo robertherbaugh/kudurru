@@ -52,5 +52,5 @@ paths:
       - {label: Licensing, page: /project/licensing}
 ---
 
-These pages describe **v0.2.0**. The [changelog](/project/changelog/) lists the
+These pages describe **v0.2.1**. The [changelog](/project/changelog/) lists the
 changes and the known limitations. Screenshots show demo data.

@@ -17,8 +17,8 @@ They are separate, so that `helm uninstall kudurru` does not delete your zones a
 2. Install the two charts:
 
    ```sh
-   helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.0
-   helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.0 \
+   helm install kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.1
+   helm install kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.1 \
      --namespace kudurru-system --set replicaCount=1
    ```
 
@@ -74,7 +74,7 @@ See [License](../guide/dashboard/license.md) for the functions that need a key.
 Put your values in `values.yaml` and use the same file for each change:
 
 ```sh
-helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.0 \
+helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.1 \
   --namespace kudurru-system -f values.yaml
 ```
 

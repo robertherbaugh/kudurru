@@ -75,8 +75,8 @@ A new member must also join with the version of the primary.
 Helm does not upgrade CRDs with the server, so upgrade the chart with the CRDs first:
 
 ```sh
-helm upgrade kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.0
-helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.0 \
+helm upgrade kudurru-crds oci://ghcr.io/robertherbaugh/charts/kudurru-crds --version 0.2.1
+helm upgrade kudurru oci://ghcr.io/robertherbaugh/charts/kudurru --version 0.2.1 \
   --namespace kudurru-system -f values.yaml
 kubectl -n kudurru-system rollout status deployment/kudurru
 ```
