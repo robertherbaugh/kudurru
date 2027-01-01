@@ -20,6 +20,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/stages/ingress"
 	"github.com/robertherbaugh/kudurru/internal/stages/postprocess"
 	upstreamstage "github.com/robertherbaugh/kudurru/internal/stages/upstream"
+	"github.com/robertherbaugh/kudurru/internal/updatecheck"
 	"github.com/robertherbaugh/kudurru/internal/upstream"
 )
 
@@ -53,6 +54,7 @@ type reloadTargets struct {
 	listResolver *listfetcher.Resolver
 	qlOwner      *querylogRuntime
 	devices      *deviceRuntime
+	updates      *updatecheck.Checker
 	// overFile marks the first complete-serving pass, which applies the
 	// cluster settings object (Kudurru/default) over the cluster keys of
 	// kudurru.yaml the node started with. Its changes are not file edits
@@ -171,6 +173,9 @@ func applyReload(ctx context.Context, t reloadTargets, next *config.Config, chan
 	}
 	if config.ChangedUnder(changed, "devices") && t.devices != nil {
 		t.devices.apply(next)
+	}
+	if config.ChangedUnder(changed, "updateCheck") && t.updates != nil {
+		t.updates.SetEnabled(next.UpdateCheck.Enabled)
 	}
 	if config.ChangedUnder(changed, "querylog") && t.qlOwner != nil {
 		if err := t.qlOwner.reload(ctx, next.Querylog); err != nil {

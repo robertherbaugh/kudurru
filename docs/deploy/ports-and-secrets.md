@@ -25,6 +25,7 @@ Keep 8081, 8082, 8084, 8085, 8888 and 9153 on your management network.
 
 For outgoing traffic, an upstream group that forwards needs its servers and the bootstrap resolvers.
 A recursive group needs UDP and TCP port 53 to any address, and also over IPv6 when the host has an IPv6 route.
+The [check for new versions](upgrade.md#find-out-about-a-new-version) needs TCP port 443 to `api.github.com`. It is optional.
 
 ## Secrets
 

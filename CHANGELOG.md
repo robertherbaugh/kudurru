@@ -8,6 +8,11 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- **A message when a new version is available.** Each node asks GitHub once a day for the latest
+  release and shows `UpdateAvailable` on the Diagnosis page when it is newer. kudurru does not
+  download or install it, and the request contains neither the version nor a name. On by default;
+  `updateCheck.enabled: false` turns it off
+  ([guide](docs/deploy/upgrade.md#find-out-about-a-new-version), D466).
 - **Accounts for invited people in the license portal.** A person who opens an invite link
   without an account can now choose **Create account** on the sign-in page. It opens a flow in
   authentik that works only with an invitation, asks for a passkey, a password or both, and comes
