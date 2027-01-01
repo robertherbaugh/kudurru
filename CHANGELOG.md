@@ -8,12 +8,23 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- **A device keeps its client group on IPv6.** kudurru finds the device behind an IPv6 address with its MAC
+  address and gives it the group, the name and the policies of its IPv4 address, also when the
+  IPv6 address changes. The node must be in the same network segment as the device. On by default;
+  `clientNames.linkIPv6: false` turns it off
+  ([guide](docs/deploy/client-identity.md#ipv6-clients), D467).
 - **Accounts for invited people in the license portal.** A person who opens an invite link
   without an account can now choose **Create account** on the sign-in page. It opens a flow in
   authentik that works only with an invitation, asks for a passkey, a password or both, and comes
   back to the invite. Set `AUTHENTIK_ENROLLMENT_FLOW`, `AUTHENTIK_INVITATION_FLOW` and
   `AUTHENTIK_API_TOKEN` for it
   ([setup](license-server/README.md#accounts-for-invited-people), D465).
+
+### Changed
+
+- A device in a group by its IPv4 address, IPv4 range or MAC address now gets that group on IPv6 too. Before, it
+  got the group of its IPv6 range or the group `default`. An exact IPv6 address in a group is still
+  stronger (D467).
 
 ### Fixed
 

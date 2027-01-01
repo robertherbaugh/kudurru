@@ -3963,6 +3963,19 @@
       "group": "VIP"
     },
     {
+      "path": "clientNames.linkIPv6",
+      "type": "bool",
+      "scope": "node",
+      "default": true,
+      "help": "Give an IPv6 client the group and the name of its IPv4 address. kudurru finds the device with its MAC address, from the neighbor table of this host, DHCP leases and integrations. Off matches IPv6 clients by their own address only.",
+      "hostOnly": true,
+      "envLocked": false,
+      "restartRequired": true,
+      "writeOnly": false,
+      "label": "Link IPv6 to the device",
+      "group": "Client names"
+    },
+    {
       "path": "clientNames.reversePTR.enabled",
       "type": "bool",
       "scope": "node",

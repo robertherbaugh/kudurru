@@ -959,7 +959,17 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	if sql != nil && !cfg.Cluster.Static() {
 		requestsUnavailable = unblockRequestsUnavailable(sql)
 	}
-	blockPage, err := newBlockPage(cfg, reload, polSrc, qlTail, qlLogs.reader(), qlAsync, qlLogs.reader, unblockBook, lic, reg, logger, requestsUnavailable, brandSource...)
+	clientLinker, neighborsRun := newClientLinker(cfg.ClientNames, leaseDNS, logger)
+	linked := linkedAddresses(clientLinker, func() *inventory.Snapshot {
+		switch {
+		case kubeSources != nil:
+			return kubeSources.Snapshot()
+		case sql != nil:
+			return complete.currentInventory()
+		}
+		return clientInventory.Snapshot()
+	})
+	blockPage, err := newBlockPage(cfg, reload, polSrc, linked, qlTail, qlLogs.reader(), qlAsync, qlLogs.reader, unblockBook, lic, reg, logger, requestsUnavailable, brandSource...)
 	if err != nil {
 		return err
 	}
@@ -999,6 +1009,7 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	// DHCP lease MACs fill the MAC of a query without an inventory MAC on
 	// both drivers (D397). leaseDNS reads committed in-memory lease snapshots.
 	idStage.LeaseMACs = leaseDNS
+	idStage.Link = clientLinker
 	ptrRun, err := mountReversePTR(cfg.ClientNames.ReversePTR, idStage)
 	if err != nil {
 		return err
@@ -1861,6 +1872,11 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	}
 	if kubeDeviceStore != nil {
 		if err := add("devices-registry", false, kubeDeviceStore.Serve); err != nil {
+			return err
+		}
+	}
+	if neighborsRun != nil {
+		if err := add("client-neighbors", false, neighborsRun); err != nil {
 			return err
 		}
 	}
