@@ -25,7 +25,7 @@ deployments.
 | Unblock requests | A request-access form on the block page and an administrator review workflow | [Access requests](guide/dashboard/requests.md) |
 | Managed devices | Laptops and desktops that use your kudurru server on any network, with the kudurru agent and the policies of their client group. Licensed by number. The agent for Linux is available today. The agents for Windows and macOS are a **preview**: nobody has tried them on a laptop yet. | [Managed devices](deploy/devices.md), [what counts as one](#what-counts-as-a-managed-device) |
 | Edge and virtual IP | kudurru supervisors for dnsdist load balancing and keepalived VIP failover, with backend health and VIP visibility | [Three hosts with a virtual IP](deploy/compose-ha.md) |
-| Integrations | The external-dns webhook provider for DNSRecordSet objects | [Webhooks](deploy/integrations-webhook.md#receive-records-from-external-dns) |
+| Integrations | Records from external-dns through its webhook, and from `DNSEndpoint` objects on Kubernetes. On SQLite nodes, also webhooks for clients, records, actions and events | [Webhooks](deploy/integrations-webhook.md) |
 | Custom branding | Your name, logos, browser icon and accent color on the dashboard, the sign-in page and the block page. Enterprise plan only. | [Custom branding](deploy/custom-branding.md) |
 
 ## Preview: Cloudflare and UniFi
@@ -38,9 +38,8 @@ They were not tested with a real Cloudflare account or a real UniFi controller, 
 
 ## Preview: Active Directory DNS
 
-AD DNS replacement remains **preview**, with implementation and Windows
-qualification deferred to future work. The current release does not provide complete or production-qualified AD DNS
-replacement. No supported Windows matrix is claimed.
+AD DNS replacement remains **preview**. Implementation and Windows
+qualification are deferred to future work. v0.2.0 does not include it, and no supported Windows matrix is claimed.
 
 The target is an existing single-domain forest, including multiple domain controllers and AD sites.
 The goal is that kudurru is the authoritative source for the migrated zones, and that Windows DNS can remain stopped on every domain controller.

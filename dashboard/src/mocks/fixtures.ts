@@ -651,7 +651,7 @@ function buildQueries(now: number, r: () => number, n = 500): QueryRow[] {
 function buildNodes(): NodeInfo[] {
   // Only this node reports readiness; peers wait for scatter-gather.
   return [
-    { name: 'kudurru-0', address: '192.168.1.2', self: true, leader: true, ready: true, version: 'v0.1.0-rc.1', state: 'Live' },
+    { name: 'kudurru-0', address: '192.168.1.2', self: true, leader: true, ready: true, version: 'v0.2.0', state: 'Live' },
     { name: 'kudurru-1', address: '192.168.1.3', self: false, leader: false },
   ];
 }

@@ -71,7 +71,7 @@ describe('sidebar runtime metadata', () => {
     expect(screen.queryByRole('group', { name: 'Running version and license' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /expand/i }));
     const metadata = await screen.findByRole('group', { name: 'Running version and license' });
-    expect(await within(metadata).findByText('v0.1.0-rc.1')).toBeInTheDocument();
+    expect(await within(metadata).findByText('v0.2.0')).toBeInTheDocument();
     expect(await within(metadata).findByText('Personal')).toBeInTheDocument();
   });
 });

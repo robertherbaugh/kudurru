@@ -15,7 +15,7 @@ export function migrationCards(): Html {
   </div>`;
 }
 
-export function moveOver(): Html {
+export function moveOver(version: string): Html {
   return html`<section class="sec migration-intro" aria-labelledby="homelab-title">
   <div class="wrap">
     <div class="homelab-hero">
@@ -60,7 +60,7 @@ export function moveOver(): Html {
       <article>
         <p class="label">Docker &amp; Compose</p>
         <h3>Start with a single host</h3>
-        <p>DNS, the dashboard and the API run in one container, with one persistent volume and no separate database. Give the host a stable address. Keep DHCP on your router or configure kudurru's optional DHCPv4 server on Linux/SQLite.</p>
+        <p>DNS, the dashboard and the API run in one container, with one persistent volume and no separate database. Give the host a stable address. Keep DHCP on your router or configure kudurru's optional DHCPv4 server.</p>
         <p>DHCPv4 in Docker needs a local DHCP-capable source build; published images lack the required file capabilities. ${external(docs("/deploy/dhcp/#network-and-privileges"), "Check DHCPv4 network and privileges")}.</p>
         ${external(docs("/deploy/docker/"), html`Run with Docker ${icon.arrow}`, "more")}
       </article>
@@ -90,15 +90,15 @@ export function moveOver(): Html {
       <p class="sec-label">Feature comparison</p>
       <h2 id="comparison-title">Know what changes.</h2>
     </div>
-    <p class="sec-lead">kudurru v0.1.0 combines authoritative DNS, forwarding or validating recursion, filtering, optional DHCPv4 and a dashboard. Check the features you depend on before moving a working network.</p>
+    <p class="sec-lead">kudurru v${version} combines authoritative DNS, forwarding or validating recursion, filtering, optional DHCPv4 and a dashboard. Check the features you depend on before moving a working network.</p>
     <div class="shapes migration-table" role="region" aria-labelledby="comparison-title" tabindex="0">
       <table>
-        <caption>Built-in capabilities unless stated otherwise; planned features are labeled explicitly. Comparison reviewed October 16, 2026; other projects evolve independently.</caption>
-        <thead><tr><th scope="col">Feature</th><th scope="col">Pi-hole</th><th scope="col">AdGuard Home</th><th scope="col">Technitium</th><th scope="col">kudurru v0.1.0</th></tr></thead>
+        <caption>Built-in capabilities unless stated otherwise; planned features are labeled explicitly. Other projects reviewed October 16, 2026; they evolve independently.</caption>
+        <thead><tr><th scope="col">Feature</th><th scope="col">Pi-hole</th><th scope="col">AdGuard Home</th><th scope="col">Technitium</th><th scope="col">kudurru v${version}</th></tr></thead>
         <tbody>${MIGRATION_COMPARISON.map((r) => html`<tr><th scope="row">${r.feature}</th><td>${r.pihole}</td><td>${r.adguard}</td><td>${r.technitium}</td><td>${r.kudurru}</td></tr>`)}</tbody>
       </table>
     </div>
-    <p class="fine migration-sources">Built-in DHCPv4 is included in v0.1.0, disabled by default, with dashboard setup and optional three-node quorum failover on Linux/SQLite. DHCPv6 is not supported. ${external(docs("/deploy/dhcp/"), html`Configure DHCPv4 and plan the cutover ${icon.arrow}`)}.</p>
+    <p class="fine migration-sources">Built-in DHCPv4 is disabled by default. It has dashboard setup, with optional three-node quorum failover on Linux with SQLite and one elected replica for relayed clients on Kubernetes. DHCPv6 is not supported. ${external(docs("/deploy/dhcp/"), html`Configure DHCPv4 and plan the cutover ${icon.arrow}`)}.</p>
     <p class="fine migration-sources">Sources: ${MIGRATIONS.map((m, i) => html`${i ? " · " : ""}${external(m.source, m.name)}`)} · ${external(docs("/project/changelog/"), "kudurru changelog")}. ${external(docs("/migrate/"), "Detailed mappings and limitations in the docs")}.</p>
   </div>
 </section>
@@ -109,7 +109,7 @@ export function moveOver(): Html {
       <h2 id="migration-path-title">Back up. Compare. Switch.</h2>
     </div>
     <ol class="migration-steps">
-      <li><h3>Build alongside your current server</h3><p>Back up the source configuration. Give kudurru a separate address, copy lists and local names, and recreate client rules using your product's guide above. Product backup archives cannot be imported directly.</p></li>
+      <li><h3>Build alongside your current server</h3><p>Back up the source configuration. Give kudurru a separate address, preview and run the import from your product's guide above, and recreate by hand what it does not move. Product backup archives cannot be imported directly.</p></li>
       <li><h3>Test the behavior you rely on</h3><p>Check allowed and blocked names, local records, reverse lookups and each client group. Use real DNS queries as well as the dashboard's policy explanations.</p></li>
       <li><h3>Switch a client, then the network</h3><p>Try one device first. Update DHCP and IPv6 DNS advertisements after it passes. Keep the original server and backup ready until leases and caches have expired.</p></li>
     </ol>

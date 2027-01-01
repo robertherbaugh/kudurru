@@ -76,7 +76,7 @@ export const USE_CASES: readonly UseCase[] = [
         title: "One container, your own resolver",
         paragraphs: [
           "Run kudurru in Docker with a persistent data volume. The container includes DNS, the dashboard and the API; you do not need a separate database. A starter blocklist is embedded, and you can add URL sources or your own entries in hosts, domain, adblock and regex formats.",
-          "Give the host a stable address and configure your DHCP server to advertise it as the DNS server. v0.1.0 includes opt-in DHCPv4 on Linux/SQLite, with dashboard setup and optional three-node quorum failover. You can also keep DHCP on your router. Test with one client before switching the whole network.",
+          "Give the host a stable address and configure your DHCP server to advertise it as the DNS server. kudurru includes opt-in DHCPv4 on Linux, with dashboard setup and optional three-node quorum failover. You can also keep DHCP on your router. Test with one client before switching the whole network.",
           "To serve DHCPv4 in Docker, build a local DHCP-capable image from source with make docker-dhcp; the published images lack the required file capabilities. Packaged systemd installs need a capability drop-in. Follow Network and privileges in the DHCPv4 guide before enabling it.",
         ],
         link: { label: "DHCPv4 network and privileges", href: docs("/deploy/dhcp/#network-and-privileges") },
@@ -85,7 +85,7 @@ export const USE_CASES: readonly UseCase[] = [
         title: "Find out why a domain was blocked",
         paragraphs: [
           "The query log names the matching list and rule, the client, the upstream and the node that answered. Allow or deny a domain directly from the log, disable an individual list entry, or pause blocking for a set amount of time while you troubleshoot.",
-          "Client groups match IP addresses and CIDR ranges. Policies can give a subnet its own lists and schedule, such as a kids' VLAN. Policies beyond the default require a license key; eligible personal users can request a free key.",
+          "Client groups match IP addresses, CIDR ranges and client IDs, and MAC addresses and names when DHCP or an integration reports them. Policies can give a subnet its own lists and schedule, such as a kids' VLAN. Policies beyond the default require a license key; eligible personal users can request a free key.",
         ],
         link: { label: "Learn about groups and policies", href: docs("/guide/dashboard/policies/") },
       },
@@ -108,7 +108,7 @@ export const USE_CASES: readonly UseCase[] = [
     path: "/pi-hole-alternative/",
     label: "Pi-hole alternative",
     title: "A Pi-hole alternative for Docker & Kubernetes | kudurru",
-    description: "Looking beyond Pi-hole? Explore kudurru for DNS blocking, authoritative zones, encrypted DNS and Kubernetes CRDs, with a practical guide to manual migration.",
+    description: "Looking beyond Pi-hole? Explore kudurru for DNS blocking, authoritative zones, encrypted DNS and Kubernetes CRDs, with an import from Pi-hole v6 and a practical migration guide.",
     heading: "Looking for a Pi-hole alternative?",
     intro: "kudurru combines network DNS blocking with authoritative zones, encrypted DNS transports and a dashboard for multiple nodes. It may fit if you want to keep familiar lists and client groups while managing DNS in Docker or Kubernetes.",
     summary: "See what carries over from Pi-hole, what changes, and how to move clients gradually.",
@@ -134,7 +134,7 @@ export const USE_CASES: readonly UseCase[] = [
       {
         title: "Plan a gradual migration",
         paragraphs: [
-          "Use the migration guide to transfer your lists, groups and local records. kudurru v0.1.0 includes opt-in DHCPv4 on Linux/SQLite, with dashboard setup, durable leases, reservations and dnsmasq lease import. You can keep DHCP on your router or prepare kudurru before disabling Pi-hole's DHCP service. DHCPv6 is not supported.",
+          "Import your lists, groups, upstreams and local records from a running Pi-hole v6, then follow the migration guide for the rest. kudurru includes opt-in DHCPv4, with dashboard setup, durable leases, reservations and dnsmasq lease import. You can keep DHCP on your router or prepare kudurru before disabling Pi-hole's DHCP service. DHCPv6 is not supported.",
           "Moving DHCPv4 to kudurru in Docker requires a local source build with extra file capabilities; published images do not include them. Packaged systemd installs need a capability drop-in. The migration guide links to the DHCPv4 network and privilege requirements.",
           "Run kudurru on a separate address beside Pi-hole. Compare answers for representative clients, move a test device, then change the DNS address advertised by DHCP. Keep Pi-hole available until its query log is quiet. If you ran Unbound beside Pi-hole, a recursive upstream group can replace it, with DNSSEC validation. Pi-hole API compatibility is planned for v1.0.",
         ],
@@ -142,8 +142,8 @@ export const USE_CASES: readonly UseCase[] = [
       },
     ],
     questions: [
-      { question: "Can I import my Pi-hole backup directly?", answer: "No. Migration is currently manual. The guide maps Pi-hole groups, adlists, domain rules, local records and upstreams to kudurru objects. Keep your existing Pi-hole installation while you test the new configuration." },
-      { question: "Can I also move from AdGuard Home?", answer: "There is a separate AdGuard Home migration guide in the documentation. It explains how to recreate filtering, client policies, DNS rewrites and upstream settings; migration is manual there too." },
+      { question: "Can I import my Pi-hole backup directly?", answer: "Not the Teleporter archive. kudurru imports from the running Pi-hole v6 server instead: lists, groups, domain rules, clients by IP address, upstreams and local records, with a preview first. DHCP, conditional forwarding and clients by MAC address or hostname do not move. Keep your existing Pi-hole installation while you test the new configuration." },
+      { question: "Can I also move from AdGuard Home?", answer: "There is a separate AdGuard Home migration guide in the documentation. kudurru converts a part of AdGuardHome.yaml: lists, simple rules, clients by IP address and exact rewrites. The guide explains how to recreate the rest, such as blocked services, schedules and conditional upstreams." },
     ],
   },
 ];

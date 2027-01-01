@@ -14,6 +14,19 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   back to the invite. Set `AUTHENTIK_ENROLLMENT_FLOW`, `AUTHENTIK_INVITATION_FLOW` and
   `AUTHENTIK_API_TOKEN` for it
   ([setup](license-server/README.md#accounts-for-invited-people), D465).
+
+### Fixed
+
+- Recursive groups resolve `pool.ntp.org` again. Since 2026-12-30 its name servers send a DNS
+  cookie with only the client part, which RFC 7873 does not permit. The resolver discarded each
+  answer, so the names under `pool.ntp.org` failed with SERVFAIL. It still discards such an answer,
+  but when the client part is correct it stops using cookies with that server for five minutes and
+  asks again without a cookie ([#340](https://github.com/robertherbaugh/kudurru/issues/340), D464).
+
+## [0.2.0] - 2026-12-31
+
+### Added
+
 - **Sessions and provider accounts on Kubernetes.** kudurru now stores each browser session and each
   account that signs in through a provider in the namespace of the release. **Browser sessions**
   lists your sessions and ends one of them on every replica. **External accounts**
@@ -69,213 +82,6 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 - `control.nonRecursiveQueries: refuse` refuses queries without the flag "recursion desired" (RD=0)
   for names that are not local, also when the answer is in the cache. The default `resolve` answers
   them as before ([guide](docs/deploy/dns-controls.md#queries-without-recursion), D454, #322).
-
-### Changed
-
-- Helm: the keepalived container has a readiness and a liveness probe, so a rollout waits for
-  keepalived on each node. `edge.podDisruptionBudget` also applies to an edge DaemonSet.
-- The import from Pi-hole or Technitium in the dashboard, and `POST /api/v1/imports/preview`, no
-  longer connect to an address that is local to the node, such as `http://127.0.0.1` or
-  `http://localhost`. For a server on the same computer, enter the LAN address of the computer, or
-  run `kudurru import pihole` or `kudurru import technitium` there. Private networks work as before
-  (D455, #323).
-- `GET /api/v1/version` shows only `version` and `api` without a login. `commit`, `date`, `go`,
-  `platform` and `node` need a login, and are optional in the OpenAPI document (D453, #319).
-- The roles `viewer` and `zone-admin` may see and add their own devices (`devices.own`). It does
-  nothing until an administrator turns on enrollment in the browser. `auditor` reads the list
-  of devices, `operator` manages them.
-- The SQLite store has schema 10. The step changes no table. As with every schema change, members
-  of a cluster refuse the images of another version while they are upgraded and go on
-  serving their last one; an older kudurru does not open the upgraded `state.db`, so keep a
-  backup to go back.
-- The images name port 8443. The Compose files have a line for it behind a `#`: take the `#` away
-  before you add a laptop. Another program may use that port on the host already, often the
-  controller of a network vendor; publish `9443:8443` then.
-- `GET /api/v1/clients` adds up the rows of one client. Until now an address that the query log
-  had seen under two names showed only the larger of the two counts.
-- A DNS over HTTPS path or a TLS server name that looks like a device credential
-  (`kdd-`, 12 characters, a hyphen and more) is no client ID any more.
-- License portal: the database migrations 0007 and 0008 run at start. An older portal must not run
-  against the database afterwards.
-- License portal: free personal keys are approved automatically by default. The key goes out by
-  email once the address is confirmed, for up to 50 new keys a day. Requests beyond that, from
-  blocked addresses, from people with a withdrawn license and from people whose earlier request was
-  rejected still wait for a license admin, who sees the earlier rejection with the request (D448).
-- License portal: a superadmin changes the approval of personal keys on the System page: automatic
-  or not, and the number of new keys a day. It takes effect at once, and the audit trail records it.
-  The environment variables `PERSONAL_AUTO_APPROVE` and `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` are gone:
-  the portal ignores them, and the settings on the System page take their place (D448).
-- Documentation: the site has five tabs with grouped sidebars, merged pages
-  redirect to their new address, and search finds headings and settings. The
-  pages are about two thirds shorter. The engineering architecture notes moved
-  to `dev-docs/architecture/`. `make docs-lint`, also in CI, checks the writing
-  rules and each documented command, setting, field and API route.
-- Documentation: the encryption key rotation steps were wrong and could leave
-  a node that answers SERVFAIL. They now reseal the stored TSIG keys before
-  you remove the old key.
-- The Cloudflare and UniFi integrations are marked as a preview in v0.2.0. They
-  were not tested with the real services.
-
-### Fixed
-
-- Recursive groups resolve `pool.ntp.org` again. Since 2026-12-30 its name servers send a DNS
-  cookie with only the client part, which RFC 7873 does not permit. The resolver discarded each
-  answer, so the names under `pool.ntp.org` failed with SERVFAIL. It still discards such an answer,
-  but when the client part is correct it stops using cookies with that server for five minutes and
-  asks again without a cookie ([#340](https://github.com/robertherbaugh/kudurru/issues/340), D464).
-- A BlockList that cannot load no longer stops DNS. With `blocking.allowDegraded: false`, a
-  list that a policy used and that failed to compile or to download, with no older copy, made
-  every node not ready until somebody removed it. The edges then had no backends, the VIPs moved
-  away, and all queries failed. A user who can write BlockLists could do this, for example with
-  a source that is not a text list, or with a URL that does not answer. Such a list now has the
-  diagnosis `LoadFailed` on its Policy and is not applied, the node stays ready, and
-  `/healthz/ready` names the list after `ready`. `allowDegraded: false` now waits only at the
-  start: a list that a change adds later loads while the node stays ready (D459, #332).
-
-- With the SQLite store, one BlockList that does not compile no longer stops all changes of the
-  configuration. The node became not ready, the API answered `503`, also when you tried to delete
-  the list, and after a restart DNS answered SERVFAIL. No policy had to use the list. The same
-  occurred when the regular expressions of all lists together used more than 128 MiB. The node now
-  keeps the previous version of such a list or, without one, applies the sources that do load.
-  Lists that are in use keep their memory. **Diagnosis** shows `LoadFailed` on the list, and the
-  new metric `kudurru_blocklist_failed` and the alert `KudurruBlocklistFailed` report it
-  (D460, D461, #333).
-
-- The dashboard loads again after an upgrade from 0.1 with a central database. With many former
-  nodes (on Kubernetes, each replaced pod is one), each statistics request took more than its limit
-  of 15 seconds. The dashboard then showed no queries per second, `API unreachable` and errors 503.
-  The first node with this version adds small indexes to the central database. The statistics of
-  one former node and the hourly cleanup of unused names had the same problem (D462).
-- On Kubernetes, a page that sends many requests at once no longer gets errors 503
-  (`iam_migration_required`): the requests wait for their turn (D462).
-- When the server gives no answer to the session check, the dashboard says so and tries again. It
-  showed the sign-in page before. The sidebar shows `Statistics unavailable` when only the
-  statistics fail, and `API unreachable` only when the API does not answer.
-- **Nodes** shows the health checks of each node, not only of the node that serves the dashboard.
-
-- The upgrade of a large central database completes. One attempt had a limit of 30 seconds, and
-  each statement a limit of 15 seconds. With some millions of queries it never finished: each
-  attempt loaded the database again, and the central history and statistics stayed off. An attempt
-  now has 6 hours, the other nodes wait for it, and **Diagnosis** shows `CentralMigrating` (D451).
-
-- The upgrade of a central database completes when 0.1.0 stored statistics without the name of
-  the node, domain or client. This occurred after a write to the database failed, for example
-  when 2 nodes wrote at the same time, and the upgrade then stopped at each attempt with
-  `violates foreign key constraint`. The upgrade now keeps these statistics under names that start
-  with `unknown-`, and the log and `kudurru database migrate` show how many (D458).
-
-- A node that reads its settings file while an editor writes it no longer applies the default
-  settings of an empty file for a moment. Content that the 10 second poll finds must stay the
-  same for 200 ms first.
-
-- Signing in again after a session ended works at once. The old cookie of the browser made the
-  sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first
-  sign-in (nodes with SQLite).
-
-- License portal: a personal key request that waited is closed when the same person asks again
-  and gets an automatic key, so approving it later cannot sign a second key.
-
-- A policy with `queryLog: false` (dashboard: **Log these clients' queries**,
-  off) now keeps its clients out of the query log, the live tail, the
-  statistics and every additional sink, raw dnstap included, as
-  `querylog.exclude.clients` does. Before, the setting had no effect, also for
-  clients imported from AdGuard Home with `ignore_querylog: true`. It covers
-  queries refused before the policy stage and the answers a front end reports
-  to `listeners.dnstap`. Queries already stored stay until retention or a purge
-  removes them (#306).
-
-- A node with `externalDNS.crd.enabled: true` and no valid license key now
-  starts and answers DNS; before, `kudurru serve` stopped with an error. The
-  DNSEndpoint source stays inactive with a warning, keeps the records it
-  already derived, and starts again without a restart when a key arrives in a
-  file or a mounted Secret. The Helm chart passes the key as an environment
-  variable, so there a new key still needs a pod restart (#307).
-
-- Preserve pending query-log rollup repairs across restarts so late previous-hour
-  writes stay visible to summaries and client counts (#122).
-
-- The VIP of keepalived works again: `kudurru vip run` started keepalived with `--vrrp`. The
-  `kudurru-keepalived` image does not have this option, so keepalived stopped at once with
-  `Unexpected argument(s)`. This applied to the Helm chart and to Compose HA. In the chart, keepalived
-  also could not write its PID files; they are now in `/run/kudurru`.
-- Helm: the keepalived container has the capabilities `KILL`, `CHOWN` and `DAC_OVERRIDE`. Without
-  them it could not stop a health check that hangs, and `kudurru vip` did not see the changes of a VIP.
-
-- The elected writer no longer repeats an unchanged provider authority
-  admission every second. Each one held the publication and SQLite writers
-  across a full decode of the security section, which with a full section
-  delayed publication and commands; it now admits again only after a change
-  or at the host deadline, and keeps retrying a failed admission.
-
-- Publishing a large security section (long revocation history) takes about
-  half as long. Security rows are checked for their bound and exact field
-  names in one pass, and a row already accepted, or a revocation floor
-  already decoded, is not validated again for each reader of the same
-  generation. Every check still runs on new bytes.
-
-- One serving preparation validates its candidate image once for each
-  validation configuration instead of once per component, by remembering the
-  exact canonical bytes each configuration accepted.
-
-- An Integration that does not receive hook events now prunes old delivery
-  records and drops its own expired events even when its lease is lost and
-  won again more often than every 10 minutes, or Kudurru keeps restarting.
-  Each Integration still runs this at most once per interval (#132).
-
-- The Helm value `externalDNS.webhook.enabled: true` now turns on the
-  external-dns webhook listener. Before, it only opened the port, and
-  external-dns got a refused connection unless
-  `config.node.externalDNS.webhook.enabled` was also set (#308). If you
-  already set the Helm value, check these effects before you upgrade:
-  - With a license that includes integrations, the listener starts on
-    `:8888` (`externalDNS.webhook.port`). It has no authentication unless
-    `config.node.externalDNS.webhook.tokenFile` is set, so any client that can
-    reach the port can write records. The chart's NetworkPolicy is off by
-    default, and when it is on, an empty `networkPolicy.apiFrom` allows all
-    sources.
-  - Without such a license, the node logs a warning and keeps serving without
-    the listener.
-  - With `cluster.role: static`, kudurru refuses to start, because that role
-    does not allow the webhook. Set the Helm value to `false`.
-
-### Security
-
-- RPZ feeds apply to queries without the flag "recursion desired" too. Before, a client got the
-  address of a blocked name with `dig +norecurse`. Block lists were not affected (D454, #322).
-- `control.allowedNetworks` and `control.blockedQTypes` apply to the queries for the version and the
-  host name. Before, clients outside the networks got an answer. The health name
-  `health.kudurru.internal` still gives the node name to every client, because DNS edges and VIP
-  checks need it (D453, #319).
-- The import through the API refuses loopback, link-local, multicast and cloud metadata addresses, so
-  a stolen session or a token with only `settings.write` cannot reach the services of the node
-  itself (D455, #323).
-- Refresh the dependencies for the release. Trivy (all severities) and
-  `bun audit` report no findings in the repository's lockfiles, and
-  `govulncheck` reports none for the product, the AD protocol spike or the
-  pinned QUIC module. The dashboard and license portal take the fixed
-  `domutils` (4.1.2: GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr and four
-  moderate advisories), `css-what` 8.1.0 and `minimatch` 11.0.14. The copy
-  of `domutils` that the Astryx CLI's `linkedom` pulls in is overridden
-  because no 3.x release has the fix.
-- The distroless `static` and `static:debug` bases move to new digests
-  that carry the fixed `ca-certificates` (DSA-6572-1). `make trivy-images`
-  and `make trivy-license-server` find nothing with a fix at any severity.
-- Go modules: dnsproxy 0.87.1, miekg/dns 1.1.74, go-oidc 3.22.0,
-  cloudflare-go 7.16.0, oapi-codegen runtime 1.10.0, bbolt 1.5.1,
-  modernc sqlite 1.64.0, `golang.org/x/crypto` 0.62.0, `x/net` 0.65.0 and
-  `x/sys` 0.51.0, and the Kubernetes libraries 0.37.4. Kubernetes 0.38
-  waits for a controller-runtime release that supports it, and `cel-go`
-  stays with the Kubernetes minor (D74).
-- JavaScript: Astryx 0.7.27 in the dashboard (from 0.7.16) and the license
-  portal (from 0.7.24), with the themes and agent guides rebuilt; Vite
-  8.4.4, Vitest 5.1.2, ESLint 10.17.0, typescript-eslint 8.76.0, jsdom
-  31.3.0, TanStack Query 5.108.8 and Virtual 3.15.3, and wrangler 4.175.0
-  in the Cloudflare projects. Each update is at least 7 days old, the
-  Dependabot cooldown.
-
-## [0.2.0] - unreleased
-
-### Added
 
 - `kudurru cluster remove-member` retires a reviewed follower on the
   enrolled SQLite primary. Stop or isolate the follower first. Confirm
@@ -1268,6 +1074,50 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Changed
 
+- Helm: the keepalived container has a readiness and a liveness probe, so a rollout waits for
+  keepalived on each node. `edge.podDisruptionBudget` also applies to an edge DaemonSet.
+- The import from Pi-hole or Technitium in the dashboard, and `POST /api/v1/imports/preview`, no
+  longer connect to an address that is local to the node, such as `http://127.0.0.1` or
+  `http://localhost`. For a server on the same computer, enter the LAN address of the computer, or
+  run `kudurru import pihole` or `kudurru import technitium` there. Private networks work as before
+  (D455, #323).
+- `GET /api/v1/version` shows only `version` and `api` without a login. `commit`, `date`, `go`,
+  `platform` and `node` need a login, and are optional in the OpenAPI document (D453, #319).
+- The roles `viewer` and `zone-admin` may see and add their own devices (`devices.own`). It does
+  nothing until an administrator turns on enrollment in the browser. `auditor` reads the list
+  of devices, `operator` manages them.
+- The SQLite store has schema 10. The step changes no table. As with every schema change, members
+  of a cluster refuse the images of another version while they are upgraded and go on
+  serving their last one; an older kudurru does not open the upgraded `state.db`, so keep a
+  backup to go back.
+- The images name port 8443. The Compose files have a line for it behind a `#`: take the `#` away
+  before you add a laptop. Another program may use that port on the host already, often the
+  controller of a network vendor; publish `9443:8443` then.
+- `GET /api/v1/clients` adds up the rows of one client. Until now an address that the query log
+  had seen under two names showed only the larger of the two counts.
+- A DNS over HTTPS path or a TLS server name that looks like a device credential
+  (`kdd-`, 12 characters, a hyphen and more) is no client ID any more.
+- License portal: the database migrations 0007 and 0008 run at start. An older portal must not run
+  against the database afterwards.
+- License portal: free personal keys are approved automatically by default. The key goes out by
+  email once the address is confirmed, for up to 50 new keys a day. Requests beyond that, from
+  blocked addresses, from people with a withdrawn license and from people whose earlier request was
+  rejected still wait for a license admin, who sees the earlier rejection with the request (D448).
+- License portal: a superadmin changes the approval of personal keys on the System page: automatic
+  or not, and the number of new keys a day. It takes effect at once, and the audit trail records it.
+  The environment variables `PERSONAL_AUTO_APPROVE` and `PERSONAL_AUTO_APPROVE_MAX_PER_DAY` are gone:
+  the portal ignores them, and the settings on the System page take their place (D448).
+- Documentation: the site has five tabs with grouped sidebars, merged pages
+  redirect to their new address, and search finds headings and settings. The
+  pages are about two thirds shorter. The engineering architecture notes moved
+  to `dev-docs/architecture/`. `make docs-lint`, also in CI, checks the writing
+  rules and each documented command, setting, field and API route.
+- Documentation: the encryption key rotation steps were wrong and could leave
+  a node that answers SERVFAIL. They now reseal the stored TSIG keys before
+  you remove the old key.
+- The Cloudflare and UniFi integrations are marked as a preview in v0.2.0. They
+  were not tested with the real services.
+
 - A zone that the SQLite image cannot serve is refused when it is written
   (Docker, systemd, the chart's `standalone` mode): a DNSZone of a type no
   release serves yet (`external`, `catalog`, `secondaryCatalog`), with a
@@ -1630,6 +1480,121 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
   user row now covers changing and deleting a user.
 
 ### Fixed
+
+- A BlockList that cannot load no longer stops DNS. With `blocking.allowDegraded: false`, a
+  list that a policy used and that failed to compile or to download, with no older copy, made
+  every node not ready until somebody removed it. The edges then had no backends, the VIPs moved
+  away, and all queries failed. A user who can write BlockLists could do this, for example with
+  a source that is not a text list, or with a URL that does not answer. Such a list now has the
+  diagnosis `LoadFailed` on its Policy and is not applied, the node stays ready, and
+  `/healthz/ready` names the list after `ready`. `allowDegraded: false` now waits only at the
+  start: a list that a change adds later loads while the node stays ready (D459, #332).
+
+- With the SQLite store, one BlockList that does not compile no longer stops all changes of the
+  configuration. The node became not ready, the API answered `503`, also when you tried to delete
+  the list, and after a restart DNS answered SERVFAIL. No policy had to use the list. The same
+  occurred when the regular expressions of all lists together used more than 128 MiB. The node now
+  keeps the previous version of such a list or, without one, applies the sources that do load.
+  Lists that are in use keep their memory. **Diagnosis** shows `LoadFailed` on the list, and the
+  new metric `kudurru_blocklist_failed` and the alert `KudurruBlocklistFailed` report it
+  (D460, D461, #333).
+
+- The dashboard loads again after an upgrade from 0.1 with a central database. With many former
+  nodes (on Kubernetes, each replaced pod is one), each statistics request took more than its limit
+  of 15 seconds. The dashboard then showed no queries per second, `API unreachable` and errors 503.
+  The first node with this version adds small indexes to the central database. The statistics of
+  one former node and the hourly cleanup of unused names had the same problem (D462).
+- On Kubernetes, a page that sends many requests at once no longer gets errors 503
+  (`iam_migration_required`): the requests wait for their turn (D462).
+- When the server gives no answer to the session check, the dashboard says so and tries again. It
+  showed the sign-in page before. The sidebar shows `Statistics unavailable` when only the
+  statistics fail, and `API unreachable` only when the API does not answer.
+- **Nodes** shows the health checks of each node, not only of the node that serves the dashboard.
+
+- The upgrade of a large central database completes. One attempt had a limit of 30 seconds, and
+  each statement a limit of 15 seconds. With some millions of queries it never finished: each
+  attempt loaded the database again, and the central history and statistics stayed off. An attempt
+  now has 6 hours, the other nodes wait for it, and **Diagnosis** shows `CentralMigrating` (D451).
+
+- The upgrade of a central database completes when 0.1.0 stored statistics without the name of
+  the node, domain or client. This occurred after a write to the database failed, for example
+  when 2 nodes wrote at the same time, and the upgrade then stopped at each attempt with
+  `violates foreign key constraint`. The upgrade now keeps these statistics under names that start
+  with `unknown-`, and the log and `kudurru database migrate` show how many (D458).
+
+- A node that reads its settings file while an editor writes it no longer applies the default
+  settings of an empty file for a moment. Content that the 10 second poll finds must stay the
+  same for 200 ms first.
+
+- Signing in again after a session ended works at once. The old cookie of the browser made the
+  sign-in page itself answer 401 until the cookie expired, up to 12 hours after the first
+  sign-in (nodes with SQLite).
+
+- License portal: a personal key request that waited is closed when the same person asks again
+  and gets an automatic key, so approving it later cannot sign a second key.
+
+- A policy with `queryLog: false` (dashboard: **Log these clients' queries**,
+  off) now keeps its clients out of the query log, the live tail, the
+  statistics and every additional sink, raw dnstap included, as
+  `querylog.exclude.clients` does. Before, the setting had no effect, also for
+  clients imported from AdGuard Home with `ignore_querylog: true`. It covers
+  queries refused before the policy stage and the answers a front end reports
+  to `listeners.dnstap`. Queries already stored stay until retention or a purge
+  removes them (#306).
+
+- A node with `externalDNS.crd.enabled: true` and no valid license key now
+  starts and answers DNS; before, `kudurru serve` stopped with an error. The
+  DNSEndpoint source stays inactive with a warning, keeps the records it
+  already derived, and starts again without a restart when a key arrives in a
+  file or a mounted Secret. The Helm chart passes the key as an environment
+  variable, so there a new key still needs a pod restart (#307).
+
+- Preserve pending query-log rollup repairs across restarts so late previous-hour
+  writes stay visible to summaries and client counts (#122).
+
+- The VIP of keepalived works again: `kudurru vip run` started keepalived with `--vrrp`. The
+  `kudurru-keepalived` image does not have this option, so keepalived stopped at once with
+  `Unexpected argument(s)`. This applied to the Helm chart and to Compose HA. In the chart, keepalived
+  also could not write its PID files; they are now in `/run/kudurru`.
+- Helm: the keepalived container has the capabilities `KILL`, `CHOWN` and `DAC_OVERRIDE`. Without
+  them it could not stop a health check that hangs, and `kudurru vip` did not see the changes of a VIP.
+
+- The elected writer no longer repeats an unchanged provider authority
+  admission every second. Each one held the publication and SQLite writers
+  across a full decode of the security section, which with a full section
+  delayed publication and commands; it now admits again only after a change
+  or at the host deadline, and keeps retrying a failed admission.
+
+- Publishing a large security section (long revocation history) takes about
+  half as long. Security rows are checked for their bound and exact field
+  names in one pass, and a row already accepted, or a revocation floor
+  already decoded, is not validated again for each reader of the same
+  generation. Every check still runs on new bytes.
+
+- One serving preparation validates its candidate image once for each
+  validation configuration instead of once per component, by remembering the
+  exact canonical bytes each configuration accepted.
+
+- An Integration that does not receive hook events now prunes old delivery
+  records and drops its own expired events even when its lease is lost and
+  won again more often than every 10 minutes, or Kudurru keeps restarting.
+  Each Integration still runs this at most once per interval (#132).
+
+- The Helm value `externalDNS.webhook.enabled: true` now turns on the
+  external-dns webhook listener. Before, it only opened the port, and
+  external-dns got a refused connection unless
+  `config.node.externalDNS.webhook.enabled` was also set (#308). If you
+  already set the Helm value, check these effects before you upgrade:
+  - With a license that includes integrations, the listener starts on
+    `:8888` (`externalDNS.webhook.port`). It has no authentication unless
+    `config.node.externalDNS.webhook.tokenFile` is set, so any client that can
+    reach the port can write records. The chart's NetworkPolicy is off by
+    default, and when it is on, an empty `networkPolicy.apiFrom` allows all
+    sources.
+  - Without such a license, the node logs a warning and keeps serving without
+    the listener.
+  - With `cluster.role: static`, kudurru refuses to start, because that role
+    does not allow the webhook. Set the Helm value to `false`.
 
 - Kubernetes refuses RFC 2136 writes that collide with served static client-group
   view RRsets (#136). An upgrade preserves existing UPDATE records; operators can
@@ -2197,6 +2162,39 @@ hints to peers so every replica transfers independently.
 
 ### Security
 
+- RPZ feeds apply to queries without the flag "recursion desired" too. Before, a client got the
+  address of a blocked name with `dig +norecurse`. Block lists were not affected (D454, #322).
+- `control.allowedNetworks` and `control.blockedQTypes` apply to the queries for the version and the
+  host name. Before, clients outside the networks got an answer. The health name
+  `health.kudurru.internal` still gives the node name to every client, because DNS edges and VIP
+  checks need it (D453, #319).
+- The import through the API refuses loopback, link-local, multicast and cloud metadata addresses, so
+  a stolen session or a token with only `settings.write` cannot reach the services of the node
+  itself (D455, #323).
+- Refresh the dependencies for the release. Trivy (all severities) and
+  `bun audit` report no findings in the repository's lockfiles, and
+  `govulncheck` reports none for the product, the AD protocol spike or the
+  pinned QUIC module. The dashboard and license portal take the fixed
+  `domutils` (4.1.2: GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr and four
+  moderate advisories), `css-what` 8.1.0 and `minimatch` 11.0.14. The copy
+  of `domutils` that the Astryx CLI's `linkedom` pulls in is overridden
+  because no 3.x release has the fix.
+- The distroless `static` and `static:debug` bases move to new digests
+  that carry the fixed `ca-certificates` (DSA-6572-1). `make trivy-images`
+  and `make trivy-license-server` find nothing with a fix at any severity.
+- Go modules: dnsproxy 0.87.1, miekg/dns 1.1.74, go-oidc 3.22.0,
+  cloudflare-go 7.16.0, oapi-codegen runtime 1.10.0, bbolt 1.5.1,
+  modernc sqlite 1.64.0, `golang.org/x/crypto` 0.62.0, `x/net` 0.65.0 and
+  `x/sys` 0.51.0, and the Kubernetes libraries 0.37.4. Kubernetes 0.38
+  waits for a controller-runtime release that supports it, and `cel-go`
+  stays with the Kubernetes minor (D74).
+- JavaScript: Astryx 0.7.27 in the dashboard (from 0.7.16) and the license
+  portal (from 0.7.24), with the themes and agent guides rebuilt; Vite
+  8.4.4, Vitest 5.1.2, ESLint 10.17.0, typescript-eslint 8.76.0, jsdom
+  31.3.0, TanStack Query 5.108.8 and Virtual 3.15.3, and wrangler 4.175.0
+  in the Cloudflare projects. Each update is at least 7 days old, the
+  Dependabot cooldown.
+
 - Require Go 1.27.5 for the product and upgrade `golang.org/x/net` to
   v0.64.0 across the product, isolated AD protocol spike and pinned QUIC
   module. This addresses HTTP/2, multipart and JSON findings in the
@@ -2210,8 +2208,8 @@ hints to peers so every replica transfers independently.
 ### Upgrade notes
 
 - SQLite (verified with the released 0.1.0 binary): back up first. An upgrade
-  cannot be undone: `state.db` goes from schema 1 to 9, `querylog.db` from 2 to
-  3 and the `local.db` marker from 1 to 9, and the 0.1.0 binary then refuses
+  cannot be undone: `state.db` goes from schema 1 to 10, `querylog.db` from 2 to
+  3 and the `local.db` marker from 1 to 10, and the 0.1.0 binary then refuses
   the directory (`state.db was written by a newer kudurru`) without changing
   it. In the directories the upgrade tests use, answers, zone serials (except
   for the CNAME and DNAME shapes in the next note), object UIDs and

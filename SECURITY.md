@@ -34,7 +34,7 @@ kudurru is maintained by volunteers; there is no bug bounty.
 
 | Version | Supported |
 |---|---|
-| latest v0.1.x release | security fixes |
+| latest v0.2.x release | security fixes |
 | `main` (unreleased) | fixed on main, no backports |
 | anything older | no; upgrade to the latest release |
 
@@ -60,8 +60,8 @@ catalogue fetchers, release pipeline) in
   policies, client groups) and the identity objects (local users, API
   tokens, service accounts, role bindings, identity providers).
 - `KUDURRU_ENCRYPTION_KEY`: it seals session cookies, derives the internal
-  listener's token and CA, and is the key for secrets kudurru will store
-  encrypted (v0.2). Anyone holding it can act as any session or node.
+  listener's token and CA, and is the key for secrets kudurru stores
+  encrypted, such as TSIG keys. Anyone holding it can act as any session or node.
 - The query log: client addresses and the names they resolve are personal
   data; `querylog.privacy` modes are applied at ingest and are irreversible.
 - The license signing key (licensor only): whoever holds it can forge

@@ -39,12 +39,13 @@ The Helm charts are at `oci://ghcr.io/robertherbaugh/charts/kudurru` and `oci://
 Install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), then run:
 
 ```sh
-cosign verify ghcr.io/robertherbaugh/kudurru:0.2.0 \
+cosign verify --new-bundle-format=false ghcr.io/robertherbaugh/kudurru:0.2.0 \
   --certificate-identity-regexp '^https://github\.com/robertherbaugh/kudurru/\.github/workflows/publish\.yml@refs/heads/release(-candidate)?$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 The command prints the verified signature. If it fails, do not use the image.
+Without `--new-bundle-format=false`, cosign 3 does not find the signature and shows `no matching signatures exist`.
 
 ## Verify a downloaded file
 
@@ -69,5 +70,3 @@ The result for each file is `OK`.
 
 A different workflow adds the Windows installers some minutes after the other files.
 For them, use `checksums-installers.txt` with its `.pem` and `.sig` files, and write `agent-installers` in place of `publish` in the command.
-
-NOTE: The project did not yet test these commands with a published release of the agent.
