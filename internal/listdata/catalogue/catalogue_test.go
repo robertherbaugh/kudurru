@@ -129,7 +129,7 @@ func TestProvenance(t *testing.T) {
 		t.Errorf("provenance does not record the embedded catalogue's SHA-256 %s", want)
 	}
 	c := Embedded()
-	if !strings.Contains(prov, "| Catalogue version | `"+c.Version+"` |") {
+	if !strings.Contains(prov, "| Catalog version | `"+c.Version+"` |") {
 		t.Errorf("provenance does not record version %s", c.Version)
 	}
 	for _, s := range c.Services {
@@ -230,6 +230,11 @@ func TestParseRejects(t *testing.T) {
 		{"category icon", func(d map[string]any) { d["categories"].([]any)[0].(map[string]any)["icon"] = "Gamepad 2" }, "icon"},
 		{"requires unknown", func(d map[string]any) { svc(d)["requires"] = []any{"no-such-service"} }, `requires "no-such-service" is not a service`},
 		{"related self", func(d map[string]any) { s := svc(d); s["related"] = []any{s["id"]} }, "related names the service itself"},
+		{"unknown response", func(d map[string]any) { svc(d)["response"] = "zeroIP" }, `response "zeroIP" is not nxdomain`},
+		{"response rule", func(d map[string]any) {
+			s := svc(d)
+			s["response"], s["rules"] = "nxdomain", []any{"/^ads/"}
+		}, "of the form ||domain^"},
 		{"long note", func(d map[string]any) { svc(d)["note"] = strings.Repeat("x", 300) }, "note is longer"},
 		{"no schema", func(d map[string]any) { delete(d, "schemaVersion") }, "no schemaVersion"},
 		{"no version", func(d map[string]any) { d["version"] = "" }, "version is empty"},
@@ -284,6 +289,30 @@ func TestParseRejects(t *testing.T) {
 	c, err := Parse(mutate(t, func(d map[string]any) { d["future"] = true; svc(d)["logo"] = "x.svg" }), "https://example/c.json")
 	if err != nil || c.Origin() != "https://example/c.json" {
 		t.Fatalf("additive fields: %v", err)
+	}
+}
+
+// TestResponseFor: the names software asks to learn whether it may bypass
+// the network's DNS, and nothing else, have an answer of their own, also in
+// the detached copy a capture serves.
+func TestResponseFor(t *testing.T) {
+	for where, c := range map[string]*Catalogue{"embedded": Embedded(), "captured": NewHolder(nil).Capture().Catalogue()} {
+		for q, want := range map[string]string{
+			"use-application-dns.net.": ResponseNXDomain, "USE-application-dns.net": ResponseNXDomain,
+			"mask.icloud.com.": ResponseNXDomain, "mask-h2.icloud.com.": ResponseNXDomain, "a.mask.icloud.com.": ResponseNXDomain,
+			"www.icloud.com.": "", "icloud.com.": "", "xmask.icloud.com.": "", "www.youtube.com.": "", ".": "", "": "",
+		} {
+			if got := c.ResponseFor(q); got != want {
+				t.Errorf("%s: ResponseFor(%q) = %q, want %q", where, q, got, want)
+			}
+		}
+	}
+	if got := (*Catalogue)(nil).ResponseFor("mask.icloud.com."); got != "" {
+		t.Errorf("nil catalog: %q", got)
+	}
+	ids, _ := Embedded().CategoryServices("browser-dns")
+	if !slices.Equal(ids, []string{"firefox-doh", "icloud-private-relay"}) {
+		t.Errorf("browser-dns = %v", ids)
 	}
 }
 

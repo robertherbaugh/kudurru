@@ -50,7 +50,7 @@ export interface Provider {
   name: string;
   description: string;
   homepage: string;
-  /** Icon ids to look for in GET /catalogue/icons (dashboard-icons slugs). */
+  /** Icon ids to look for in GET /catalogue/icons (icon slugs). */
   icons: string[];
   variants: ProviderVariant[];
   /** NextDNS: the profile (configuration) ID goes into every address. */

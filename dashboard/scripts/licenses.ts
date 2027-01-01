@@ -85,15 +85,20 @@ for (const [name, { pkg, dir }] of [...seen].sort(([a], [b]) => a.localeCompare(
 
 // Assets the dashboard shows that the Go binary serves rather than the
 // bundle: the catalogue logos (GET /api/v1/catalogue/icons/{slug}.svg).
+const ICONS = '../internal/listdata/catalogue/icons';
+const LOGO_NOTE =
+  `Service, search-engine and DNS-provider logos served by the kudurru API from internal/listdata/catalogue/icons ` +
+  '(files, changes and checksums in PROVENANCE.md there). The logos are trademarks of their respective owners, ' +
+  'shown only to identify what they name.';
 const assets: { name: string; license: string; text: string; note: string }[] = [
+  { name: 'Dashboard Icons (https://github.com/homarr-labs/dashboard-icons), commits 104a791794ef and d48edaaa9ee9', license: 'Apache-2.0', text: `${ICONS}/LICENSE`, note: `${LOGO_NOTE} Some files are optimized with svgo; prime-video-light has its dark word in white.` },
+  { name: 'Simple Icons (https://github.com/simple-icons/simple-icons), commit bdb4f106a53f', license: 'CC0-1.0', text: `${ICONS}/LICENSE-simple-icons`, note: `${LOGO_NOTE} Optimized with svgo, and drawn in the color of the brand or in white.` },
+  { name: 'Lobe Icons (https://github.com/lobehub/lobe-icons), commit c71762f85b4e', license: 'MIT', text: `${ICONS}/LICENSE-lobe-icons`, note: `${LOGO_NOTE} Optimized with svgo, and some drawn in black or white.` },
   {
-    name: 'Dashboard Icons (https://github.com/homarr-labs/dashboard-icons), commit 104a791794ef',
-    license: 'Apache-2.0',
-    text: '../internal/listdata/catalogue/icons/LICENSE',
-    note:
-      'Service, search-engine and DNS-provider logos served by the kudurru API from internal/listdata/catalogue/icons ' +
-      '(files and checksums in PROVENANCE.md there). The logos are trademarks of their respective owners, ' +
-      'shown only to identify what they name.',
+    name: 'selfh.st Icons (https://selfh.st/icons/, https://github.com/selfhst/icons), commit c36718042801',
+    license: 'CC-BY-4.0',
+    text: `${ICONS}/LICENSE-selfhst-icons`,
+    note: `${LOGO_NOTE} "selfh.st Icons" by selfh.st is licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: optimized with svgo.`,
   },
 ];
 for (const a of assets) {

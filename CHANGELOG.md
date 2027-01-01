@@ -8,6 +8,16 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Added
 
+- **Lists of HaGeZi as content categories.** A policy can turn on 27 topic lists of HaGeZi, which are updated
+  daily: gambling, adult content, threat feeds, trackers of devices and more. One blocks the servers of encrypted
+  DNS, VPN, Tor and proxy services. The New list wizard has them too, with Multi NORMAL, PRO++ and ULTIMATE. The
+  lists of the Block List Project stay, and the dashboard now says that the project has not updated
+  them since July 2026 (D468).
+- **The category Browser encrypted DNS** in the blocked services keeps Firefox from turning on DNS over HTTPS
+  by itself and turns off iCloud Private Relay. kudurru now answers these names with NXDOMAIN when anything blocks them,
+  whatever the block response is, because Mozilla and Apple specify that answer (D468).
+- Logos for 50 more blocked services, Pixabay, Quad9 and OpenDNS, from Simple Icons, Lobe Icons, selfh.st Icons and
+  Dashboard Icons (D469).
 - **A message when a new version is available.** Each node asks GitHub once a day for the latest
   release and shows `UpdateAvailable` on the Diagnosis page when it is newer. kudurru does not
   download or install it, and the request contains neither the version nor a name. On by default;
