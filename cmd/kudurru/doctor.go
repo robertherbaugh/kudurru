@@ -74,6 +74,8 @@ func newDoctorCmd(configPath *string, o *cliOpts) *cobra.Command {
              warns about sslmode=disable to another host
   notify     with --notify: authenticated UDP self-NOTIFY to the DNS health
              listener; reports the source address observed by that listener
+  proxies    warns when an entry of listeners.api.trustedProxies is wider
+             than /16 (IPv4) or /48 (IPv6); silent otherwise
   vrrp       warns when ` + "`kudurru vip run --legacy`" + ` renders keepalived without
              auth_hmac (unauthenticated VRRP adverts); silent on nodes
              without keepalived
@@ -108,6 +110,7 @@ Exits non-zero when a check fails.`,
 			}
 			checkDataDir(rep, cfg.Node.DataDir)
 			checkDatabase(c.Context(), rep, cfg)
+			checkTrustedProxies(rep, &cfg.Listeners.API)
 			checkVRRP(rep, vipRunDir, kaConf)
 			if selfNotify || notifyTarget != "" || notifyKey != "" {
 				checkSelfNotify(c.Context(), rep, cfg, notifyTarget, notifyKey)
@@ -135,6 +138,18 @@ Exits non-zero when a check fails.`,
 	cmd.Flags().StringVar(&vipRunDir, "vip-run-dir", keepalived.DefaultRunDir, "run directory shared with `kudurru vip run` (legacy-mode marker)")
 	cmd.Flags().StringVar(&kaConf, "keepalived-config", "/etc/keepalived/keepalived.conf", "keepalived.conf rendered by `kudurru vip run`")
 	return cmd
+}
+
+// wideTrustedProxyRisk is what doctor and serve say about an entry of
+// config.APIListener.WideTrustedProxies.
+const wideTrustedProxyRisk = "any client in this range can choose the address that login limits and the audit log use; list only the reverse proxies"
+
+// checkTrustedProxies warns for each listeners.api.trustedProxies entry that
+// is so wide that it probably contains clients.
+func checkTrustedProxies(rep *doctorReport, l *config.APIListener) {
+	for _, e := range l.WideTrustedProxies() {
+		rep.warn("proxies", "listeners.api.trustedProxies: %s is a wide range: %s", e, wideTrustedProxyRisk)
+	}
 }
 
 // checkVRRP warns when keepalived runs in legacy mode (`kudurru vip run

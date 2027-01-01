@@ -267,6 +267,9 @@ func runServeWithKubeIntegrationFactory(ctx context.Context, cfg *config.Config,
 	// is not restartRequired subscribes to reload (reload.go).
 	info := version.Get()
 	logger.Info("kudurru starting", "version", info.Version, "commit", info.Commit, "node", cfg.Node.Name, "config", cfg.Source, "store", cfg.Store.Driver)
+	for _, e := range cfg.Listeners.API.WideTrustedProxies() {
+		logger.Warn("listeners.api.trustedProxies contains a wide range: "+wideTrustedProxyRisk, "entry", e)
+	}
 
 	if err := prepareStoragePaths(cfg); err != nil {
 		return err

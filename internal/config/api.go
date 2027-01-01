@@ -52,6 +52,35 @@ func (l *APIListener) validate() []error {
 	return errs
 }
 
+// Trusted proxy ranges wider than these are probably client networks and not
+// only proxies.
+const (
+	minTrustedProxyBits4 = 16
+	minTrustedProxyBits6 = 48
+)
+
+// WideTrustedProxies returns the trustedProxies entries wider than /16 (IPv4)
+// or /48 (IPv6), as configured. Every address in an entry can choose its own
+// client address with X-Forwarded-For, so a range that contains clients
+// defeats the login limit per client and falsifies the audit log.
+func (l *APIListener) WideTrustedProxies() []string {
+	var wide []string
+	for _, e := range l.TrustedProxies {
+		p, err := ParsePrefixOrAddr(e)
+		if err != nil {
+			continue // Load refuses it
+		}
+		limit := minTrustedProxyBits6
+		if p.Addr().Is4() {
+			limit = minTrustedProxyBits4
+		}
+		if p.Bits() < limit {
+			wide = append(wide, e)
+		}
+	}
+	return wide
+}
+
 // ParsePrefixOrAddr parses "10.0.0.0/8" or "10.0.0.1" (returned as a
 // single-address prefix).
 func ParsePrefixOrAddr(s string) (netip.Prefix, error) {

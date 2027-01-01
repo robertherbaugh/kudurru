@@ -983,6 +983,8 @@ database   with database.dsn set: the central database answers, runs
            warns about sslmode=disable to another host
 notify     with --notify: authenticated UDP self-NOTIFY to the DNS health
            listener; reports the source address observed by that listener
+proxies    warns when an entry of listeners.api.trustedProxies is wider
+           than /16 (IPv4) or /48 (IPv6); silent otherwise
 vrrp       warns when `kudurru vip run --legacy` renders keepalived without
            auth_hmac (unauthenticated VRRP adverts); silent on nodes
            without keepalived

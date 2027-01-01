@@ -234,7 +234,7 @@ config:
 ```
 
 - `agentIngress` sends only `/kudurru-agent/v1/` to kudurru. It can be public when the dashboard is not. Use a different host than in `ingress.host`.
-- `trustedProxies` is the network of the Ingress controller. Without it, all laptops share one limit for wrong credentials.
+- `trustedProxies` has the address of the Ingress controller ([rules](#trusted-proxies)). Without it, all laptops share one limit for wrong credentials.
 - With `networkPolicy.apiFrom`, also add the Ingress controller there.
 - For laptops on the Internet, set the permitted networks of the edge with `edge.extraArgs: ["--acl=<networks>"]`.
 - `edge.devices` does not work with `edge.mode=sidecar`.
@@ -257,6 +257,25 @@ ingress:
 
 With Traefik, a cookie keeps a browser on one replica, so that views of one node do not change between requests.
 For clients that use the Service directly, set `service.api.sessionAffinity: ClientIP`.
+
+<a id="trusted-proxies"></a>
+
+**Client address behind a proxy.** The login limits and the audit log use the address of the client. Behind a proxy, kudurru reads it from `X-Forwarded-For`:
+
+- In `config.node.listeners.api.trustedProxies`, list only the proxy. Each address in the list can choose its client address, so a range that contains clients makes the login limits weaker.
+- Let the proxy replace the `X-Forwarded-For` header that clients send.
+- Set `externalTrafficPolicy: Local` on the Service of the Ingress controller. If not, the proxy can get the address of a Kubernetes node.
+
+To check this, send one login with a wrong password:
+
+```sh
+curl -H 'X-Forwarded-For: 203.0.113.1' -H 'Content-Type: application/json' \
+  -d '{"username":"test","password":"wrong"}' https://kudurru.example.com/api/v1/auth/login
+kubectl -n kudurru-system logs -l app.kubernetes.io/name=kudurru --prefix --tail=200 | grep 'local login failed'
+```
+
+`client` must be your address. If it is `203.0.113.1`, the configuration is wrong.
+Without Kubernetes, set `log.level` to `debug` and read `client` in the line `api request`.
 
 ### Storage
 

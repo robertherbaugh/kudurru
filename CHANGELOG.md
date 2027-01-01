@@ -6,6 +6,13 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ## [Unreleased]
 
+### Added
+
+- **A warning for a wide range of trusted proxies.** `kudurru doctor` and the log at startup name each entry of
+  `listeners.api.trustedProxies` that is wider than `/16` (IPv4) or `/48` (IPv6). Each address in this list can choose
+  the client address that login limits and the audit log use, so the list must contain only the proxies. kudurru still
+  accepts the entry ([guide](docs/deploy/helm.md#trusted-proxies)).
+
 ## [0.2.1] - unreleased
 
 An update from 0.2.0 does not change the database. On Kubernetes, upgrade the chart with the CRDs first: the
