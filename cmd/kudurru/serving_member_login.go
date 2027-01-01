@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,7 +62,10 @@ type memberLoginResult struct {
 // primary checks the shared counters, password, factor and policy and enrolls
 // the session in one command; this node then waits for its own pull to install
 // that session before sealing the cookie. handled=false means run locally.
-func (h *servingHTTP) forwardLogin(w http.ResponseWriter, r *http.Request, req api.LoginRequest) (bool, error) {
+// This node writes the line of the attempt, because only it knows the full
+// client address. The primary writes only an admins-only refusal, which this
+// node cannot recognize.
+func (h *servingHTTP) forwardLogin(w http.ResponseWriter, r *http.Request, req api.LoginRequest, logResult func(error)) (bool, error) {
 	token, err := servinghttp.SourceToken(r.Context())
 	if err != nil || token.Authority().Mode != replication.Follower {
 		return false, nil
@@ -112,14 +117,19 @@ func (h *servingHTTP) forwardLogin(w http.ResponseWriter, r *http.Request, req a
 		return true, &auth.Error{Status: http.StatusServiceUnavailable, Key: "unavailable", Message: "the enrolled primary is unavailable; the login was not attempted"}
 	}
 	if !result.Committed {
+		refused := &auth.Error{Status: result.Status, Key: result.Key, Message: result.Message, RetryAfter: time.Duration(result.RetryAfterMS) * time.Millisecond}
 		if result.Credentials {
 			h.loginResult(r, username, servingauth.ErrCredentials)
+			logResult(servingauth.ErrCredentials)
+		} else {
+			logResult(refused)
 		}
-		return true, &auth.Error{Status: result.Status, Key: result.Key, Message: result.Message, RetryAfter: time.Duration(result.RetryAfterMS) * time.Millisecond}
+		return true, refused
 	}
 	// The primary committed the session; serve it once this node installs it.
 	// The scheduled worker would install it too; an explicit pull shortens the
 	// wait without replaying anything.
+	logResult(nil)
 	h.pullMemberSelf(ctx)
 	h.loginResult(r, username, nil)
 	return true, h.sealEnrollmentWithin(w, r, enrollment, time.Until(deadline))
@@ -168,6 +178,15 @@ func (d *rootMemberLoginDomain) Execute(ctx context.Context, tx clusterreplica.C
 	proof := servingauth.Credential{Kind: servingauth.Password, Username: d.in.Username, Value: d.in.Password, TOTPCode: d.in.TOTPCode}
 	id, refused, err := security.IssueForwardedLocalWithAdmission(ctx, concrete, d.deps, proof, d.in.ClientKey,
 		security.ForwardedSession{ID: d.in.SessionID, CSRFHash: d.in.CSRFHash}, d.runtime.opts.Now)
+	if errors.Is(err, users.ErrAdminsOnly) {
+		// This refusal fails the command, and the follower only learns that
+		// the exchange ended. So this node writes the line.
+		client := d.in.ClientKey
+		if ip, parseErr := netip.ParseAddr(client); parseErr == nil && ip.Is6() {
+			client += "/64" // clientKey shortened it
+		}
+		users.LogLogin(ctx, slog.Default(), d.in.Username, client, true, err)
+	}
 	if err != nil {
 		return clusterreplica.Outcome{}, err
 	}

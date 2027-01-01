@@ -2,20 +2,30 @@ package servingauth
 
 import (
 	"errors"
+	"fmt"
 
+	"github.com/robertherbaugh/kudurru/internal/auth/users"
 	"github.com/robertherbaugh/kudurru/internal/store/sqlite"
 )
 
+// errDisabledAccount is the ErrCredentials of a correct password on a disabled
+// account. Callers answer it like every other ErrCredentials; only the log
+// tells it apart, through users.ErrDisabled.
+var errDisabledAccount = fmt.Errorf("%w: %w", ErrCredentials, users.ErrDisabled)
+
 // passwordRefusal is issued only before authenticateInCommand stages any
 // credential or factor effects. It carries no successful authentication proof.
-type passwordRefusal struct{ tx *sqlite.CommandTx }
+type passwordRefusal struct {
+	tx    *sqlite.CommandTx
+	cause error // matches ErrCredentials
+}
 
-func (*passwordRefusal) Error() string { return ErrCredentials.Error() }
-func (*passwordRefusal) Unwrap() error { return ErrCredentials }
+func (*passwordRefusal) Error() string   { return ErrCredentials.Error() }
+func (e *passwordRefusal) Unwrap() error { return e.cause }
 
 func refusePassword(tx *sqlite.CommandTx, err error) error {
 	if errors.Is(err, ErrCredentials) {
-		return &passwordRefusal{tx: tx}
+		return &passwordRefusal{tx: tx, cause: err}
 	}
 	return err
 }

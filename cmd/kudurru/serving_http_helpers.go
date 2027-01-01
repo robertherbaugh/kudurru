@@ -17,6 +17,7 @@ import (
 	"github.com/robertherbaugh/kudurru/internal/auth/users"
 	"github.com/robertherbaugh/kudurru/internal/rbac"
 	"github.com/robertherbaugh/kudurru/internal/servingauth"
+	"github.com/robertherbaugh/kudurru/internal/servinghttp"
 	"github.com/robertherbaugh/kudurru/internal/store"
 	"github.com/robertherbaugh/kudurru/internal/store/sqlite"
 )
@@ -94,7 +95,9 @@ func servingHTTPList[T any](w http.ResponseWriter, r *http.Request, items []T) e
 	return servingHTTPJSON(w, 200, api.AuthList[T]{Items: items, TookMS: auth.TookMS(r)})
 }
 func (h *servingHTTP) now() time.Time { return h.opts.Runtime.opts.Now().UTC() }
-func (h *servingHTTP) clientKey(r *http.Request) string {
+
+// clientAddr is the full client address. clientKey shortens it for the limits.
+func (h *servingHTTP) clientAddr(r *http.Request) string {
 	raw := r.RemoteAddr
 	if h.opts.ClientIP != nil {
 		raw = h.opts.ClientIP(r)
@@ -102,7 +105,10 @@ func (h *servingHTTP) clientKey(r *http.Request) string {
 	if host, _, err := net.SplitHostPort(raw); err == nil {
 		raw = host
 	}
-	if ip, err := netip.ParseAddr(raw); err == nil {
+	return raw
+}
+func (h *servingHTTP) clientKey(r *http.Request) string {
+	if ip, err := netip.ParseAddr(h.clientAddr(r)); err == nil {
 		ip = ip.Unmap()
 		if ip.Is6() {
 			return netip.PrefixFrom(ip, 64).Masked().String()
@@ -117,6 +123,26 @@ func (h *servingHTTP) checkLoginLimit(r *http.Request, name string) error {
 		return &auth.Error{Status: 429, Key: "rate_limited", Message: "too many failed attempts; try again later", RetryAfter: d}
 	}
 	return nil
+}
+
+// loginLog returns the function that writes the line of this sign-in attempt
+// with its result (users.LogLogin). Only the sign-in route uses it: a change of
+// a password or an authenticator shares the limits, but is not a sign-in.
+func (h *servingHTTP) loginLog(r *http.Request, name string) func(error) {
+	v, err := servinghttp.Component[*servingauth.View](r.Context(), "auth")
+	known := err == nil && v.HasLocalUser(name)
+	return func(result error) {
+		var answer *auth.Error
+		switch {
+		case errors.As(result, &answer) && answer.Status == http.StatusTooManyRequests:
+			result = &users.LockedError{By: "shared", RetryAfter: answer.RetryAfter}
+		case errors.Is(result, users.ErrDisabled):
+		case errors.Is(result, servingauth.ErrCredentials):
+			result = users.ErrInvalidCredentials
+		}
+		// A follower can sign in an account that it has not installed yet.
+		users.LogLogin(r.Context(), h.opts.Logger, name, h.clientAddr(r), known || result == nil, result)
+	}
 }
 func (h *servingHTTP) loginResult(r *http.Request, name string, err error) {
 	if err == nil {

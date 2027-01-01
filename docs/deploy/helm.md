@@ -271,11 +271,11 @@ To check this, send one login with a wrong password from a client network:
 ```sh
 curl -H 'X-Forwarded-For: 203.0.113.1' -H 'Content-Type: application/json' \
   -d '{"username":"test","password":"wrong"}' https://kudurru.example.com/api/v1/auth/login
-kubectl -n kudurru-system logs -l app.kubernetes.io/name=kudurru --prefix --tail=200 | grep 'local login failed'
+kubectl -n kudurru-system logs -l app.kubernetes.io/name=kudurru --prefix --tail=200 | grep 'local login'
 ```
 
 `client` must be your address. If it is `203.0.113.1`, the configuration is wrong.
-With `mode=standalone` or without Kubernetes, set `log.level` to `debug` and read `client` in the line `api request`.
+Without Kubernetes, read the same line in the log of the service or the container.
 
 `kudurru doctor` warns about a range that is too wide. In a pod, give it the configuration file:
 

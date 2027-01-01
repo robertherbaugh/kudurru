@@ -130,6 +130,15 @@ factor/object state unchanged. Administrator recovery keeps its existing current
 users/write authorization. The one-second factor throttle remains an additional
 local control; distributed failure caps do not claim distributed pacing.
 
+`users.LogLogin` writes the log line of a local sign-in, here and on
+Kubernetes: success, wrong credentials, a disabled account, or a refusal by the
+login limit (every `429` of the route, including the factor throttle). The keys
+are `username`, `client` (the full address, not the /64 of the counters) and
+`known`. The route writes after its command; `known` comes from the captured
+view and only the log may show it. A server fault writes no sign-in line. A
+correct password that `auth.localLogin: admins-only` refuses has its own
+message and counts no failure; here the command rolls back.
+
 D308 applies the same counters to self-service password changes. After current
 cookie/API-token and exact-account checks, it verifies the current password and
 factor once, before changing the password. Invalid proofs change counters only;
@@ -954,6 +963,15 @@ session identifier and CSRF hash. A credential refusal or lockout is a retained
 result whose counters commit on the primary. The dedup record keeps only a
 fingerprint whose input includes the nonce, which is stored nowhere, so it
 cannot be used to test passwords offline.
+
+The follower writes the sign-in's log line (D305 section) and the primary none,
+because the command carries the shortened limit key and not the full client
+address. The result does not say that a refused account is disabled, so the
+follower logs `local login failed` for it. If the outcome is unknown, neither
+node writes a line. One refusal is different: `admins-only` fails the command, so
+the primary drops the member connection and the follower answers
+`503 completion_unknown`. The primary writes that line, with `client` from the
+limit key (for IPv6, the /64).
 
 Sign-in, sign-out, session revocation, password changes and token changes
 hold the follower's scheduled pull from before source capture through the

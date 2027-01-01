@@ -13,7 +13,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -439,13 +441,29 @@ auth:
   localLogin: admins-only
   session: { secure: never }
 `
-	e := newEnv(t, authtest.Memory(t), cfg)
+	var mu sync.Mutex
+	var logins []string
+	e := newEnv(t, authtest.Memory(t), cfg, func(o *Options) {
+		o.Logger = slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.MessageKey && strings.HasPrefix(a.Value.String(), "local login") {
+				mu.Lock()
+				defer mu.Unlock()
+				logins = append(logins, a.Value.String())
+			}
+			return a
+		}}))
+	})
 	if _, err := e.s.Users().Create(e.ctx, users.CreateOptions{Name: "carol", Password: "carol-password"}); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.do(http.MethodPost, "/api/v1/auth/login", LoginRequest{Username: "carol", Password: "carol-password"}); r.code != 403 || r.errKey() != "local_login_admins_only" {
 		t.Fatalf("admins-only, non-admin: %d %s", r.code, r.raw)
 	}
+	mu.Lock()
+	if !slices.Equal(logins, []string{"local login refused by the admins-only setting"}) {
+		t.Errorf("lines of the refused sign-in: %q", logins)
+	}
+	mu.Unlock()
 	e.login("admin", "admin-password-1")
 	for range 4 {
 		e.do(http.MethodPost, "/api/v1/auth/login", LoginRequest{Username: "admin", Password: "x"})

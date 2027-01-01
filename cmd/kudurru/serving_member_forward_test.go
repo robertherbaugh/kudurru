@@ -61,6 +61,10 @@ type memberForwardHTTPFixture struct {
 	// stopMember stops the primary's member server and waits for it, which
 	// closes its listener: the follower can no longer dial the primary.
 	stopMember func(t *testing.T)
+	// loginLogger receives the sign-in lines of loginHTTP, the follower's
+	// authentication routes.
+	loginLogger *slog.Logger
+	loginHTTP   *servingHTTP
 }
 
 // memberForwardScheduledPull starts the follower's scheduled pull worker and
@@ -214,10 +218,11 @@ func newMemberForwardHTTPFixture(t *testing.T, http2 bool, options ...func(*memb
 	}
 	runServingFixture(t, f.follower)
 	awaitServingRuntime(t, f.follower, func() bool { return f.follower.publisher.Status().ProtectedReady })
-	h, err := newServingHTTP(servingHTTPOptions{Runtime: f.follower, Hasher: users.NewHasher(1), Cookie: session.CookieConfig{Secure: session.SecureNever}})
+	h, err := newServingHTTP(servingHTTPOptions{Runtime: f.follower, Hasher: users.NewHasher(1), Cookie: session.CookieConfig{Secure: session.SecureNever}, Logger: f.loginLogger})
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.loginHTTP = h
 	// The follower's role source, authority membership and node-local cache
 	// command are mounted as runServe mounts them.
 	f.cache = servingCacheEntries()
