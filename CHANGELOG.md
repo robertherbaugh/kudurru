@@ -43,6 +43,10 @@ and [Semantic Versioning](https://semver.org/). Until v1.0, the
 
 ### Fixed
 
+- A reply over UDP comes from the address that the client asked. On a host with more than one
+  address or network, for example with a VIP, v0.2.0 let the system select the source address. A
+  client then ignored the reply, and its queries failed over UDP but not over TCP. This occurred with
+  IPv4 and IPv6 when the DNS listener had the address `0.0.0.0` or `::`.
 - The dnsdist edge answers IPv6 clients. It listened on `0.0.0.0` only, which dnsdist binds for
   IPv4 alone, so an IPv6 address of the DNS Service or a VIP gave no answer and nothing was
   blocked or resolved there. `edge.listen` (`--listen`) is now `0.0.0.0` and `::` by default. On a host

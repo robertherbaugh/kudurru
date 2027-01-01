@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
+	"fmt"
 	"net"
 	"sync/atomic"
 	"time"
 
 	"github.com/miekg/dns"
+	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
 )
 
 // Raw carriers own at most one bounded frame per datagram/serial connection.
@@ -47,12 +51,23 @@ func (c *sessionPacket) WriteTo(b []byte, addr net.Addr) (int, error) {
 	return dns.WriteToSessionUDP(c.udp, b, session.session)
 }
 
-// Preserve ancillary destination data even though miekg sees a generic carrier.
-func preserveUDPSession(pc net.PacketConn) net.PacketConn {
-	if udp, ok := pc.(*net.UDPConn); ok {
-		return &sessionPacket{PacketConn: pc, udp: udp}
+// preserveUDPSession makes a reply leave from the address that the query was
+// sent to, also below another carrier. miekg asks the kernel for that address
+// only when it gets the *net.UDPConn itself. Without it, the kernel selects the
+// source address, and a client of a VIP or of another address of the host
+// ignores the reply.
+func preserveUDPSession(pc net.PacketConn) (net.PacketConn, error) {
+	udp, ok := pc.(*net.UDPConn)
+	if !ok {
+		return pc, nil
 	}
-	return pc
+	// A socket of one family refuses the option of the other.
+	err6 := ipv6.NewPacketConn(udp).SetControlMessage(ipv6.FlagDst|ipv6.FlagInterface, true)
+	err4 := ipv4.NewPacketConn(udp).SetControlMessage(ipv4.FlagDst|ipv4.FlagInterface, true)
+	if err6 != nil && err4 != nil {
+		return nil, fmt.Errorf("dnsserver: get the destination address of queries: %w", errors.Join(err6, err4))
+	}
+	return &sessionPacket{PacketConn: pc, udp: udp}, nil
 }
 
 type nativePacket struct {
