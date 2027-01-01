@@ -129,7 +129,7 @@ func TestProvenance(t *testing.T) {
 		t.Errorf("provenance does not record the embedded catalogue's SHA-256 %s", want)
 	}
 	c := Embedded()
-	if !strings.Contains(prov, "| Catalogue version | `"+c.Version+"` |") {
+	if !strings.Contains(prov, "| Catalog version | `"+c.Version+"` |") {
 		t.Errorf("provenance does not record version %s", c.Version)
 	}
 	for _, s := range c.Services {

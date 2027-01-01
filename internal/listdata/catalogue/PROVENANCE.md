@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 | File | `catalogue.json` (this directory), embedded into the kudurru binary by `internal/listdata/catalogue` (`go:embed`) |
 | Purpose | `Policy.spec.blockedServices` and `Policy.spec.safeSearch` (dev-docs/design-record.md §7, D60) |
 | Schema version | 2 |
-| Catalogue version | `2027.01.01` |
+| Catalog version | `2027.01.01` |
 | SHA-256 | `2a44c123c6f319655302305d255a0fbe4255d581a5d710313c17d9794128d851` |
 | Size | 75,840 bytes, 16 categories, 152 services, 7 safe-search engines (126 services name a logo, `icon`: see `icons/PROVENANCE.md`) |
 | License | Apache-2.0, Copyright 2026 Robert Herbaugh and the kudurru contributors (`LICENSE` in this directory). Core code uses the Kudurru Community License; other folders have their own notices; this data stays Apache-2.0 on purpose (D164), so it can be published and reused on its own |
