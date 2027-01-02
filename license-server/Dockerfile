@@ -29,7 +29,7 @@
 # JavaScript (no native npm modules), so arm64 needs no QEMU; the runtime
 # stage only copies files.
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS build
 WORKDIR /src/license-server
 # The manifest and the lockfile first, so the dependency layer is reused
 # until they change. Lifecycle scripts of dependencies stay blocked (no
@@ -47,7 +47,7 @@ RUN bun run build
 # single layer: the server and health-check bundles, the UI, the trusted
 # public keys and the image's notices. Root-owned and not writable by the
 # runtime user.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS out
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS out
 COPY --from=build /src/license-server/dist/server.js /src/license-server/dist/healthcheck.js /out/
 COPY --from=build /src/license-server/dist/ui/ /out/ui/
 COPY --from=build /src/internal/license/keys/ /out/trusted-keys/
@@ -63,7 +63,7 @@ RUN set -eu; \
 
 # Keep the target-platform Bun binary and refresh Debian independently
 # when the pinned Bun release predates a security update to its base.
-FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime-bun
+FROM oven/bun:1.5.0-distroless@sha256:68cb4fac8a13b70a8f4921ef471fef7978959debf5b7381210665a873b354df2 AS runtime-bun
 
 FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
 COPY --from=runtime-bun /usr/local/bin/bun /usr/local/bin/bun
